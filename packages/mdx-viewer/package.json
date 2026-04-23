@@ -25,6 +25,7 @@
     "react-dom": ">=18"
   },
   "dependencies": {
+    "@filemark/chart": "workspace:*",
     "@filemark/core": "workspace:*",
     "@filemark/datagrid": "workspace:*",
     "db-schema-toolkit": "^1.0.0",

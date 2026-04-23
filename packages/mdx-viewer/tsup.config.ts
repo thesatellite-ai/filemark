@@ -10,6 +10,7 @@ export default defineConfig({
     "react",
     "react-dom",
     "@filemark/core",
+    "@filemark/chart",
     "@filemark/datagrid",
     "yaml",
     "mermaid",
