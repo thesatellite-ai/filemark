@@ -12,6 +12,7 @@ export default defineConfig({
     "@filemark/core",
     "@filemark/chart",
     "@filemark/datagrid",
+    "@filemark/kanban",
     "yaml",
     "mermaid",
     "db-schema-toolkit",

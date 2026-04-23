@@ -28,6 +28,7 @@
     "@filemark/chart": "workspace:*",
     "@filemark/core": "workspace:*",
     "@filemark/datagrid": "workspace:*",
+    "@filemark/kanban": "workspace:*",
     "db-schema-toolkit": "^1.0.0",
     "katex": "^0.16.11",
     "mermaid": "^11.14.0",
