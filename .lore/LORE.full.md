@@ -3,6 +3,8 @@
 
 # Project knowledge (full)
 
+_Pinned rows as of 2026-11-05 10:34 UTC; a row's current text: `lore show --id <id>`._
+
 ## Hotfixes
 
 <hotfix id="hfx_019e4085a0087d1b8f496c790464886e" severity="high">
