@@ -1,3 +1,8 @@
+<!-- lore:pointer:start -->
+@.lore/LORE.md
+<!-- if your agent does not support @import, read .lore/LORE.md now -->
+<!-- lore:pointer:end -->
+
 
 ## Squad Collaboration
 
