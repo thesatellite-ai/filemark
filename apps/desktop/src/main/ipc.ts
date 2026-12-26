@@ -1,150 +1,169 @@
-import { join, isAbsolute, dirname } from "node:path";
-import { writeFile, rename, mkdir, stat } from "node:fs/promises";
-import { ipcMain, dialog, shell } from "electron";
-import { eq } from "drizzle-orm";
-import { getDb } from "./db";
-import { kv } from "./db/schema";
-import { addProject, listProjects } from "./projects";
-import { readProjectFile, isDirectory } from "./fs";
-import { watchProject } from "./watch";
+import { app, clipboard, ipcMain } from "electron";
+import { basename } from "node:path";
+import type { DesktopBridge, FileAddress, Project, ProjectSession } from "../shared/contract";
+import { CALL_PREFIX, LISTENING_CHANNEL } from "./channels";
+import { type Commands, isFolder } from "./commands";
+import { UserError } from "./errors";
+import { isRenderable } from "./fileRules";
+import { readProjectFile, resolveInFolder } from "./files";
+import { isWebUrl } from "./navigation";
+import { APP_URL } from "./rendererProtocol";
+import { chooseFolders, openOutside, openWithDefaultApp, showInFinder } from "./screen";
+import type { AppState } from "./state";
+import type { AppWindow, WindowManager } from "./windows";
 
-// The ONLY privileged surface exposed to the renderer (DESKTOP_PLAN.md
-// ADR-DESK-1). Three channels = the StorageAdapter contract. Values are
-// JSON strings; null is "absent" so the adapter can return null cleanly.
-export function registerIpc(): void {
-  ipcMain.handle("storage:get", async (_e, key: string): Promise<unknown> => {
-    const row = await getDb()
-      .select({ value: kv.value })
-      .from(kv)
-      .where(eq(kv.key, key))
-      .limit(1);
-    return row[0] ? JSON.parse(row[0].value) : null;
-  });
+const PICK_FOLDERS: Electron.OpenDialogOptions["properties"] = ["openDirectory", "multiSelections"];
+const OPEN_AS_PROJECT = "Open as project";
 
-  ipcMain.handle(
-    "storage:set",
-    async (_e, key: string, value: unknown): Promise<void> => {
-      const json = JSON.stringify(value);
-      await getDb()
-        .insert(kv)
-        .values({ key, value: json })
-        .onConflictDoUpdate({ target: kv.key, set: { value: json } });
-    },
-  );
+type Calls = Omit<DesktopBridge, "pathForDrop" | "onEvent">;
+type Handlers = { [K in keyof Calls]: (win: AppWindow, ...args: Parameters<Calls[K]>) => ReturnType<Calls[K]> };
 
-  ipcMain.handle("storage:delete", async (_e, key: string): Promise<void> => {
-    await getDb().delete(kv).where(eq(kv.key, key));
-  });
-
-  // --- Projects ---------------------------------------------------------
-
-  // Native folder picker → add as project + start watching.
-  ipcMain.handle("project:open", async (e) => {
-    const r = await dialog.showOpenDialog({ properties: ["openDirectory"] });
-    if (r.canceled || !r.filePaths[0]) return null;
-    const p = await addProject(r.filePaths[0]);
-    watchProject(p.rootPath, e.sender);
-    return p;
-  });
-
-  // Add by absolute path (drag-dropped folder; path resolved in preload
-  // via webUtils). Rejected if not a real directory.
-  ipcMain.handle("project:add", async (e, rootPath: string) => {
-    if (!isAbsolute(rootPath) || !(await isDirectory(rootPath))) return null;
-    const p = await addProject(rootPath);
-    watchProject(p.rootPath, e.sender);
-    return p;
-  });
-
-  ipcMain.handle("project:list", async (e) => {
-    const ps = await listProjects();
-    for (const p of ps) watchProject(p.rootPath, e.sender);
-    return ps;
-  });
-
-  // Read a file by project root + relative path. Path-traversal guarded:
-  // the resolved path must stay inside the project root.
-  ipcMain.handle(
-    "file:read",
-    async (_e, rootPath: string, relPath: string): Promise<string | null> => {
-      const abs = join(rootPath, relPath);
-      if (!abs.startsWith(rootPath)) return null;
-      try {
-        return await readProjectFile(abs);
-      } catch {
-        return null;
-      }
-    },
-  );
-
-  // All write ops are confined to a project root (path-traversal guard).
-  const within = (root: string, rel: string): string | null => {
-    const abs = join(root, rel);
-    return abs.startsWith(root) ? abs : null;
+export function registerIpc(state: AppState, windows: WindowManager, commands: Commands): void {
+  const projectOf = (win: AppWindow): Project => {
+    const project = win.projectId ? state.project(win.projectId) : undefined;
+    if (!project) throw new UserError("invalid", "This window has no project.");
+    return project;
+  };
+  const byId = (id: string): Project => {
+    const project = state.project(id);
+    if (!project) throw new UserError("not_found", "This project no longer exists.");
+    return project;
+  };
+  /** A window can only name files in its own project. */
+  const pathOf = (win: AppWindow, file: FileAddress): string => {
+    const folder = projectOf(win).folders.find((f) => f.id === file?.folderId);
+    const path = folder && typeof file.relPath === "string" ? resolveInFolder(folder, file.relPath) : null;
+    if (!path) throw new UserError("invalid", "This file is not in the project.");
+    return path;
+  };
+  const shelfOf = (win: AppWindow, scope: string, key: string) => {
+    if (typeof key !== "string") throw new UserError("invalid", "A storage key must be text.");
+    if (scope === "global") return state.shelf(null);
+    if (scope === "project") return state.shelf(projectOf(win).id);
+    throw new UserError("invalid", `Unknown storage scope "${scope}".`);
+  };
+  const store = (win: AppWindow, scope: string, key: string, change: (values: Record<string, unknown>) => void): void => {
+    if (scope === "project" && win.projectRemoved) return;
+    const shelf = shelfOf(win, scope, key);
+    change(shelf.value);
+    shelf.save();
+    if (scope === "global") windows.broadcast({ type: "settings-changed", key }, win);
   };
 
-  // file:write returns the new mtimeMs so the renderer can detect an
-  // external change before clobbering on the next save (conflict guard).
-  ipcMain.handle(
-    "file:write",
-    async (_e, root: string, rel: string, text: string): Promise<number | null> => {
-      const abs = within(root, rel);
-      if (!abs) return null;
-      await mkdir(dirname(abs), { recursive: true });
-      await writeFile(abs, text, "utf8");
-      return (await stat(abs)).mtimeMs;
+  /** Folders from a drop or the picker. Files are opened when a project has them. */
+  const take = async (win: AppWindow, paths: string[]): Promise<void> => {
+    const folders = paths.filter(isFolder);
+    if (win.projectId && folders.length) await commands.addFolders(projectOf(win), folders);
+    else for (const path of folders) await commands.openPath(path, true);
+    for (const path of paths) if (!folders.includes(path)) await commands.openPath(path, true);
+  };
+
+  const handlers: Handlers = {
+    async boot(win) {
+      win.page.started();
+      const project = win.projectId ? projectOf(win) : null;
+      const folders = project ? await win.snapshots(project) : [];
+      const session: ProjectSession = project
+        ? state.session(project.id).value
+        : { tabs: [], active: null, scroll: {}, bounds: null };
+      return { project, folders, session, version: app.getVersion() };
     },
-  );
-
-  ipcMain.handle("file:mtime", async (_e, root: string, rel: string) => {
-    const abs = within(root, rel);
-    if (!abs) return null;
-    try {
-      return (await stat(abs)).mtimeMs;
-    } catch {
-      return null;
-    }
-  });
-
-  ipcMain.handle(
-    "file:rename",
-    async (_e, root: string, from: string, to: string): Promise<boolean> => {
-      const a = within(root, from);
-      const b = within(root, to);
-      if (!a || !b) return false;
-      await mkdir(dirname(b), { recursive: true });
-      await rename(a, b);
-      return true;
+    readFile: async (win, file) => readProjectFile(pathOf(win, file)),
+    dropPaths: (win, paths) => take(win, paths),
+    async pickFolder(win) {
+      const buttonLabel = win.projectId ? "Add to project" : OPEN_AS_PROJECT;
+      await take(win, await chooseFolders({ properties: PICK_FOLDERS, buttonLabel }, win.browser));
     },
-  );
-
-  ipcMain.handle(
-    "file:new",
-    async (_e, root: string, rel: string): Promise<boolean> => {
-      const abs = within(root, rel);
-      if (!abs) return false;
-      await mkdir(dirname(abs), { recursive: true });
-      await writeFile(abs, "", { flag: "wx" }).catch(() => undefined);
-      return true;
+    listProjects: async () => state.projects.map((p) => ({ ...p, open: windows.isOpen(p.id) })),
+    chooseFolders: (win) => chooseFolders({ properties: PICK_FOLDERS, buttonLabel: "Choose" }, win.browser),
+    async checkFolders(_win, paths) {
+      const folders = paths.filter(isFolder);
+      return { folders: folders.map((path) => ({ path, name: basename(path) || path })), existing: commands.projectWith(folders) ?? null };
     },
-  );
-
-  // Delete = move to OS trash, never hard unlink (DESKTOP_PLAN.md P5).
-  ipcMain.handle(
-    "file:trash",
-    async (_e, root: string, rel: string): Promise<boolean> => {
-      const abs = within(root, rel);
-      if (!abs) return false;
-      await shell.trashItem(abs);
-      return true;
+    async createProject(_win, paths, name) {
+      windows.openProject(commands.addProject(paths, name).project, { raise: true });
     },
-  );
+    async openFolderAsProject(win) {
+      const paths = await chooseFolders({ properties: PICK_FOLDERS, buttonLabel: OPEN_AS_PROJECT }, win.browser);
+      for (const path of paths) await commands.openPath(path, true);
+    },
+    async openStartWindow() {
+      windows.openStart({ raise: true });
+    },
+    async openProject(_win, id) {
+      windows.openProject(byId(id), { raise: true });
+    },
+    renameProject: (_win, id, name) => commands.renameProject(byId(id), String(name)),
+    async removeProject(_win, id) {
+      commands.removeProject(byId(id));
+    },
+    removeFolder: (_win, id, folderId) => commands.removeFolder(byId(id), folderId),
+    async windowAction(win, action) {
+      // After the answer, because the page may be gone by then.
+      setImmediate(() => win.act(action));
+    },
+    async rescanFolders(win) {
+      const changed = await Promise.all([...win.watchers.values()].map((w) => w.rescanNow()));
+      return changed.reduce((sum, n) => sum + n, 0);
+    },
+    dataFolder: async () => state.home,
+    async showDataFolder() {
+      showInFinder(state.home);
+    },
+    async saveSession(win, session) {
+      if (win.projectRemoved) return;
+      const project = projectOf(win);
+      const file = state.session(project.id);
+      const known = (a: FileAddress): boolean => project.folders.some((f) => f.id === a.folderId);
+      file.value = {
+        tabs: session.tabs.filter(known),
+        active: session.active && known(session.active) ? session.active : null,
+        scroll: session.scroll,
+        bounds: file.value.bounds,
+      };
+      file.save();
+      windows.updateTitle(project);
+    },
+    storageGet: async (win, scope, key) => shelfOf(win, scope, key).value[key] ?? null,
+    async storageSet(win, scope, key, value) {
+      store(win, scope, key, (values) => (values[key] = value));
+    },
+    async storageDelete(win, scope, key) {
+      store(win, scope, key, (values) => delete values[key]);
+    },
+    async copyPath(win, file) {
+      clipboard.writeText(pathOf(win, file));
+    },
+    async revealInFinder(win, file) {
+      showInFinder(pathOf(win, file));
+    },
+    async openInEditor(win, file) {
+      const path = pathOf(win, file);
+      // The system opens a file by running its default app, so only documents.
+      if (!isRenderable(path)) throw new UserError("not_supported", "This kind of file can't be opened from here.");
+      await openWithDefaultApp(path);
+    },
+    async openExternal(_win, url) {
+      if (!isWebUrl(url)) throw new UserError("invalid", "Only web and mail links can be opened.");
+      await openOutside(url);
+    },
+  };
 
-  // --- OS integration (real absolute paths — the Chrome ext couldn't) ---
-  ipcMain.handle("os:openPath", (_e, root: string, rel: string) =>
-    shell.openPath(join(root, rel)),
-  );
-  ipcMain.handle("os:reveal", (_e, root: string, rel: string) => {
-    shell.showItemInFolder(join(root, rel));
-  });
+  const senderWindow = (event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): AppWindow => {
+    const win = windows.forContents(event.sender);
+    const fromPage = event.senderFrame !== null && event.senderFrame === event.sender.mainFrame;
+    if (!win || !fromPage || !event.senderFrame.url.startsWith(APP_URL)) throw new Error("Call from an unknown page.");
+    return win;
+  };
+
+  for (const [name, handler] of Object.entries(handlers) as [string, (win: AppWindow, ...args: unknown[]) => Promise<unknown>][]) {
+    ipcMain.handle(CALL_PREFIX + name, async (event, ...args: unknown[]) => {
+      const win = senderWindow(event);
+      const result = await handler(win, ...args);
+      // After this answer is on its way, so events never arrive before it.
+      if (name === "boot") setImmediate(() => win.markBooted());
+      return result;
+    });
+  }
+  ipcMain.on(LISTENING_CHANNEL, (event) => senderWindow(event).markListening());
 }

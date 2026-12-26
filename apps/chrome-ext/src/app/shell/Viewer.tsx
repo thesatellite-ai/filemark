@@ -3,7 +3,8 @@ import { useLibrary } from "../store";
 import { useTaskIndex } from "../taskIndex";
 import { useLinkIndex } from "../linkIndex";
 import { getRenderer } from "../registry";
-import { idbStorage } from "../adapters/idbStorage";
+import { getHost, hostStorage } from "../host";
+import { findSourceElement } from "../sourceTarget";
 import { createFSAAssetResolver } from "../adapters/fsaAssets";
 import { sessionHandles } from "../sessionHandles";
 import { isInjectMode } from "../urlSync";
@@ -16,7 +17,7 @@ import {
   type Backlink,
 } from "@filemark/mdx";
 import { WELCOME_DOC } from "../welcomeDoc";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, FileX2 } from "lucide-react";
 import { RawView } from "./RawView";
 import { useSettings } from "../settings";
 import { ensureGithubCss, isGithubCssReady } from "../githubCss";
@@ -30,6 +31,7 @@ export function Viewer() {
     file?.folderId ? s.folders[file.folderId] : null
   );
   const sessionRev = useLibrary((s) => s.sessionRev);
+  const fileRev = useLibrary((s) => (activeId ? (s.fileRevs[activeId] ?? 0) : 0));
   const viewMode = useLibrary((s) => s.viewMode);
   const tocOpen = useLibrary((s) => s.tocOpen);
   const autoRefresh = useLibrary((s) => s.autoRefresh);
@@ -88,6 +90,9 @@ export function Viewer() {
       setError(null);
       return;
     }
+    // Nothing to read. The bytes on screen stay in state, so the file is back
+    // at once when the host reports it again.
+    if (file.missing) return;
     let cancelled = false;
 
     const load = async () => {
@@ -193,7 +198,7 @@ export function Viewer() {
     // (`content === null ? setLoading(true)`) but don't want an infinite
     // loop re-running whenever content changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file?.id, sessionRev]);
+  }, [file?.id, file?.missing, sessionRev, fileRev]);
 
   // Auto-refresh loop. Only runs for files that have a refreshable source
   // (folder handle or file:// sourceUrl). Compares new content to previous
@@ -203,7 +208,7 @@ export function Viewer() {
     // The injected viewer runs in the page's opaque origin, where fetching a
     // file:// URL is CORS-blocked — refresh there is a full page reload, not
     // a re-read. Skip the fetch-based loop to avoid console errors.
-    if (isInjectMode()) return;
+    if (isInjectMode() || getHost().caps.liveReload) return;
     const refreshable = fileIsRefreshable(file, sessionHandles);
     if (!refreshable) return;
 
@@ -237,7 +242,7 @@ export function Viewer() {
   useEffect(() => {
     if (!file) return;
     // See note above — no fetch-based re-read in the injected viewer.
-    if (isInjectMode()) return;
+    if (isInjectMode() || getHost().caps.liveReload) return;
     if (!fileIsRefreshable(file, sessionHandles)) return;
 
     let cancelled = false;
@@ -348,9 +353,16 @@ export function Viewer() {
       document
         .querySelectorAll<HTMLElement>(".fv-task-flash")
         .forEach((n) => n.classList.remove("fv-task-flash"));
-      const el = document.querySelector<HTMLElement>(
-        `[data-fv-task-line="${scrollTarget.line}"]`
-      );
+      const el =
+        scrollTarget.kind === "task"
+          ? document.querySelector<HTMLElement>(
+              `[data-fv-task-line="${scrollTarget.line}"]`
+            )
+          : findSourceElement(
+              document.querySelector("main") ?? document,
+              scrollTarget,
+              contentRef.current ?? "",
+            );
       if (el) {
         el.scrollIntoView({ block: "center", behavior: "smooth" });
         el.classList.add("fv-task-flash");
@@ -401,6 +413,18 @@ export function Viewer() {
 
   if (!file) return <WelcomeView />;
 
+  if (file.missing) {
+    return (
+      <StateBlock>
+        <FileX2 className="size-4" />
+        <span>
+          <b className="text-foreground font-medium">{file.path}</b> is not on
+          disk any more. It opens here again when it comes back.
+        </span>
+      </StateBlock>
+    );
+  }
+
   const Renderer = getRenderer(file.ext);
   if (!Renderer) {
     return (
@@ -432,7 +456,7 @@ export function Viewer() {
 
   if (viewMode === "raw") {
     return (
-      <div className="px-6 pb-16 pt-4">
+      <div className="px-6 pb-16 pt-4" data-fv-raw>
         <RawView content={content} ext={file.ext} />
       </div>
     );
@@ -444,7 +468,7 @@ export function Viewer() {
   const rendererProps = {
     content,
     file: mdxFile!,
-    storage: idbStorage,
+    storage: hostStorage,
     assets,
     ...(isJson ? { options: jsonSettings } : {}),
   };
@@ -517,12 +541,14 @@ function GithubView({
 
 function WelcomeView() {
   const tocOpen = useLibrary((s) => s.tocOpen);
+  const { EmptyView } = getHost();
+  if (EmptyView) return <EmptyView />;
   return (
     <div className="px-6 pb-16 pt-8" data-toc={tocOpen ? "open" : "closed"}>
       <MDXViewer
         content={WELCOME_DOC}
         file={{ id: "__welcome__", name: "welcome.md", ext: "md", path: "welcome.md" }}
-        storage={idbStorage}
+        storage={hostStorage}
       />
     </div>
   );

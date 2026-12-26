@@ -1,99 +1,107 @@
+import { app, session } from "electron";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { app, BrowserWindow, shell, dialog } from "electron";
-import { initDb } from "./db";
+import type { Server } from "node:net";
+import { BACKGROUND_FLAG, SOCKET_NAME, stateHome } from "../shared/paths";
+import { startCliServer } from "./cliServer";
+import { Commands } from "./commands";
+import { UserError } from "./errors";
 import { registerIpc } from "./ipc";
+import { log, setLogPath } from "./log";
+import { buildMenu } from "./menu";
+import { registerScheme, serveRenderer } from "./rendererProtocol";
+import { hideAppIfHeadless, showError } from "./screen";
+import { AppState } from "./state";
+import { WindowManager } from "./windows";
 
-// Surface anything that would otherwise be a silent main-process crash.
-process.on("uncaughtException", (err) => {
-  console.error("[main] uncaughtException:", err);
-  dialog.showErrorBox("Filemark — unexpected error", String(err?.stack ?? err));
-});
-process.on("unhandledRejection", (err) => {
-  console.error("[main] unhandledRejection:", err);
-});
+const home = stateHome(process.env, homedir());
 
-// Security baseline (DESKTOP_PLAN.md ADR-DESK-1): renderer gets NO node
-// access. contextIsolation on, nodeIntegration off, sandbox on. All
-// privileged work (fs, libsql) will arrive via the preload IPC bridge in
-// Phase 2 — Phase 1 only proves a workspace viewer renders in Electron.
-// MUST retain a module-level reference. A BrowserWindow held only by a
-// function local gets garbage-collected → the OS closes it (the classic
-// "window opens then disappears" Electron bug).
-let win: BrowserWindow | null = null;
+process.on("uncaughtException", (err) => log("error", "Unexpected error", err));
+process.on("unhandledRejection", (err) => log("error", "Unexpected error", err));
 
-function createWindow(): void {
-  const mac = process.platform === "darwin";
-  win = new BrowserWindow({
-    width: 1320,
-    height: 880,
-    minWidth: 720,
-    minHeight: 520,
-    show: false,
-    // Native desktop chrome: hidden-inset title bar keeps the macOS
-    // traffic lights but lets our React top bar own the full width;
-    // vibrancy gives the translucent sidebar look behind the UI.
-    // Native title bar (hidden-inset keeps macOS traffic lights) but an
-    // OPAQUE window — transparent/vibrancy made it render invisible.
-    titleBarStyle: mac ? "hiddenInset" : "default",
-    trafficLightPosition: mac ? { x: 16, y: 18 } : undefined,
-    backgroundColor: "#ffffff",
-    webPreferences: {
-      preload: join(__dirname, "../preload/index.cjs"),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
+app.setName("Filemark");
+// Browser caches go in their own folder, away from Filemark's own files. The
+// single-copy lock lives there too, so each state folder has one running app.
+app.setPath("userData", join(home, "browser"));
+registerScheme();
+hideAppIfHeadless();
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else run();
+
+function run(): void {
+  const inBackground = process.argv.includes(BACKGROUND_FLAG);
+  /** Folders dropped on the dock icon before the app was ready. */
+  const early: string[] = [];
+  let openFromSystem = (path: string): void => void early.push(path);
+
+  app.on("open-file", (event, path) => {
+    event.preventDefault();
+    openFromSystem(path);
   });
 
-  win.once("ready-to-show", () => win?.show());
-  win.on("closed", () => {
-    win = null;
+  void app.whenReady().then(async () => {
+    const state = new AppState(home);
+    setLogPath(join(home, "filemark.log"));
+    const windows = new WindowManager(state);
+    const commands = new Commands(state, windows);
+
+    const attempt = (work: () => Promise<void>): void => {
+      work().catch((err: unknown) => {
+        if (!(err instanceof UserError)) log("error", "Action failed", err);
+        showError("Filemark", err instanceof Error ? err.message : String(err));
+      });
+    };
+
+    serveRenderer();
+    allowOnlyHarmlessPermissions();
+    registerIpc(state, windows, commands);
+    state.onProjectsChanged = () => {
+      buildMenu(state, windows);
+      windows.projectsChanged();
+    };
+    state.onProjectsChanged();
+
+    const showSomething = (raise: boolean): void => {
+      for (const id of state.openIds) windows.openProject(state.project(id)!, { raise });
+      if (windows.all().length === 0) windows.openStart({ raise });
+    };
+    if (early.length === 0) showSomething(!inBackground);
+    else for (const id of state.openIds) windows.openProject(state.project(id)!, { raise: false });
+    openFromSystem = (path) => attempt(() => commands.openPath(path, true));
+    early.splice(0).forEach(openFromSystem);
+
+    let server: Server | null = null;
+    try {
+      server = await startCliServer(join(home, SOCKET_NAME), commands);
+    } catch (err) {
+      log("error", "The filemark command can't reach the app", err);
+      showError("Filemark", `The filemark command won't work until this is fixed:\n${String(err)}`);
+    }
+
+    app.on("activate", (_event, hasVisibleWindows) => {
+      if (!hasVisibleWindows && windows.all().length === 0) windows.openStart({ raise: true });
+    });
+    app.on("second-instance", (_event, argv) => {
+      if (!argv.includes(BACKGROUND_FLAG)) showSomething(true);
+    });
+    app.on("before-quit", () => windows.beginQuit());
+    app.on("will-quit", () => {
+      server?.close();
+      state.flush();
+    });
+  }).catch((err: unknown) => {
+    log("error", "Filemark could not start", err);
+    showError("Filemark could not start", err instanceof Error ? err.message : String(err));
+    app.exit(1);
   });
 
-  // Open external links in the OS browser, never in-app.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
-    return { action: "deny" };
-  });
-
-  // Fallback: if ready-to-show never fires (renderer error), show anyway
-  // after 3s so the user sees the window + any error overlay.
-  setTimeout(() => {
-    if (win && !win.isVisible()) win.show();
-  }, 3000);
-
-  const devUrl = process.env.ELECTRON_RENDERER_URL;
-  if (devUrl) {
-    void win.loadURL(devUrl);
-  } else {
-    void win.loadFile(join(__dirname, "../renderer/index.html"));
-  }
+  // Like other Mac apps, stay in the dock with no window open.
+  app.on("window-all-closed", () => {});
 }
 
-app.whenReady().then(async () => {
-  // DB + IPC must be ready before the renderer can call storage:* .
-  // A libsql native-ABI mismatch (forgot `pnpm rebuild`) throws here —
-  // make it a readable dialog, not a silent dead window.
-  try {
-    console.log("[main] initDb…");
-    await initDb();
-    registerIpc();
-    console.log("[main] db ready");
-  } catch (err) {
-    console.error("[main] initDb failed:", err);
-    dialog.showErrorBox(
-      "Filemark — database failed to start",
-      `libsql could not load. If running from source, run:\n\n  cd apps/desktop && pnpm rebuild\n\n${String(
-        (err as Error)?.stack ?? err,
-      )}`,
-    );
-  }
-  createWindow();
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
-});
-
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
-});
+function allowOnlyHarmlessPermissions(): void {
+  const allowed = new Set(["clipboard-sanitized-write", "fullscreen"]);
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, done) => done(allowed.has(permission)));
+  session.defaultSession.setPermissionCheckHandler((_contents, permission) => allowed.has(permission));
+}

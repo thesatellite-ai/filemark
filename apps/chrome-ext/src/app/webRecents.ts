@@ -9,6 +9,7 @@
 // Cap: 30 entries, newest first. URL is the dedupe key.
 
 import { useEffect, useState } from "react";
+import { getHost } from "./host";
 
 export interface WebRecent {
   url: string;
@@ -70,6 +71,7 @@ export function useWebRecents(): WebRecent[] {
   const [list, setList] = useState<WebRecent[]>([]);
 
   useEffect(() => {
+    if (!getHost().caps.webRecents) return;
     let cancelled = false;
     void readWebRecents().then((r) => {
       if (!cancelled) setList(r);

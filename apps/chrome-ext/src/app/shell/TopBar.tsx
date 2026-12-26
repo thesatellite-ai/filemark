@@ -22,13 +22,13 @@ import {
 import { useEffect, useState } from "react";
 import { useLibrary } from "../store";
 import { useRevision } from "../revision";
+import { getHost } from "../host";
 import { isInjectMode } from "../urlSync";
 import {
   isFileAccessAllowed,
   isRemoteAllowed,
   openWelcome,
 } from "@/lib/permissions";
-import { pickFolder } from "../fs";
 import { sessionHandles } from "../sessionHandles";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,36 +38,13 @@ import {
 } from "@/components/ui/tooltip";
 import { ThemePopover } from "./ThemePopover";
 import { FileActions } from "./FileActions";
+import { LINKS } from "@/lib/links";
 import { cn } from "@/lib/utils";
 
-// External destinations surfaced in the toolbar. Issues page doubles as the
-// support channel (no separate support inbox — GitHub issues is canonical).
-const WEBSITE_URL = "https://khanakia.com/apps/filemark/";
-const ISSUES_URL = "https://github.com/thesatellite-ai/filemark/issues";
-
-// Open in a new tab. `noopener,noreferrer` so the opened page can't reach
-// back via window.opener — works identically in the extension page and in
-// the injected content-script context (a plain https navigation).
-function openExternal(url: string) {
-  window.open(url, "_blank", "noopener,noreferrer");
-}
-
-// Extension version from the manifest (single source of truth). Empty in
-// non-extension contexts (localhost dev) so the chip simply doesn't render.
-function extVersion(): string {
-  try {
-    return (
-      (typeof chrome !== "undefined" &&
-        chrome.runtime?.getManifest?.().version) ||
-      ""
-    );
-  } catch {
-    return "";
-  }
-}
-const EXT_VERSION = extVersion();
 
 export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
+  const { caps, text, TopBarStart, TopBarActions, ...host } = getHost();
+  const version = host.version();
   const toggleSidebar = useLibrary((s) => s.toggleSidebar);
   const toggleToc = useLibrary((s) => s.toggleToc);
   const toggleTasksPanel = useLibrary((s) => s.toggleTasksPanel);
@@ -99,7 +76,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
   // shows only when we positively know a gate is off.
   const [setupComplete, setSetupComplete] = useState<boolean | null>(null);
   useEffect(() => {
-    if (isInjectMode()) return;
+    if (caps.injected || !caps.setup) return;
     let active = true;
     const check = () => {
       void Promise.all([isFileAccessAllowed(), isRemoteAllowed()]).then(
@@ -121,27 +98,12 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
       chrome.permissions?.onAdded?.removeListener(check);
       chrome.permissions?.onRemoved?.removeListener(check);
     };
-  }, []);
-
-  const openOptions = () => {
-    // In the extension app/options context openOptionsPage is available. In a
-    // content script (injected file:// viewer) it is NOT, and the options page
-    // isn't web-accessible, so window.open(getURL(...)) is blocked too — ask
-    // the service worker to open it instead. Plain localhost dev falls back to
-    // a relative URL.
-    if (typeof chrome !== "undefined" && chrome.runtime?.openOptionsPage) {
-      chrome.runtime.openOptionsPage();
-    } else if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
-      chrome.runtime.sendMessage({ type: "fv:open-options" });
-    } else {
-      window.open("../options/index.html", "_blank");
-    }
-  };
+  }, [caps]);
 
   const onPickFolder = async () => {
-    if (!hasDirectoryPicker()) return;
+    if (!host.canPickFolder()) return;
     try {
-      const result = await pickFolder();
+      const result = await host.pickFolder();
       if (!result) return;
       sessionHandles.register(
         result.folder.id,
@@ -156,7 +118,12 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
   };
 
   return (
-    <header className="bg-background flex h-11 shrink-0 items-center gap-1 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <header
+      className={cn(
+        "bg-background flex h-11 shrink-0 items-center gap-1 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        host.topBarClassName,
+      )}
+    >
       <div className="flex shrink-0 items-center gap-1">
         {/* Library/multi-file controls (sidebar toggle, Open Folder, reveal-in-
             sidebar) are hidden in the injected file:// viewer: it shows a single
@@ -171,23 +138,27 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
           </IconBtn>
         )}
         {/* Brand doubles as the website link (logo-home convention). */}
-        <button
-          type="button"
-          onClick={() => openExternal(WEBSITE_URL)}
-          title="Open the Filemark website & docs"
-          aria-label="Open the Filemark website and docs"
-          className="hover:bg-accent hover:text-accent-foreground group flex cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 text-sm font-semibold tracking-tight transition-colors"
-        >
-          <BookOpenText className="text-primary size-4" />
-          <span className="hidden sm:inline">Filemark</span>
-          {EXT_VERSION && (
-            <span className="text-muted-foreground hidden text-[10px] font-normal tabular-nums sm:inline">
-              v{EXT_VERSION}
-            </span>
-          )}
-          {/* External-link hint so it's clear the brand opens the website/docs. */}
-          <ExternalLink className="text-muted-foreground size-3 opacity-50 transition-opacity group-hover:opacity-100" />
-        </button>
+        {TopBarStart ? (
+          <TopBarStart />
+        ) : (
+          <button
+            type="button"
+            onClick={() => host.openExternal(LINKS.website)}
+            title="Open the Filemark website & docs"
+            aria-label="Open the Filemark website and docs"
+            className="hover:bg-accent hover:text-accent-foreground group flex cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 text-sm font-semibold tracking-tight transition-colors"
+          >
+            <BookOpenText className="text-primary size-4" />
+            <span className="hidden sm:inline">Filemark</span>
+            {version && (
+              <span className="text-muted-foreground hidden text-[10px] font-normal tabular-nums sm:inline">
+                v{version}
+              </span>
+            )}
+            {/* External-link hint so it's clear the brand opens the website/docs. */}
+            <ExternalLink className="text-muted-foreground size-3 opacity-50 transition-opacity group-hover:opacity-100" />
+          </button>
+        )}
       </div>
 
       <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
@@ -257,7 +228,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
           >
             <RefreshCw className="size-4" />
           </IconBtn>
-        ) : (
+        ) : caps.liveReload ? null : (
           <IconBtn
             onClick={toggleAutoRefresh}
             title={
@@ -355,22 +326,23 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
 
         {/* ── GLOBAL / app controls: act on the library or the whole app, not the
             active document. ── */}
-        {!isInjectMode() && hasDirectoryPicker() && (
+        {!isInjectMode() && host.canPickFolder() && (
           <Button
             variant="outline"
             size="sm"
             className="hidden h-7 px-2 text-xs font-normal sm:inline-flex"
             onClick={onPickFolder}
-            aria-label="Open Folder"
-            title="Open Folder"
+            aria-label={text.openFolder}
+            title={text.openFolder}
           >
             <FolderOpen className="size-3.5" />
-            <span className="hidden sm:inline"> Open Folder</span>
+            <span className="hidden sm:inline"> {text.openFolder}</span>
           </Button>
         )}
         <IconBtn onClick={onOpenSearch} title="Search (⌘K)" aria-label="Search">
           <Search className="size-4" />
         </IconBtn>
+        {TopBarActions && <TopBarActions />}
         <IconBtn
           onClick={toggleTasksPanel}
           title="Tasks panel (⌘T)"
@@ -379,7 +351,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
         >
           <ListTodo className="size-4" />
         </IconBtn>
-        {!isInjectMode() && (
+        {!isInjectMode() && caps.setup && (
           <IconBtn
             onClick={openWelcome}
             title={
@@ -398,9 +370,11 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
           </IconBtn>
         )}
         <IconBtn
-          onClick={() => openExternal(ISSUES_URL)}
-          title="Report an issue / get support"
-          aria-label="Report an issue or get support on GitHub"
+          onClick={host.openHelp ?? (() => host.openExternal(LINKS.issues))}
+          title={host.openHelp ? "Help" : "Report an issue / get support"}
+          aria-label={
+            host.openHelp ? "Help" : "Report an issue or get support on GitHub"
+          }
         >
           <LifeBuoy className="size-4" />
         </IconBtn>
@@ -420,7 +394,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
           </Button>
         </ThemePopover>
         <IconBtn
-          onClick={openOptions}
+          onClick={host.openSettings}
           title="Options"
           aria-label="Options"
         >
@@ -466,16 +440,5 @@ function IconBtn({
       <TooltipTrigger>{button}</TooltipTrigger>
       <TooltipContent>{title}</TooltipContent>
     </Tooltip>
-  );
-}
-
-/** Feature-detect File System Access — desktop Chromium / Edge only. Mobile
- *  Chrome lacks `showDirectoryPicker`, so we hide the Open Folder button
- *  there (drag-drop in DropZone still works on touch). */
-function hasDirectoryPicker(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof (window as unknown as { showDirectoryPicker?: unknown })
-      .showDirectoryPicker === "function"
   );
 }

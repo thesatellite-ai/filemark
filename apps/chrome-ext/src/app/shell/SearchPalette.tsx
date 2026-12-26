@@ -47,6 +47,9 @@ export function SearchPalette({
   const [hits, setHits] = useState<Hit[]>([]);
   const idxRef = useRef<FlexDoc | null>(null);
   const contentsRef = useRef<Map<string, string>>(new Map());
+  // Counts finished index builds, so a query typed before the index was ready
+  // runs once it is.
+  const [indexRev, setIndexRev] = useState(0);
 
   // `@mention` picker state. Opens when the input starts with `@` and
   // the user is still typing the token (no space yet). User picks a
@@ -118,6 +121,7 @@ export function SearchPalette({
       if (cancelled) return;
       idxRef.current = built.idx;
       contentsRef.current = built.contents;
+      setIndexRev((n) => n + 1);
     })();
     return () => {
       cancelled = true;
@@ -160,7 +164,7 @@ export function SearchPalette({
     return () => {
       cancelled = true;
     };
-  }, [effectiveQuery, scopedFiles, folders]);
+  }, [effectiveQuery, scopedFiles, folders, indexRev]);
 
   // Whenever hits change, force the cmdk list to scroll to the top.
   // cmdk's scroll-into-view logic preserves stale positions across query
@@ -342,7 +346,7 @@ export function SearchPalette({
        * and scrolls past the actually-relevant top result).
        */}
       <CommandList key={q + "::" + (hits[0]?.id ?? "")}>
-        {q && hits.length === 0 && <CommandEmpty>No matches</CommandEmpty>}
+        {q && hits.length === 0 && <CommandEmpty>{indexRev === 0 ? "Reading files…" : "No matches"}</CommandEmpty>}
         {hits.map((h) => (
           <CommandItem
             key={h.id}
@@ -387,22 +391,30 @@ async function buildIndex(
     tokenize: "forward",
   });
   const contents = new Map<string, string>();
-  for (const f of Object.values(files)) {
-    let content = f.content ?? "";
-    if (!content && f.folderId) {
-      const handle = sessionHandles.getFile(f.folderId, f.id);
-      if (handle) {
-        try {
-          content = await readFileAsText(handle);
-        } catch {
-          content = "";
-        }
-      }
-    }
-    contents.set(f.id, content);
-    idx.add({ id: f.id, name: f.name, content });
+  const list = Object.values(files);
+  for (let i = 0; i < list.length; i += READS_AT_ONCE) {
+    const batch = list.slice(i, i + READS_AT_ONCE);
+    const texts = await Promise.all(batch.map(readContent));
+    batch.forEach((f, n) => {
+      const content = texts[n]!;
+      contents.set(f.id, content);
+      idx.add({ id: f.id, name: f.name, content });
+    });
   }
   return { idx, contents };
+}
+
+const READS_AT_ONCE = 32;
+
+async function readContent(f: LibraryFile): Promise<string> {
+  if (f.content) return f.content;
+  const handle = f.folderId && sessionHandles.getFile(f.folderId, f.id);
+  if (!handle) return "";
+  try {
+    return await readFileAsText(handle);
+  } catch {
+    return "";
+  }
 }
 
 /**

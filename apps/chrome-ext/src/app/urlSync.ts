@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { getHost } from "./host";
 import { useLibrary } from "./store";
 
 /**
@@ -18,12 +19,11 @@ import { useLibrary } from "./store";
  * remote .md / .json URL), the tab URL belongs to the host site — we MUST
  * NOT touch it. The inject entrypoint sets this to true before mounting.
  */
-let injectModeActive = false;
 export function setInjectMode(v: boolean) {
-  injectModeActive = v;
+  getHost().caps.injected = v;
 }
 export function isInjectMode(): boolean {
-  return injectModeActive;
+  return getHost().caps.injected;
 }
 
 export function useUrlSync() {
@@ -34,7 +34,7 @@ export function useUrlSync() {
 
   // URL → store (runs once after hydrate, and on browser back/forward)
   useEffect(() => {
-    if (injectModeActive) return;
+    if (isInjectMode() || !getHost().caps.urlSync) return;
     if (!hydrated) return;
     const apply = () => {
       const params = new URLSearchParams(location.search);
@@ -54,7 +54,7 @@ export function useUrlSync() {
 
   // store → URL (runs whenever the active file changes)
   useEffect(() => {
-    if (injectModeActive) return;
+    if (isInjectMode() || !getHost().caps.urlSync) return;
     if (!hydrated) return;
     const url = new URL(location.href);
     if (activeFileId) {

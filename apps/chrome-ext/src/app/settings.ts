@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { idbStorage } from "./adapters/idbStorage";
+import { getHost } from "./host";
 import type { SiteRule } from "@/lib/siteRules";
 
 /**
@@ -159,33 +159,6 @@ export const DEFAULT_SETTINGS: Settings = {
   siteRules: [],
 };
 
-const SYNC_KEY = "fv:settings";
-
-/** Thin wrapper that prefers chrome.storage.sync, falls back to IDB. */
-const sync = {
-  async get(): Promise<Settings | null> {
-    try {
-      if (typeof chrome !== "undefined" && chrome.storage?.sync) {
-        const bag = await chrome.storage.sync.get(SYNC_KEY);
-        if (bag[SYNC_KEY]) return bag[SYNC_KEY] as Settings;
-      }
-    } catch {
-      /* fall through */
-    }
-    return idbStorage.get<Settings>(SYNC_KEY);
-  },
-  async set(value: Settings): Promise<void> {
-    try {
-      if (typeof chrome !== "undefined" && chrome.storage?.sync) {
-        await chrome.storage.sync.set({ [SYNC_KEY]: value });
-      }
-    } catch {
-      /* ignore */
-    }
-    await idbStorage.set(SYNC_KEY, value);
-  },
-};
-
 interface SettingsStore {
   settings: Settings;
   hydrated: boolean;
@@ -222,25 +195,16 @@ export const useSettings = create<SettingsStore>((set, get) => ({
   hydrated: false,
 
   async hydrate() {
-    const stored = await sync.get();
+    const stored = await getHost().settings.get();
     set({ settings: merge(stored), hydrated: true });
 
-    // Cross-tab live updates: when the options page changes settings, the
-    // viewer tab reflects them without a reload.
-    if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
-      chrome.storage.onChanged.addListener((changes, area) => {
-        if (area !== "sync") return;
-        const c = changes[SYNC_KEY];
-        if (!c) return;
-        set({ settings: merge(c.newValue as Settings | null) });
-      });
-    }
+    getHost().settings.subscribe?.((next) => set({ settings: merge(next) }));
   },
 
   async patch(delta) {
     const next = { ...get().settings, ...delta };
     set({ settings: next });
-    await sync.set(next);
+    await getHost().settings.set(next);
   },
 
   async patchJson(delta) {
@@ -249,7 +213,7 @@ export const useSettings = create<SettingsStore>((set, get) => ({
       json: { ...get().settings.json, ...delta },
     };
     set({ settings: next });
-    await sync.set(next);
+    await getHost().settings.set(next);
   },
 
   async setFormat(format, enabled) {
@@ -258,7 +222,7 @@ export const useSettings = create<SettingsStore>((set, get) => ({
       formats: { ...get().settings.formats, [format]: enabled },
     };
     set({ settings: next });
-    await sync.set(next);
+    await getHost().settings.set(next);
   },
 
   async setShortcut(id, enabled) {
@@ -267,7 +231,7 @@ export const useSettings = create<SettingsStore>((set, get) => ({
       shortcuts: { ...get().settings.shortcuts, [id]: enabled },
     };
     set({ settings: next });
-    await sync.set(next);
+    await getHost().settings.set(next);
   },
 
   async setShortcutBinding(id, code) {
@@ -279,13 +243,13 @@ export const useSettings = create<SettingsStore>((set, get) => ({
     }
     const next = { ...get().settings, shortcutBindings: bindings };
     set({ settings: next });
-    await sync.set(next);
+    await getHost().settings.set(next);
   },
 
   async setAllShortcutsDisabled(disabled) {
     const next = { ...get().settings, allShortcutsDisabled: disabled };
     set({ settings: next });
-    await sync.set(next);
+    await getHost().settings.set(next);
   },
 
   async addSiteRule(rule) {
@@ -295,7 +259,7 @@ export const useSettings = create<SettingsStore>((set, get) => ({
     );
     const next = { ...get().settings, siteRules: [...existing, rule] };
     set({ settings: next });
-    await sync.set(next);
+    await getHost().settings.set(next);
   },
 
   async removeSiteRule(id) {
@@ -304,7 +268,7 @@ export const useSettings = create<SettingsStore>((set, get) => ({
       siteRules: get().settings.siteRules.filter((r) => r.id !== id),
     };
     set({ settings: next });
-    await sync.set(next);
+    await getHost().settings.set(next);
   },
 
   // Flip a rule's enabled flag in place — lets users temporarily disable a
@@ -318,12 +282,12 @@ export const useSettings = create<SettingsStore>((set, get) => ({
       ),
     };
     set({ settings: next });
-    await sync.set(next);
+    await getHost().settings.set(next);
   },
 
   async reset() {
     set({ settings: { ...DEFAULT_SETTINGS } });
-    await sync.set(DEFAULT_SETTINGS);
+    await getHost().settings.set(DEFAULT_SETTINGS);
   },
 }));
 

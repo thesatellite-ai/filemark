@@ -11,8 +11,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { getHost } from "../host";
 import { useLibrary, type LibraryFile } from "../store";
-import { readFileContent } from "../fs";
+import { openInPlayground, type ShareResult } from "../playground";
 import {
   Popover,
   PopoverContent,
@@ -41,19 +42,21 @@ export function FileActions({ file }: { file: LibraryFile }) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
   const [shareState, setShareState] = useState<
-    "idle" | "encoding" | "copied" | "too-large" | "error"
+    "idle" | "encoding" | ShareResult
   >("idle");
 
   const absolutePath = resolveAbsolutePath(file, folder?.rootPath);
   const hasAbsolute = absolutePath !== null;
   const isMarkdown = ["md", "mdx", "markdown"].includes(file.ext.toLowerCase());
 
+  const hostActions = getHost().fileActions;
   const close = () => setOpen(false);
 
   const copyPath = async () => {
     const target = absolutePath ?? file.path;
     try {
-      await navigator.clipboard.writeText(target);
+      if (hostActions) await hostActions.copyPath(file);
+      else await navigator.clipboard.writeText(target);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -61,46 +64,17 @@ export function FileActions({ file }: { file: LibraryFile }) {
     }
   };
 
-  // Encode the file content into a playground URL. Two formats, picked by
-  // size: `?src=<raw-base64>` for small docs (legacy, human-readable in
-  // logs), `?srcz=<gzipped-base64>` for everything else. Markdown
-  // typically compresses 3–5x, so 100KB docs end up ~25KB encoded.
-  // URLs over ~28KB still exceed Chrome's address-bar limit in some
-  // places, so we keep the explicit guard.
-  // Path-routed playground on the live site (TanStack Router `/demo/play`).
-  // NOT the old hash-routed Vercel host — that domain is dead.
-  const PLAYGROUND_BASE = "https://khanakia.com/apps/filemark/demo/play";
-  const SHARE_URL_LIMIT = 28_000;
   const shareToPlayground = async () => {
     setShareState("encoding");
-    try {
-      const content = await readFileContent(file);
-      if (content == null) {
-        setShareState("error");
-        setTimeout(() => setShareState("idle"), 2500);
-        return;
-      }
-      const url = await buildShareUrl(PLAYGROUND_BASE, content);
-      if (url.length > SHARE_URL_LIMIT) {
-        setShareState("too-large");
-        setTimeout(() => setShareState("idle"), 2500);
-        return;
-      }
-      try {
-        await navigator.clipboard.writeText(url);
-      } catch {
-        /* clipboard may be unavailable; tab still opens */
-      }
-      window.open(url, "_blank", "noopener,noreferrer");
-      setShareState("copied");
-      setTimeout(() => {
+    const result = await openInPlayground(file);
+    setShareState(result);
+    setTimeout(
+      () => {
         setShareState("idle");
-        close();
-      }, 1500);
-    } catch {
-      setShareState("error");
-      setTimeout(() => setShareState("idle"), 2500);
-    }
+        if (result === "copied") close();
+      },
+      result === "copied" ? 1500 : 2500,
+    );
   };
 
   const openIn = (scheme: "vscode" | "cursor" | "windsurf") => {
@@ -211,36 +185,62 @@ export function FileActions({ file }: { file: LibraryFile }) {
           </>
         )}
 
-        <Separator className="my-1" />
-        <SectionLabel>Open in editor</SectionLabel>
-
-        <ActionRow icon={<FileCode2 className="size-4" />} disabled={!hasAbsolute} onClick={() => openIn("vscode")}>
-          VS Code
-        </ActionRow>
-        <ActionRow icon={<FileCode2 className="size-4" />} disabled={!hasAbsolute} onClick={() => openIn("cursor")}>
-          Cursor
-        </ActionRow>
-        <ActionRow icon={<FileCode2 className="size-4" />} disabled={!hasAbsolute} onClick={() => openIn("windsurf")}>
-          Windsurf
-        </ActionRow>
-
-        <Separator className="my-1" />
-
-        <ActionRow icon={<FolderOpen className="size-4" />} disabled={!hasAbsolute} onClick={revealInFinder}>
-          Reveal in Finder
-        </ActionRow>
-
-        {!hasAbsolute && (
+        {hostActions ? (
           <>
             <Separator className="my-1" />
-            <div className="text-muted-foreground flex items-start gap-1.5 px-2 py-1.5 text-[11px] leading-snug">
-              <Eye className="mt-0.5 size-3 shrink-0" />
-              <span>
-                {folder
-                  ? <>Set the folder's absolute path in the sidebar to enable these actions.</>
-                  : <>Open via a <code className="bg-muted rounded px-0.5">file://</code> URL or pick a folder to enable these.</>}
-              </span>
-            </div>
+            <ActionRow
+              icon={<FileCode2 className="size-4" />}
+              onClick={() => {
+                close();
+                void hostActions.openInEditor(file);
+              }}
+            >
+              Open in editor
+            </ActionRow>
+            <ActionRow
+              icon={<FolderOpen className="size-4" />}
+              onClick={() => {
+                close();
+                void hostActions.reveal(file);
+              }}
+            >
+              Show in Finder
+            </ActionRow>
+          </>
+        ) : (
+          <>
+            <Separator className="my-1" />
+            <SectionLabel>Open in editor</SectionLabel>
+
+            <ActionRow icon={<FileCode2 className="size-4" />} disabled={!hasAbsolute} onClick={() => openIn("vscode")}>
+              VS Code
+            </ActionRow>
+            <ActionRow icon={<FileCode2 className="size-4" />} disabled={!hasAbsolute} onClick={() => openIn("cursor")}>
+              Cursor
+            </ActionRow>
+            <ActionRow icon={<FileCode2 className="size-4" />} disabled={!hasAbsolute} onClick={() => openIn("windsurf")}>
+              Windsurf
+            </ActionRow>
+
+            <Separator className="my-1" />
+
+            <ActionRow icon={<FolderOpen className="size-4" />} disabled={!hasAbsolute} onClick={revealInFinder}>
+              Reveal in Finder
+            </ActionRow>
+
+            {!hasAbsolute && (
+              <>
+                <Separator className="my-1" />
+                <div className="text-muted-foreground flex items-start gap-1.5 px-2 py-1.5 text-[11px] leading-snug">
+                  <Eye className="mt-0.5 size-3 shrink-0" />
+                  <span>
+                    {folder
+                      ? <>Set the folder's absolute path in the sidebar to enable these actions.</>
+                      : <>Open via a <code className="bg-muted rounded px-0.5">file://</code> URL or pick a folder to enable these.</>}
+                  </span>
+                </div>
+              </>
+            )}
           </>
         )}
       </PopoverContent>
@@ -280,35 +280,6 @@ function ActionRow({
       {children}
     </button>
   );
-}
-
-/**
- * Build a playground share URL for the given content, preferring gzip when
- * it actually shrinks the payload. Try both encodings and pick the shorter
- * URL, so tiny docs stay human-readable and big docs squeeze through.
- */
-async function buildShareUrl(
-  base: string,
-  content: string,
-): Promise<string> {
-  // base64 contains `+` `/` `=`, which a query string mangles (`+` decodes to
-  // a space via URLSearchParams). encodeURIComponent percent-escapes them so
-  // the payload survives `new URL(...).searchParams.get()` on the other side.
-  const raw = btoa(encodeURIComponent(content));
-  const rawUrl = `${base}?src=${encodeURIComponent(raw)}`;
-  try {
-    const stream = new Response(content).body!.pipeThrough(
-      new CompressionStream("gzip"),
-    );
-    const buf = new Uint8Array(await new Response(stream).arrayBuffer());
-    let bin = "";
-    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]!);
-    const gz = btoa(bin);
-    const gzUrl = `${base}?srcz=${encodeURIComponent(gz)}`;
-    return gzUrl.length < rawUrl.length ? gzUrl : rawUrl;
-  } catch {
-    return rawUrl;
-  }
 }
 
 function resolveAbsolutePath(

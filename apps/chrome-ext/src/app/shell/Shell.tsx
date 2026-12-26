@@ -1,16 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { MDXViewer } from "@filemark/mdx";
 import { useLibrary } from "../store";
-import { idbStorage } from "../adapters/idbStorage";
+import { getHost, hostStorage } from "../host";
 import { createFSAAssetResolver } from "../adapters/fsaAssets";
 import { sessionHandles } from "../sessionHandles";
-import {
-  useSettings,
-  isShortcutEnabled,
-  getShortcutCode,
-  matchShortcut,
-} from "../settings";
+import { useSettings } from "../settings";
+import { runShellKey } from "../shellCommands";
+import { useShellUi } from "../shellUi";
 import { useUrlSync } from "../urlSync";
 import { TopBar } from "./TopBar";
 import { Sidebar } from "./Sidebar";
@@ -21,7 +18,7 @@ import { SearchPalette } from "./SearchPalette";
 import { TabStrip } from "./TabStrip";
 import { SkippedFileBanner } from "./SkippedFileBanner";
 import { TaskPanel } from "./TaskPanel";
-import { NotesProvider, NotesLayer, NotesPanel } from "../notes";
+import { NotesProvider, NotesLayer, NotesPanel, useNotes } from "../notes";
 import {
   RevisionProvider,
   RevisionBar,
@@ -43,7 +40,6 @@ export function Shell() {
   const tasksOpen = useLibrary((s) => s.tasksOpen);
   const notesOpen = useLibrary((s) => s.notesOpen);
   const toggleSidebar = useLibrary((s) => s.toggleSidebar);
-  const toggleToc = useLibrary((s) => s.toggleToc);
   const toggleTasksPanel = useLibrary((s) => s.toggleTasksPanel);
   const toggleNotesPanel = useLibrary((s) => s.toggleNotesPanel);
   const openNotesPanel = useLibrary((s) => s.openNotesPanel);
@@ -60,7 +56,11 @@ export function Shell() {
   // is regenerated each load); fall back to the library path, then the id.
   const revDocKey = useLibrary((s) => {
     const f = s.activeFileId ? s.files[s.activeFileId] : null;
-    return f ? (f.sourceUrl ?? f.path ?? f.id) : "";
+    if (!f) return "";
+    // Two folders can hold the same relative path; where ids are stable they
+    // tell such files apart.
+    if (getHost().caps.managedLibrary) return f.id;
+    return f.sourceUrl ?? f.path ?? f.id;
   });
   // Live rendered content for revision capture — ONLY the Viewer-published
   // `liveSource` (the single source of truth for what's on screen). We do NOT
@@ -80,15 +80,7 @@ export function Shell() {
     [],
   );
   const toggleFullscreen = useLibrary((s) => s.toggleFullscreen);
-  const toggleReadingMode = useLibrary((s) => s.toggleReadingMode);
   const activeId = useLibrary((s) => s.activeFileId);
-  const setActive = useLibrary((s) => s.setActive);
-  const openTabs = useLibrary((s) => s.openTabs);
-  const closeTab = useLibrary((s) => s.closeTab);
-  const nextTab = useLibrary((s) => s.nextTab);
-  const prevTab = useLibrary((s) => s.prevTab);
-  const viewMode = useLibrary((s) => s.viewMode);
-  const setViewMode = useLibrary((s) => s.setViewMode);
   const settings = useSettings((s) => s.settings);
   const patchJson = useSettings((s) => s.patchJson);
   const activeFileExt = useLibrary((s) =>
@@ -98,18 +90,22 @@ export function Shell() {
   // chrome (top bar, tabs, revision bar, sidebar, notes) so a JSON file renders
   // truly full-bleed, like a raw browser JSON view. JSON files only. Toggle it
   // back off from the extension options page.
+  // Where the top bar is the window's title bar, only the JSON viewer itself
+  // goes bare: every JSON file would otherwise lose the window controls.
+  const { titleBar } = getHost().caps;
   const bareJson =
+    !titleBar &&
     settings.json.bareView &&
     (activeFileExt === "json" || activeFileExt === "jsonc");
   // App chrome is hidden by fullscreen OR bare JSON view.
   const hideChrome = fullscreen || bareJson;
   useUrlSync();
 
-  const [searchOpen, setSearchOpen] = useState(false);
-  // Optional folder scope for the search palette. Null = all files.
+  const searchOpen = useShellUi((s) => s.searchOpen);
+  const setSearchOpen = (searchOpen: boolean) => useShellUi.setState({ searchOpen });
   // Set by the per-folder search icon in the Sidebar; cleared by the
   // chip inside the palette or when the palette closes.
-  const [searchScope, setSearchScope] = useState<string | null>(null);
+  const searchScope = useShellUi((s) => s.searchScope);
 
   // Sidebar fires a scoped-search request via the store (so the button
   // doesn't need to thread a callback through three component layers).
@@ -117,8 +113,7 @@ export function Shell() {
   const scopedSearchRequest = useLibrary((s) => s.scopedSearchRequest);
   useEffect(() => {
     if (!scopedSearchRequest) return;
-    setSearchScope(scopedSearchRequest.folderId);
-    setSearchOpen(true);
+    useShellUi.setState({ searchScope: scopedSearchRequest.folderId, searchOpen: true });
   }, [scopedSearchRequest?.rev]);
 
   // Auto-collapse the sidebar drawer when the active file changes on a
@@ -142,167 +137,11 @@ export function Shell() {
         if (fullscreen) toggleFullscreen();
         return;
       }
-      // ── Bare-key shortcuts (no modifiers) ──
-      // All shortcut matches use `e.code` (physical key position) so they
-      // work across keyboard layouts (Turkish Q, AZERTY, Dvorak, Cyrillic,
-      // …) without forcing the user to press AltGr combos. The user can
-      // remap any shortcut from the options page; bindings live in
-      // `settings.shortcutBindings`.
-      //
-      // Chrome reserves every Ctrl/⌘/Alt tab-management combination, so
-      // tab navigation stays on bare keys and we gate on "not typing in
-      // an input" so the search palette / filter inputs aren't shadowed.
-      if (!isInInput(e)) {
-        if (
-          isShortcutEnabled(settings, "nextTab") &&
-          matchShortcut(e, getShortcutCode(settings, "nextTab"))
-        ) {
-          e.preventDefault();
-          nextTab();
-          return;
-        }
-        if (
-          isShortcutEnabled(settings, "prevTab") &&
-          matchShortcut(e, getShortcutCode(settings, "prevTab"))
-        ) {
-          e.preventDefault();
-          prevTab();
-          return;
-        }
-        if (
-          activeId &&
-          isShortcutEnabled(settings, "closeTab") &&
-          matchShortcut(e, getShortcutCode(settings, "closeTab"))
-        ) {
-          e.preventDefault();
-          closeTab(activeId);
-          return;
-        }
-        // Jump-to-tab: range match Digit1–Digit9 (no remap UI for ranges).
-        if (
-          !e.metaKey && !e.ctrlKey && !e.altKey &&
-          /^Digit[1-9]$/.test(e.code)
-        ) {
-          if (!isShortcutEnabled(settings, "jumpToTab")) return;
-          const idx = Number(e.code.slice(5)) - 1;
-          const target = openTabs[idx];
-          if (target) {
-            e.preventDefault();
-            if (target !== activeId) setActive(target);
-          }
-          return;
-        }
-      }
-
-      // ── Modifier + bare-key shortcuts ──
-      if (
-        isShortcutEnabled(settings, "search") &&
-        matchShortcut(e, getShortcutCode(settings, "search"))
-      ) {
-        e.preventDefault();
-        setSearchOpen((v) => !v);
-        return;
-      }
-      if (
-        isShortcutEnabled(settings, "toggleSidebar") &&
-        matchShortcut(e, getShortcutCode(settings, "toggleSidebar"))
-      ) {
-        e.preventDefault();
-        toggleSidebar();
-        return;
-      }
-      // ⌘T — toggle the cross-file task panel.
-      // Note: bare ⌘T opens a new browser tab. Our ext runs in its
-      // own chrome-extension://… page so the default is free.
-      if ((e.metaKey || e.ctrlKey) && e.code === "KeyT") {
-        e.preventDefault();
-        toggleTasksPanel();
-        return;
-      }
-      if (
-        !isInInput(e) &&
-        isShortcutEnabled(settings, "toggleToc") &&
-        matchShortcut(e, getShortcutCode(settings, "toggleToc"))
-      ) {
-        e.preventDefault();
-        toggleToc();
-        return;
-      }
-      if (
-        !isInInput(e) &&
-        isShortcutEnabled(settings, "toggleReadingMode") &&
-        matchShortcut(e, getShortcutCode(settings, "toggleReadingMode"))
-      ) {
-        e.preventDefault();
-        toggleReadingMode();
-        return;
-      }
-      if (
-        !isInInput(e) &&
-        isShortcutEnabled(settings, "toggleFullscreen") &&
-        matchShortcut(e, getShortcutCode(settings, "toggleFullscreen"))
-      ) {
-        e.preventDefault();
-        toggleFullscreen();
-        return;
-      }
-      // Esc — exit reading mode (fullscreen has its own handling).
-      if (
-        !isInInput(e) &&
-        e.code === "Escape" &&
-        readingMode &&
-        !fullscreen
-      ) {
-        e.preventDefault();
-        toggleReadingMode();
-        return;
-      }
-      if (
-        !isInInput(e) &&
-        isShortcutEnabled(settings, "toggleRaw") &&
-        matchShortcut(e, getShortcutCode(settings, "toggleRaw"))
-      ) {
-        // Only meaningful when a file is active — and we rely on file-
-        // actions for the state toggle so the FileActions UI stays in sync.
-        if (!activeId) return;
-        e.preventDefault();
-        setViewMode(viewMode === "raw" ? "rendered" : "raw");
-        return;
-      }
-      if (
-        !isInInput(e) &&
-        isShortcutEnabled(settings, "focusFilter") &&
-        matchShortcut(e, getShortcutCode(settings, "focusFilter"))
-      ) {
-        e.preventDefault();
-        // Focus the first visible folder filter input.
-        const input = document.querySelector<HTMLInputElement>(
-          'aside input[placeholder*="Filter"]'
-        );
-        input?.focus();
-        return;
-      }
+      if (!getHost().ownsShortcuts) runShellKey(e, settings);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [
-    toggleSidebar,
-    toggleToc,
-    toggleTasksPanel,
-    toggleFullscreen,
-    toggleReadingMode,
-    setActive,
-    setViewMode,
-    viewMode,
-    fullscreen,
-    readingMode,
-    settings,
-    nextTab,
-    prevTab,
-    closeTab,
-    activeId,
-    openTabs,
-  ]);
+  }, [toggleFullscreen, fullscreen, settings]);
 
   if (!hydrated) {
     return (
@@ -326,7 +165,11 @@ export function Shell() {
           <Separator />
         </>
       )}
+      {hideChrome && titleBar && (
+        <div className="h-7 shrink-0 [-webkit-app-region:drag]" aria-hidden />
+      )}
       <NotesProvider fileId={activeId} fileName={activeFileName}>
+      <PublishApis />
       <div className="relative flex min-h-0 flex-1">
         {sidebarOpen && !hideChrome && !readingMode && (
           <>
@@ -431,12 +274,22 @@ export function Shell() {
         open={searchOpen}
         onOpenChange={setSearchOpen}
         scope={searchScope}
-        onScopeChange={setSearchScope}
+        onScopeChange={(searchScope) => useShellUi.setState({ searchScope })}
       />
       <RevisionDiffView />
     </div>
     </RevisionProvider>
   );
+}
+
+/** Lets commands outside this tree reach the active file's notes and revisions. */
+function PublishApis() {
+  const notes = useNotes();
+  const revision = useRevision();
+  useEffect(() => {
+    useShellUi.setState({ notes, revision });
+  }, [notes, revision]);
+  return null;
 }
 
 /**
@@ -474,7 +327,7 @@ function PreviewMarkdown({ content }: { content: string }) {
   // TOC closed for the preview — it's a read-only snapshot, not a navigation surface.
   return (
     <div data-toc="closed">
-      <MDXViewer content={content} file={mdxFile} storage={idbStorage} assets={assets} />
+      <MDXViewer content={content} file={mdxFile} storage={hostStorage} assets={assets} />
     </div>
   );
 }
@@ -510,13 +363,6 @@ function RevisionSidePanel() {
   );
 }
 
-function isInInput(e: KeyboardEvent): boolean {
-  const t = e.target as HTMLElement | null;
-  if (!t) return false;
-  const tag = t.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || t.isContentEditable;
-}
-
 /**
  * Scroll-position memory per active file.
  *
@@ -540,6 +386,9 @@ function ViewerScroll({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const positions = useRef<Map<string, number>>(new Map());
   const lastIdRef = useRef<string | null>(null);
+  const missing = useLibrary((s) =>
+    activeId ? !!s.files[activeId]?.missing : false,
+  );
   // True while the restore loop is mid-flight. Blocks the scroll
   // listener from saving the browser-clamped intermediate values
   // that fire as we set scrollTop on a still-loading body.
@@ -552,12 +401,13 @@ function ViewerScroll({
     if (!el) return;
     const onScroll = () => {
       if (suppressSaveRef.current) return;
-      if (!activeId) return;
+      if (!activeId || missing) return;
       positions.current.set(activeId, el.scrollTop);
+      getHost().scroll?.save(activeId, el.scrollTop);
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
-  }, [activeId]);
+  }, [activeId, missing]);
 
   // Restore when activeId changes. The new file's content loads + grows
   // asynchronously (markdown parse, shiki code highlight, mermaid /
@@ -573,8 +423,15 @@ function ViewerScroll({
   // 800 to positions[id] → next restore lands at 800 forever.
   useEffect(() => {
     if (!activeId) return;
+    if (missing) {
+      // The body is replaced by a short message. Restore when it returns.
+      lastIdRef.current = null;
+      return;
+    }
     if (activeId === lastIdRef.current) return;
-    const target = positions.current.get(activeId) ?? 0;
+    const { scroll } = getHost();
+    const target =
+      positions.current.get(activeId) ?? scroll?.load(activeId) ?? 0;
     lastIdRef.current = activeId;
     const el = containerRef.current;
     if (!el) return;
@@ -596,6 +453,7 @@ function ViewerScroll({
     let cancelled = false;
     let userTookOver = false;
     suppressSaveRef.current = true;
+    const scrollTargetAtStart = useLibrary.getState().scrollTarget;
 
     const stop = () => {
       cancelled = true;
@@ -619,6 +477,12 @@ function ViewerScroll({
 
     const tick = () => {
       if (cancelled || userTookOver) return;
+      // Hosts that restore scroll across launches pin on almost every open, so
+      // a request to go to a line or task wins over the restored offset.
+      if (scroll && useLibrary.getState().scrollTarget !== scrollTargetAtStart) {
+        stop();
+        return;
+      }
       // Re-pin to target every frame.
       if (el.scrollTop !== target) {
         el.scrollTop = target;
@@ -642,7 +506,7 @@ function ViewerScroll({
     return () => {
       stop();
     };
-  }, [activeId]);
+  }, [activeId, missing]);
 
   return (
     <div ref={containerRef} className="relative flex-1 overflow-auto">

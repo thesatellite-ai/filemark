@@ -1,0 +1,65 @@
+import { chmodSync, rmSync } from "node:fs";
+import { createServer, type Server, type Socket } from "node:net";
+import type { CliRequest, CliResponse } from "../shared/contract";
+import type { Commands } from "./commands";
+import { UserError } from "./errors";
+import { log } from "./log";
+
+const MAX_REQUEST_BYTES = 1024 * 1024;
+
+/** Answers the `filemark` command: one JSON request per line, one JSON answer. */
+export function startCliServer(socketPath: string, commands: Commands): Promise<Server> {
+  // Only one copy of the app runs per state folder, so a socket that is
+  // already here was left behind by a crash.
+  rmSync(socketPath, { force: true });
+  const server = createServer((socket) => serve(socket, commands));
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    const oldMask = process.umask(0o177);
+    server.listen(socketPath, () => {
+      chmodSync(socketPath, 0o600);
+      server.off("error", reject);
+      server.on("error", (err) => log("error", "Command socket failed", err));
+      resolve(server);
+    });
+    process.umask(oldMask);
+  });
+}
+
+function serve(socket: Socket, commands: Commands): void {
+  let buffer = "";
+  let work = Promise.resolve();
+  socket.setEncoding("utf8");
+  socket.on("error", () => socket.destroy());
+  socket.on("data", (chunk: string) => {
+    buffer += chunk;
+    let end: number;
+    while ((end = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, end);
+      buffer = buffer.slice(end + 1);
+      if (line.trim()) {
+        work = work.then(async () => {
+          const answer = await respond(line, commands);
+          if (!socket.destroyed) socket.write(`${JSON.stringify(answer)}\n`);
+        });
+      }
+    }
+    if (buffer.length > MAX_REQUEST_BYTES) socket.destroy();
+  });
+}
+
+async function respond(line: string, commands: Commands): Promise<CliResponse> {
+  let request: CliRequest;
+  try {
+    request = JSON.parse(line) as CliRequest;
+  } catch {
+    return { ok: false, error: { code: "invalid", message: "The request is not valid JSON." } };
+  }
+  try {
+    return { ok: true, data: await commands.run(request) };
+  } catch (err) {
+    if (err instanceof UserError) return { ok: false, error: { code: err.code, message: err.message } };
+    log("error", "Command failed", err);
+    return { ok: false, error: { code: "internal", message: err instanceof Error ? err.message : String(err) } };
+  }
+}
