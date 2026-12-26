@@ -1,12 +1,20 @@
+// First: a test build stops here unless it has a test home.
+import "./testGuard";
 import type { CliResponse } from "../shared/contract";
 import { send } from "./connection";
-import { HELP } from "./help";
-import { parseCommandLine, UsageError } from "./parse";
-import { render } from "./render";
+import { usageOf } from "./help";
+import { CommandFailed } from "./args";
+import { parseCommandLine, specOf, UsageError } from "./parse";
 
 /** Waits for the text to leave, so a long answer into a pipe is not cut off. */
 const print = (stream: NodeJS.WriteStream, text: string): Promise<void> =>
   new Promise((done) => stream.write(`${text}\n`, () => done()));
+
+/** The answer as text: the command's own words, or JSON for `help --json`. */
+function render(command: string, data: unknown): string {
+  const spec = specOf(command);
+  return spec ? spec.render(data as never) : JSON.stringify(data, null, 2);
+}
 
 async function main(argv: string[]): Promise<number> {
   const json = argv.includes("--json");
@@ -21,18 +29,26 @@ async function main(argv: string[]): Promise<number> {
       await print(process.stdout, parsed.text);
       return 0;
     }
+    if (parsed.kind === "data") {
+      const data: unknown = await parsed.data;
+      await print(process.stdout, json || parsed.command === "help" ? JSON.stringify({ ok: true, data }) : render(parsed.command, data));
+      return 0;
+    }
     const { command, request } = parsed;
-    // Asking whether the app runs must not start it.
-    const response: CliResponse = (await send(request, command !== "status")) ?? { ok: true, data: { running: false } };
+    // Asking whether the app runs, or quitting it, must not start it.
+    const notRunning = specOf(command)?.notRunning;
+    const response: CliResponse = (await send(request, !notRunning)) ?? { ok: true, data: notRunning?.() };
+    if (response.notes && !json) await print(process.stderr, response.notes.map((n) => `Note: ${n}`).join("\n"));
     if (!response.ok) return failWith(response.error.code, response.error.message, 1);
     await print(process.stdout, json ? JSON.stringify(response) : render(command, response.data));
     return 0;
   } catch (err) {
     if (err instanceof UsageError) {
-      const help = HELP[err.command];
-      const more = help ? `Usage: ${help.usage}\nMore: filemark ${err.command} --help` : "See: filemark --help";
+      const spec = specOf(err.command);
+      const more = spec ? `Usage: ${usageOf(spec)}\nMore: filemark ${spec.name} --help` : "See: filemark --help";
       return failWith("invalid", `${err.message}\n${more}`, 2);
     }
+    if (err instanceof CommandFailed) return failWith(err.code, err.message, 1);
     return failWith("internal", err instanceof Error ? err.message : String(err), 1);
   }
 }

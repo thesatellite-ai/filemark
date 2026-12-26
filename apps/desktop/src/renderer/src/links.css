@@ -1,0 +1,11 @@
+/* A link that points at nothing: still a link, plainly not a working one.
+   Theme tokens, so it reads in light and dark. The document's own link style
+   takes its color from --fm-prose-link-color in both themes, so that is set too. */
+main a[href][data-fv-broken] {
+  --fm-prose-link-color: var(--destructive);
+  color: var(--destructive);
+  text-decoration: underline dashed 1px;
+  text-decoration-color: color-mix(in oklab, var(--destructive) 60%, transparent);
+  text-underline-offset: 3px;
+  cursor: help;
+}

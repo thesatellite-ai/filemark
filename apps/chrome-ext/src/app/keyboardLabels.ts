@@ -81,11 +81,15 @@ function makeLabels(map: Map<string, string>): KeyboardLabels {
   const prettyChord = (code: string | null): string => {
     if (!code) return "—";
     let mod = false;
+    let alt = false;
     let shift = false;
     let rest = code;
     while (true) {
       if (rest.startsWith("Mod+")) {
         mod = true;
+        rest = rest.slice(4);
+      } else if (rest.startsWith("Alt+")) {
+        alt = true;
         rest = rest.slice(4);
       } else if (rest.startsWith("Shift+")) {
         shift = true;
@@ -96,6 +100,7 @@ function makeLabels(map: Map<string, string>): KeyboardLabels {
     }
     const parts: string[] = [];
     if (mod) parts.push(modGlyph);
+    if (alt) parts.push(isMac ? "⌥" : "Alt");
     if (shift) parts.push("⇧");
     parts.push(codeToChar(rest));
     return parts.join(" ");

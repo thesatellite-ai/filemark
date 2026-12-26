@@ -10,6 +10,10 @@
   background: color-mix(in oklab, var(--primary) 14%, transparent);
   border-radius: var(--radius-sm);
 }
+/* The same, for one line of a paragraph or code block. */
+::highlight(fv-line-flash) {
+  background-color: color-mix(in oklab, var(--primary) 22%, transparent);
+}
 
 /* Scrollbars and form controls follow the theme, not the Mac's setting. */
 html {
@@ -17,4 +21,22 @@ html {
 }
 html:is([data-theme="dark"], [data-theme="neon"]) {
   color-scheme: dark;
+}
+
+/* Find in page: every match, the one you are at, and their marks on the scroll bar. */
+:root {
+  --fv-find-match: rgb(250 204 21 / 0.4);
+  --fv-find-current: rgb(249 115 22 / 0.6);
+  --fv-find-mark: rgb(202 138 4 / 0.85);
+}
+html:is([data-theme="dark"], [data-theme="neon"]) {
+  --fv-find-match: rgb(234 179 8 / 0.3);
+  --fv-find-current: rgb(249 115 22 / 0.6);
+  --fv-find-mark: rgb(234 179 8 / 0.8);
+}
+::highlight(fv-find) {
+  background-color: var(--fv-find-match);
+}
+::highlight(fv-find-current) {
+  background-color: var(--fv-find-current);
 }

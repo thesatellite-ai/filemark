@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { PartBoundary } from "@/app/shell/PartBoundary";
 import { OptionsPanel } from "@/options/OptionsApp";
 import { CommandPalette } from "./CommandPalette";
 import { HelpPage } from "./HelpPage";
@@ -27,7 +28,7 @@ export function Overlays() {
     case "settings":
       return (
         <Layer title="Settings" className="block h-[min(80vh,640px)] overflow-y-auto p-0 sm:max-w-3xl">
-          <OptionsPanel key={overlay.section} hidden={BROWSER_ONLY} initial={overlay.section} />
+          <OptionsPanel key={`${overlay.section}:${overlay.shortcut}`} hidden={BROWSER_ONLY} initial={overlay.section} capture={overlay.shortcut} />
         </Layer>
       );
     case "help":
@@ -56,7 +57,10 @@ function Layer({ title, className, showCloseButton, children }: { title: string;
         }}
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
-        {children}
+        {/* A part that cannot be drawn keeps its dialog, so Esc and Close still work. */}
+        <PartBoundary name={title} resetKey={title} onClose={close}>
+          {children}
+        </PartBoundary>
       </DialogContent>
     </Dialog>
   );

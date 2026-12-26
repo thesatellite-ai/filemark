@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import { CALL_PREFIX, EVENT_CHANNEL, LISTENING_CHANNEL } from "../main/channels";
+import { ANSWER_CHANNEL, CALL_PREFIX, EVENT_CHANNEL, HEADLESS_ARG, LISTENING_CHANNEL, PAGE_DIALOG_CHANNEL } from "../main/channels";
+import { blockPagePickers, type PageDialogAsk, replacePageDialogs } from "../shared/pageDialogs";
 import type { DesktopBridge, WindowEvent } from "../shared/contract";
 
 /** Electron wraps errors as "Error invoking remote method '…': Error: text".
@@ -34,19 +35,34 @@ const bridge: DesktopBridge = {
   dataFolder: () => call("dataFolder"),
   showDataFolder: () => call("showDataFolder"),
   saveSession: (session) => call("saveSession", session),
+  groups: (request) => call("groups", request),
+  links: (linkCall) => call("links", linkCall),
+  search: (searchCall) => call("search", searchCall),
   storageGet: (scope, key) => call("storageGet", scope, key),
   storageSet: (scope, key, value) => call("storageSet", scope, key, value),
   storageDelete: (scope, key) => call("storageDelete", scope, key),
   copyPath: (file) => call("copyPath", file),
+  copyText: (text) => call("copyText", text),
   revealInFinder: (file) => call("revealInFinder", file),
   openInEditor: (file) => call("openInEditor", file),
   openExternal: (url) => call("openExternal", url),
+  commandHelp: () => call("commandHelp"),
   onEvent(listener) {
     const handler = (_event: unknown, payload: WindowEvent): void => listener(payload);
     ipcRenderer.on(EVENT_CHANNEL, handler);
     ipcRenderer.send(LISTENING_CHANNEL);
     return () => ipcRenderer.off(EVENT_CHANNEL, handler);
   },
+  answerRequest: (id, response) => ipcRenderer.send(ANSWER_CHANNEL, id, response),
 };
 
 contextBridge.exposeInMainWorld("filemarkDesktop", bridge);
+
+// A hidden app (tests) never opens a native dialog or picker: the page's alert,
+// confirm, prompt and print ask the main process instead, and its pickers stay
+// shut. This runs before any page code.
+if (process.argv.includes(HEADLESS_ARG)) {
+  const ask: PageDialogAsk = (kind, text) => ipcRenderer.sendSync(PAGE_DIALOG_CHANNEL, kind, text) as string | null;
+  contextBridge.executeInMainWorld({ func: replacePageDialogs, args: [ask] });
+  contextBridge.executeInMainWorld({ func: blockPagePickers, args: [ask] });
+}

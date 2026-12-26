@@ -26,7 +26,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import type { StorageAdapter } from "@filemark/core";
+import { FIND_ROWS_ATTR, FIND_ROWS_EVENT, type FindRowsDetail, type StorageAdapter } from "@filemark/core";
 import type {
   CellValue,
   Column,
@@ -534,6 +534,25 @@ export function DataGrid({
     overscan: 8,
   });
 
+  // Only the rows in view are in the page, so a host's find in page asks for
+  // the text of all of them and for a way to bring one into view.
+  const [body, setBody] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!body) return;
+    const onFind = (e: Event) => {
+      const detail = (e as CustomEvent<FindRowsDetail>).detail;
+      detail.rows = table.getRowModel().rows.map((row) => row.getVisibleCells().map((cell) => cellText(cell.column.id, cell.row.index, cell.getValue())));
+      detail.reveal = async (index) => {
+        rowVirtualizer.scrollToIndex(index, { align: "center" });
+        // Two frames: the virtualizer draws the row, then it is measured.
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return body.querySelector(`[data-index="${index}"]`);
+      };
+    };
+    body.addEventListener(FIND_ROWS_EVENT, onFind);
+    return () => body.removeEventListener(FIND_ROWS_EVENT, onFind);
+  }, [body, table, rowVirtualizer]);
+
   const visibleLeafHeaders = useMemo(
     () =>
       table
@@ -1007,7 +1026,7 @@ export function DataGrid({
           </div>
 
           {/* body */}
-          <div style={{ height: contentHeight, position: "relative" }}>
+          <div ref={setBody} {...{ [FIND_ROWS_ATTR]: "" }} style={{ height: contentHeight, position: "relative" }}>
             {rowVirtualizer.getVirtualItems().map((vi) => {
               const row = tableRows[vi.index]!;
               const zebra = vi.index % 2 === 1;
@@ -1737,4 +1756,11 @@ function reconstructFence(
   const head = ["```" + (lang ?? "csv"), meta ?? ""].filter(Boolean).join(" ");
   const body = source.replace(/\n$/, "");
   return `${head}\n${body}\n\`\`\`\n`;
+}
+
+/** A cell's text as find in page counts it: the value as written. */
+function cellText(columnId: string, rowIndex: number, value: unknown): string {
+  if (columnId === "_rowno") return String(rowIndex + 1);
+  if (columnId.startsWith("_") || value === null || value === undefined) return "";
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
 }

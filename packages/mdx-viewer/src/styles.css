@@ -46,6 +46,9 @@
   color: var(--foreground);
   max-width: var(--fm-prose-max-width, var(--fv-content-width, 760px));
   min-width: 0;
+  /* A long word or link with no place to break wraps instead of pushing
+     the page sideways. Wide tables, code and grids scroll in their own box. */
+  overflow-wrap: break-word;
 }
 .fv-mdx-body > :first-child { margin-top: 0; }
 .fv-mdx-body h1,
@@ -652,14 +655,16 @@
 }
 /* Custom hover tooltip — the native `title` popup is slow (~1s) and easy to
    miss, so we render the label from `data-tip` instantly below the button.
-   Inverted fill (foreground-on-background) so it reads on either theme. */
+   Inverted fill (foreground-on-background) so it reads on either theme.
+   It opens to the left from the button's right edge: the buttons sit at the
+   right of the table, and a label centred under them reached past the page
+   edge and gave the page a sideways scrollbar. */
 .fv-mdx-body .fv-mdx-table-chip[data-tip] { position: relative; }
 .fv-mdx-body .fv-mdx-table-chip[data-tip]::after {
   content: attr(data-tip);
   position: absolute;
   top: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
+  right: 0;
   white-space: nowrap;
   background: var(--foreground);
   color: var(--background);
@@ -1041,6 +1046,11 @@
   max-height: calc(100vh - 80px);
   overflow-y: auto;
 }
+/* In a host's `fv-doc` box that has a height (the desktop app), the list fits
+   that box, whatever bars sit above it: 16px above and below it. */
+@container fv-doc (min-height: 1px) {
+  .fv-toc { max-height: calc(100cqh - 32px); }
+}
 .fv-toc-title {
   font-weight: 600;
   color: var(--muted-foreground);
@@ -1083,6 +1093,18 @@
    navigable by scrolling; on small screens the TOC was unusable
    alongside narrow body text anyway. */
 @media (max-width: 900px) {
+  .fv-toc { display: none; }
+  .fv-mdx-root {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: var(--fm-prose-max-width, var(--fv-content-width, 760px));
+  }
+}
+
+/* A host may name the box the document scrolls in `fv-doc` (the desktop app
+   does, for side by side). The list then shows only while the text keeps
+   about 480px beside it: 480 + the 220px list + the 3rem gap + 48px of page
+   padding is about 800px. Without such a box only the rule above applies. */
+@container fv-doc (max-width: 800px) {
   .fv-toc { display: none; }
   .fv-mdx-root {
     grid-template-columns: minmax(0, 1fr);

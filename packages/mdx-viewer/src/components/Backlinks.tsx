@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 // Inline SVG arrow — keeps @filemark/mdx free of lucide-react so it
 // stays drop-in for hosts that don't ship icon packs.
@@ -46,6 +46,9 @@ export interface Backlink {
 
 export interface BacklinksValue {
   links: Backlink[];
+  /** Rows drawn at first; a button shows the rest, this many more per
+   *  frame. Left out: all at once. Thousands of rows take long to draw. */
+  shown?: number;
   /** Host-provided callback that opens a file at a given line. */
   onOpen?: (fromFileId: string, line: number) => void;
 }
@@ -67,7 +70,16 @@ export function useBacklinks(): BacklinksValue {
 }
 
 export function Backlinks(props: Record<string, unknown>) {
-  const { links, onOpen } = useBacklinks();
+  const { links, onOpen, shown } = useBacklinks();
+  const [count, setCount] = useState(shown ?? Infinity);
+  const [growing, setGrowing] = useState(false);
+  // After "Show all", add rows a frame at a time so the page never stalls.
+  useEffect(() => {
+    if (!growing || shown === undefined || count >= links.length) return;
+    const frame = requestAnimationFrame(() => setCount((c) => c + shown));
+    return () => cancelAnimationFrame(frame);
+  }, [growing, count, shown, links.length]);
+  const rows = count >= links.length ? links : links.slice(0, count);
   const title = asString(props.title) || "Linked from";
   const emptyMsg = asString(props.empty) || "No inbound links.";
 
@@ -86,7 +98,7 @@ export function Backlinks(props: Record<string, unknown>) {
         <p className="text-muted-foreground text-sm italic">{emptyMsg}</p>
       ) : (
         <ul className="flex flex-col gap-1">
-          {links.map((l, i) => (
+          {rows.map((l, i) => (
             <li key={i}>
               <button
                 type="button"
@@ -105,6 +117,13 @@ export function Backlinks(props: Record<string, unknown>) {
               </button>
             </li>
           ))}
+          {!growing && rows.length < links.length && (
+            <li>
+              <button type="button" onClick={() => setGrowing(true)} className="text-muted-foreground hover:text-foreground px-2 py-1.5 text-[12px]">
+                Show all {links.length}
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </section>

@@ -43,7 +43,7 @@ export function Diff(
     }
     Children.forEach(node, (c) => {
       if (!isValidElement(c)) return;
-      if (c.type === "pre") {
+      if (tagOf(c) === "pre") {
         // Inspect the inner <code> for the meta string (set by remark
         // CodeMeta into data-meta).
         const codeChild = collectCodeChild(c.props);
@@ -114,11 +114,19 @@ function collectCodeChild(
   let found: import("react").ReactElement | null = null;
   Children.forEach(kids, (c) => {
     if (found) return;
-    if (isValidElement(c) && c.type === "code") {
+    if (isValidElement(c) && tagOf(c) === "code") {
       found = c as import("react").ReactElement;
     }
   });
   return found as never;
+}
+
+// The viewer draws `pre` and `code` with its own components, so the element
+// type is a function, not the tag name. react-markdown passes the source
+// element as `node`; its tag name says what the element stands for.
+function tagOf(el: import("react").ReactElement): string | undefined {
+  if (typeof el.type === "string") return el.type;
+  return (el.props as { node?: { tagName?: string } }).node?.tagName;
 }
 
 function asString(v: unknown): string {

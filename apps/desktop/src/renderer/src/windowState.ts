@@ -1,17 +1,20 @@
 import { create } from "zustand";
 import type { SectionId } from "@/options/OptionsApp";
+import type { ShortcutId } from "@/app/settings";
 import { useShellUi } from "@/app/shellUi";
 import type { Project } from "../../shared/contract";
 import type { Page } from "./palette";
 
-export type HelpTopic = "shortcuts" | "tips" | "cli" | "markdown" | "about";
+export const HELP_TOPICS = ["features", "shortcuts", "cli", "markdown", "new", "about", "tips"] as const;
+export type HelpTopic = (typeof HELP_TOPICS)[number];
 
 /** What lies over the window. One at a time. */
 export type Overlay =
   /** Without a page it shows the commands. */
   | { kind: "palette"; page?: Page }
   | { kind: "new-project" }
-  | { kind: "settings"; section?: SectionId }
+  /** With a shortcut, Settings shows that key ready to take a new one. */
+  | { kind: "settings"; section?: SectionId; shortcut?: ShortcutId }
   | { kind: "help"; topic?: HelpTopic };
 
 interface WindowState {

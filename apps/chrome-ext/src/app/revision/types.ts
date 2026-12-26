@@ -91,6 +91,8 @@ export interface RevisionStore {
   ): Promise<AppendResult | null>;
   /** Delete all revisions for a doc (keeps the tracked flag). */
   clearRevisions(docKey: string): Promise<void>;
+  /** Delete one revision by id. False when the doc has no such revision. */
+  removeRevision(docKey: string, id: string): Promise<boolean>;
   /** Load a doc's persisted UI state, or null if none saved. */
   loadUiState(docKey: string): Promise<RevisionUiState | null>;
   /** Persist a doc's UI state. */
@@ -174,4 +176,7 @@ export interface RevisionApi {
   snapshotNow(): void;
   /** Delete all captured revisions for the active doc (stays tracked). */
   clearHistory(): void;
+  /** Read the tracked flag and revisions again after something outside this
+   *  view changed them (the desktop command line). */
+  reload(): Promise<void>;
 }

@@ -41,6 +41,12 @@ export function foldersContaining(projects: Project[], path: string): FolderMatc
   return found.sort((a, b) => b.depth - a.depth);
 }
 
+/** Projects with a folder in this one, or this one itself: adding it would overlap them. */
+export function projectsInside(projects: Project[], dir: string): Project[] {
+  const real = realPath(dir);
+  return projects.filter((p) => p.folders.some((f) => inside(dir, f.path) !== null || inside(real, realPath(f.path)) !== null));
+}
+
 export type ProjectMatch =
   | { kind: "one"; project: Project }
   | { kind: "none" }

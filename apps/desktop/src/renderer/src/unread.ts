@@ -1,0 +1,65 @@
+import { create } from "zustand";
+import { useLibrary } from "@/app/store";
+import { fileId } from "../../shared/contract";
+import { READ_KEY } from "../../shared/shelfKeys";
+import { allRead, isReadState, isUnread, type ReadState } from "../../shared/unread";
+import { bridge } from "./bridge";
+import { filesOnDisk } from "./library";
+import { otherShownId, useSplit } from "./split";
+
+/**
+ * Dots on files that changed since they were last read. A shown file (on
+ * either side) is being read, so it never gets one, even while it changes.
+ */
+
+export const useUnread = create<{ ids: ReadonlySet<string> }>(() => ({ ids: new Set() }));
+
+let state: ReadState | null = null;
+
+const save = (): Promise<void> => bridge.storageSet("project", READ_KEY, state);
+
+function refresh(): void {
+  if (!state) return;
+  const { files, activeFileId } = useLibrary.getState();
+  const shown = new Set([activeFileId, otherShownId()]);
+  const ids = new Set<string>();
+  let read = false;
+  for (const entry of filesOnDisk()) {
+    if (!isUnread(entry, state)) continue;
+    const id = fileId(entry);
+    if (shown.has(id)) {
+      state.read[id] = entry.mtimeMs;
+      read = true;
+    } else if (files[id]) ids.add(id);
+  }
+  if (read) void save();
+  const before = useUnread.getState().ids;
+  if (ids.size !== before.size || [...ids].some((id) => !before.has(id))) useUnread.setState({ ids });
+}
+
+/** Loads what was read, then follows the files and the shown one. A project
+ *  seen for the first time starts with nothing unread. */
+export async function watchUnread(): Promise<void> {
+  const stored = await bridge.storageGet("project", READ_KEY);
+  state = isReadState(stored) ? stored : { since: Date.now(), read: {} };
+  if (!isReadState(stored)) await save();
+  refresh();
+  useLibrary.subscribe((now, before) => {
+    if (now.files !== before.files || now.activeFileId !== before.activeFileId) refresh();
+  });
+  useSplit.subscribe((now, before) => {
+    if (now.split?.other.active !== before.split?.other.active) refresh();
+  });
+}
+
+/** Marks files as read; null marks all of them. */
+export async function markRead(ids: readonly string[] | null): Promise<void> {
+  if (!state) return;
+  if (ids === null) state = allRead(filesOnDisk());
+  else {
+    const wanted = new Set(ids);
+    for (const entry of filesOnDisk()) if (wanted.has(fileId(entry))) state.read[fileId(entry)] = entry.mtimeMs;
+  }
+  await save();
+  refresh();
+}

@@ -11,6 +11,8 @@ const START_TIMEOUT_MS = 15_000;
 const START_AFTER_LOAD_MS = 3000;
 /** Two crashes within this time mean that reloading does not help. */
 const CRASH_LOOP_MS = 10_000;
+/** Chromium's net error for a load that was stopped or replaced. */
+const ERR_ABORTED = -3;
 
 /**
  * Loads the window's page and makes sure it really runs. Whatever goes wrong,
@@ -38,7 +40,9 @@ export class PageLoad {
       if (this.state === "waiting") this.startTimer(START_AFTER_LOAD_MS);
     });
     contents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
-      if (isMainFrame && description !== "ERR_ABORTED") this.failed(`${description} (${code})`);
+      // Aborted: a newer load took over, and that one is watched. Electron
+      // gives its code with an empty description.
+      if (isMainFrame && code !== ERR_ABORTED) this.failed(`${description} (${code})`);
     });
     contents.on("render-process-gone", (_event, details) => {
       if (details.reason === "clean-exit" || this.closing) return;

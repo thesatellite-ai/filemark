@@ -1,7 +1,10 @@
 import { join } from "node:path";
+import type { PageDialog } from "./pageDialogs";
 
 /** Used by the app and the CLI. Kept apart from the contract, which pages import too. */
 export const SOCKET_NAME = "filemark.sock";
+/** The app's log, next to the socket in the data folder. */
+export const LOG_NAME = "filemark.log";
 /** Start without taking focus from what the user is doing. */
 export const BACKGROUND_FLAG = "--background";
 
@@ -9,6 +12,14 @@ export const BACKGROUND_FLAG = "--background";
 export const HEADLESS_ENV = "FILEMARK_HEADLESS";
 /** What the folder picker answers in headless mode: paths with ":" between them. */
 export const TEST_PICK_ENV = "FILEMARK_TEST_PICK";
+/** What the page's confirm and prompt answer in headless mode: unset or empty
+ *  is Cancel, any other text is OK (and what prompt returns). */
+export const TEST_ANSWER_ENV = "FILEMARK_TEST_ANSWER";
+
+/** In headless mode: one JSON line {at, action, value} for each thing that
+ *  would have reached the Mac, in the state home. */
+export const OUTSIDE_FILE = "outside.jsonl";
+export type OutsideAction = "clipboard" | "browser" | "finder" | "editor" | "full-screen" | "dev-tools" | "error-box" | "notice-box" | "paste" | "context-menu" | "on-screen" | "menu" | PageDialog;
 
 export function stateHome(env: NodeJS.ProcessEnv, home: string): string {
   return env.FILEMARK_HOME || join(home, "Library", "Application Support", "Filemark");

@@ -14,7 +14,7 @@ export function ProjectSwitcher() {
       type="button"
       title={title}
       onClick={run}
-      className="hover:bg-accent hover:text-accent-foreground flex h-7 max-w-[240px] items-center gap-1 rounded-md px-1.5 text-[13px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      className="hover:bg-accent hover:text-accent-foreground flex h-7 min-w-12 max-w-[240px] items-center gap-1 rounded-md px-1.5 text-[13px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
     >
       <span className="truncate">{project.name}</span>
       <ChevronsUpDown className="text-muted-foreground size-3 shrink-0" />

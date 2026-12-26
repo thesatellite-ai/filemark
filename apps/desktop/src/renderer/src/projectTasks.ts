@@ -1,6 +1,7 @@
 import { fileExt } from "@/app/fs";
 import { useLibrary } from "@/app/store";
 import { readTasks, useTaskIndex, type CacheCell } from "@/app/taskIndex";
+import { TASK_EXTS } from "@/app/taskViews";
 import type { FileEntry } from "../../shared/contract";
 import { bridge } from "./bridge";
 import { fileId, filesOnDisk } from "./library";
@@ -11,7 +12,6 @@ import { fileId, filesOnDisk } from "./library";
  * whose size or time changed since it last looked.
  */
 
-const MARKDOWN = new Set(["md", "mdx", "markdown"]);
 const MAX_BYTES = 5 * 1024 * 1024; // as in search
 /** Each reply is its own event, so clicks and keys get their turn in between. */
 const READ_AT_ONCE = 8;
@@ -56,7 +56,7 @@ async function readChanged(): Promise<void> {
   for (const entry of filesOnDisk()) {
     const id = fileId(entry);
     // The library leaves out formats that are switched off.
-    if (!files[id] || !MARKDOWN.has(fileExt(entry.name)) || entry.size > MAX_BYTES) continue;
+    if (!files[id] || !TASK_EXTS.has(fileExt(entry.name)) || entry.size > MAX_BYTES) continue;
     present.add(id);
     const stamp = `${entry.size}:${entry.mtimeMs}`;
     if (stamps.get(id) !== stamp) queue.push({ id, entry, stamp });

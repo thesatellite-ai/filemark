@@ -1,0 +1,78 @@
+/* Reading place: fold arrows, folded sections, changed blocks and the
+   contents mark. Rendered text belongs to the viewer packages, so these are
+   plain rules on the attributes the reading code sets (see reading/). */
+
+/* place.ts keeps the reading place. The browser's own scroll anchoring holds
+   on to an element that React then fills with the block above it, so after a
+   reload the page crept up one block. */
+[data-fv-viewer-scroll],
+[data-fv-pane-scroll] {
+  overflow-anchor: none;
+}
+
+[data-fm-fold] {
+  position: relative;
+}
+/* The arrow, left of the heading's text. folds.ts takes clicks there. */
+[data-fm-fold]::before {
+  content: "";
+  position: absolute;
+  left: -20px;
+  top: calc(0.625em - 8px);
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  background-color: var(--muted-foreground);
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M4 6l4 4 4-4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/></svg>") center / 16px no-repeat;
+  opacity: 0;
+  transition: opacity 120ms, transform 120ms;
+}
+[data-fm-fold]:hover::before,
+[data-fm-fold="closed"]::before {
+  opacity: 0.8;
+}
+[data-fm-fold="closed"]::before {
+  transform: rotate(-90deg);
+}
+/* Says that there is more under a folded heading. */
+[data-fm-fold="closed"]::after {
+  content: "…";
+  margin-left: 0.4em;
+  padding: 0 0.4em;
+  border-radius: 4px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 0.7em;
+  font-weight: 500;
+  vertical-align: middle;
+}
+[data-fm-fold-hidden] {
+  display: none !important;
+}
+
+/* What a live reload changed, for a moment. */
+[data-fm-changed] {
+  animation: fm-changed 2.4s ease-out;
+  border-radius: 4px;
+}
+@keyframes fm-changed {
+  from {
+    background-color: color-mix(in oklab, var(--primary) 22%, transparent);
+    box-shadow: -6px 0 0 0 color-mix(in oklab, var(--primary) 55%, transparent);
+  }
+  to {
+    background-color: transparent;
+    box-shadow: -6px 0 0 0 transparent;
+  }
+}
+
+/* The contents list: our mark of the section being read replaces the
+   viewer's own guess, with the same look. */
+.fv-toc a[aria-current="location"]:not([data-fm-reading]) {
+  color: var(--muted-foreground);
+  font-weight: inherit;
+}
+.fv-toc a[data-fm-reading] {
+  color: var(--foreground);
+  font-weight: 600;
+}

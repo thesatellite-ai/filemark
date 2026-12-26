@@ -2,17 +2,19 @@ import { getKeyboardLabels } from "@/app/keyboardLabels";
 import { ALL_SHORTCUTS, isShortcutEnabled, useSettings } from "@/app/settings";
 import { codesOf, isTabDigit, isTyping, type KeyBinding } from "@/app/shellCommands";
 import { useShellUi } from "@/app/shellUi";
-import { allCommands, runCommand, type Command } from "./commands";
+import { prettyKey } from "../../shared/features/keys";
+import { allCommands, commandById, runCommand, type Command } from "./commands";
+import { GROUP_KEYS_ID, isGroupDigit } from "./groupCommands";
 import { useWindow } from "./windowState";
 
-/** "Mod+Shift+KeyP" in one fixed order, so that equal keys are equal texts. */
-function chord(mod: boolean, alt: boolean, shift: boolean, code: string): string {
-  return `${mod ? "Mod+" : ""}${alt ? "Alt+" : ""}${shift ? "Shift+" : ""}${code}`;
+/** "Ctrl+Mod+Shift+KeyP" in one fixed order, so that equal keys are equal texts. */
+function chord(ctrl: boolean, mod: boolean, alt: boolean, shift: boolean, code: string): string {
+  return `${ctrl ? "Ctrl+" : ""}${mod ? "Mod+" : ""}${alt ? "Alt+" : ""}${shift ? "Shift+" : ""}${code}`;
 }
 
 function normalize(code: string): string {
   const parts = code.split("+");
-  return chord(parts.includes("Mod"), parts.includes("Alt"), parts.includes("Shift"), parts.at(-1)!);
+  return chord(parts.includes("Ctrl"), parts.includes("Mod"), parts.includes("Alt"), parts.includes("Shift"), parts.at(-1)!);
 }
 
 const isFree = ({ shortcut }: KeyBinding): boolean => shortcut === undefined;
@@ -43,11 +45,10 @@ export async function loadKeyLabels(): Promise<void> {
   };
 }
 
-function pretty(code: string): string {
-  const parts = code.split("+");
-  const has = (name: string, sign: string): string => (parts.includes(name) ? sign : "");
-  return has("Ctrl", "⌃") + has("Alt", "⌥") + has("Shift", "⇧") + has("Mod", "⌘") + labelOf(parts.at(-1)!);
-}
+/** The letter on the user's keyboard for a key code, such as "KeyK". */
+export const keyLabel = (code: string): string => labelOf(code);
+
+const pretty = (code: string): string => prettyKey(code, labelOf);
 
 /** The keys that really run this command now, ready to show. */
 export function keysOf(command: Command): string[] {
@@ -56,15 +57,18 @@ export function keysOf(command: Command): string[] {
     const { chord: range } = ALL_SHORTCUTS.find((s) => s.id === "jumpToTab")!;
     return isShortcutEnabled(settings, "jumpToTab") ? [range] : [];
   }
+  if (command.id === GROUP_KEYS_ID) return ["⌃1…⌃9"];
   const map = keyMap();
   const own = codesOf(command, settings).filter((code) => map.get(normalize(code))?.id === command.id);
   return [...own.slice(0, 1), ...(command.alsoKeys ?? [])].map(pretty);
 }
 
 function commandFor(e: KeyboardEvent): Command | undefined {
-  if (e.ctrlKey) return undefined; // text editing and the system use these
+  if (isGroupDigit(e)) return commandById(GROUP_KEYS_ID);
   const map = keyMap();
-  const exact = map.get(chord(e.metaKey, e.altKey, e.shiftKey, e.code));
+  const exact = map.get(chord(e.ctrlKey, e.metaKey, e.altKey, e.shiftKey, e.code));
+  // Other ⌃ keys belong to text editing and the system.
+  if (e.ctrlKey) return exact;
   if (exact) return exact;
   if (isTabDigit(e) && isShortcutEnabled(useSettings.getState().settings, "jumpToTab")) {
     return allCommands().find((c) => c.shortcut === "jumpToTab");

@@ -1,53 +1,92 @@
-import { app, dialog, shell } from "electron";
-import { delimiter } from "node:path";
-import { HEADLESS_ENV, TEST_PICK_ENV } from "../shared/paths";
+import { app, clipboard, dialog, ipcMain, shell, systemPreferences, webContents, type MenuItemConstructorOptions } from "electron";
+import { appendFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
+import { HEADLESS_ENV, OUTSIDE_FILE, type OutsideAction, stateHome, TEST_ANSWER_ENV, TEST_PICK_ENV } from "../shared/paths";
+import { PAGE_DIALOGS, pageDialogAnswer } from "../shared/pageDialogs";
+import { PAGE_DIALOG_CHANNEL } from "./channels";
 import { UserError } from "./errors";
 import { log } from "./log";
 
 /**
- * Everything that can put something on the user's screen besides our own
- * windows. In headless mode (tests) each of these only writes to the log.
+ * Everything that can reach the Mac besides our own windows: the screen, the
+ * clipboard, Finder, other apps. In headless mode (tests) none of it happens;
+ * each one is written to OUTSIDE_FILE in the test home instead, so tests can
+ * check it.
  */
 export const headless = process.env[HEADLESS_ENV] === "1";
+
+/** The last few things recorded, named in the log if a window shows up. */
+export const recentOutside: string[] = [];
+const RECENT_KEPT = 5;
+
+export function record(action: OutsideAction, value: string): void {
+  log("info", `[headless] ${action}: ${value}`);
+  recentOutside.push(`${action}: ${value}`);
+  if (recentOutside.length > RECENT_KEPT) recentOutside.shift();
+  try {
+    appendFileSync(join(stateHome(process.env, homedir()), OUTSIDE_FILE), `${JSON.stringify({ at: Date.now(), action, value })}\n`);
+  } catch (err) {
+    log("warn", "could not record an outside action", err);
+  }
+}
 
 /** Before the app is ready, so it never gets a Dock icon. */
 export function hideAppIfHeadless(): void {
   if (!headless) return;
   app.setActivationPolicy("accessory");
   app.dock?.hide();
+  // macOS adds these to the Edit and View menus on its own; each can open a
+  // panel. Registered defaults live only while the app runs, nothing is saved.
+  systemPreferences.registerDefaults({ NSDisabledDictationMenuItem: true, NSDisabledCharacterPaletteMenuItem: true, NSFullScreenMenuItemEverywhere: false });
+}
+
+/** In headless mode the preload puts this in place of the page's alert,
+ *  confirm, prompt and print before any page code runs: each is recorded and
+ *  gets the test's answer (TEST_ANSWER_ENV). The normal app keeps its dialogs. */
+export function answerPageDialogs(): void {
+  if (!headless) return;
+  ipcMain.on(PAGE_DIALOG_CHANNEL, (event, kind: unknown, text: unknown) => {
+    const dialogKind = PAGE_DIALOGS.find((d) => d === kind);
+    if (dialogKind) record(dialogKind, String(text));
+    event.returnValue = dialogKind ? pageDialogAnswer(dialogKind, process.env[TEST_ANSWER_ENV]) : null;
+  });
 }
 
 export function showError(title: string, message: string): void {
-  if (headless) log("error", `[headless] ${title}: ${message}`);
+  if (headless) record("error-box", `${title}: ${message}`);
   else dialog.showErrorBox(title, message);
 }
 
+/** A warning that doesn't stop anything; the app goes on while it shows. */
+export function showNotice(title: string, message: string): void {
+  if (headless) record("notice-box", `${title}: ${message}`);
+  else void dialog.showMessageBox({ type: "warning", message: title, detail: message });
+}
+
 export async function openOutside(url: string): Promise<void> {
-  if (headless) log("info", `[headless] would open ${url}`);
+  if (headless) record("browser", url);
   else await shell.openExternal(url);
 }
 
 export function showInFinder(path: string): void {
-  if (headless) log("info", `[headless] would show in Finder ${path}`);
+  if (headless) record("finder", path);
   else shell.showItemInFolder(path);
 }
 
 export async function openWithDefaultApp(path: string): Promise<void> {
-  if (headless) {
-    log("info", `[headless] would open with its default app ${path}`);
-    return;
-  }
+  if (headless) return record("editor", path);
   const problem = await shell.openPath(path);
   if (problem) throw new UserError("internal", problem);
 }
 
 export function setFullScreen(browser: Electron.BrowserWindow): void {
-  if (headless) log("info", "[headless] would toggle full screen");
+  if (headless) record("full-screen", "toggle");
   else browser.setFullScreen(!browser.isFullScreen());
 }
 
 export function toggleDevTools(contents: Electron.WebContents): void {
-  if (headless) log("info", "[headless] would toggle the developer tools");
+  if (headless) record("dev-tools", "toggle");
   else contents.toggleDevTools();
 }
 
@@ -55,4 +94,89 @@ export async function chooseFolders(options: Electron.OpenDialogOptions, parent?
   if (headless) return (process.env[TEST_PICK_ENV] ?? "").split(delimiter).filter(Boolean);
   const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
   return result.canceled ? [] : result.filePaths;
+}
+
+export function copyText(text: string): void {
+  if (headless) record("clipboard", text);
+  else clipboard.writeText(text);
+}
+
+/** The page's own clipboard (copy buttons in documents and viewers) goes
+ *  through copyText too. Its write permission is refused as well, in case a
+ *  copy happens before this runs. */
+const PAGE_CLIPBOARD = `(() => {
+  const copy = async (text) => { await window.filemarkDesktop.copyText(String(text)); };
+  const clipboard = { writeText: copy, write: () => copy("(not text)"), readText: async () => "", read: async () => [] };
+  Object.defineProperty(Navigator.prototype, "clipboard", { get: () => clipboard, configurable: true });
+})()`;
+
+/** The selected text of the focused page, in a text box too. */
+const SELECTED_TEXT = `(() => {
+  const el = document.activeElement;
+  if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.selectionStart !== null) return el.value.slice(el.selectionStart, el.selectionEnd ?? el.selectionStart);
+  return String(getSelection() ?? "");
+})()`;
+
+/** Copy or cut through the Edit menu (and its keys): the selection goes
+ *  through copyText, and paste reads nothing from the Mac. */
+async function copySelection(cut: boolean): Promise<void> {
+  const contents = webContents.getFocusedWebContents();
+  if (!contents) return;
+  copyText(String(await contents.executeJavaScript(SELECTED_TEXT)));
+  if (cut) contents.delete();
+}
+
+/** The Edit menu. In headless mode its copy, cut and paste never reach the
+ *  Mac's clipboard. */
+export function editMenu(): MenuItemConstructorOptions {
+  if (!headless) return { role: "editMenu" };
+  const fail = (err: unknown) => log("warn", "could not copy the selection", err);
+  return {
+    label: "Edit",
+    submenu: [
+      { role: "undo" },
+      { role: "redo" },
+      { type: "separator" },
+      { label: "Cut", accelerator: "CmdOrCtrl+X", click: () => void copySelection(true).catch(fail) },
+      { label: "Copy", accelerator: "CmdOrCtrl+C", click: () => void copySelection(false).catch(fail) },
+      { label: "Paste", accelerator: "CmdOrCtrl+V", click: () => record("paste", "nothing read from the clipboard") },
+      { role: "selectAll" },
+    ],
+  };
+}
+
+type Role = NonNullable<MenuItemConstructorOptions["role"]>;
+
+/**
+ * A menu item macOS carries out itself: the About panel, Services, full
+ * screen, showing or hiding apps. A hidden app records it instead, with the
+ * same key, so nothing reaches the screen or other apps. The normal app keeps
+ * the real item.
+ */
+export function systemItem(role: Role, label: string, accelerator?: string): MenuItemConstructorOptions {
+  if (!headless) return { role };
+  return { label, ...(accelerator && { accelerator }), click: () => record("menu", role) };
+}
+
+/** The Window menu; a hidden app's has only recording items and no window list. */
+export function windowMenu(): MenuItemConstructorOptions {
+  if (!headless) return { role: "windowMenu" };
+  return {
+    label: "Window",
+    submenu: [systemItem("minimize", "Minimize", "Cmd+M"), systemItem("zoom", "Zoom"), { type: "separator" }, systemItem("front", "Bring All to Front")],
+  };
+}
+
+/** A right click asks for a menu. The app shows none of its own; a hidden one
+ *  records what was under the mouse, so a test can check it. */
+export function recordContextMenus(contents: Electron.WebContents): void {
+  if (!headless) return;
+  contents.on("context-menu", (_event, p) => {
+    record("context-menu", JSON.stringify({ x: p.x, y: p.y, link: p.linkURL, selection: p.selectionText.slice(0, 80), editable: p.isEditable }));
+  });
+}
+
+export function guardPageClipboard(contents: Electron.WebContents): void {
+  if (!headless) return;
+  contents.on("dom-ready", () => void contents.executeJavaScript(PAGE_CLIPBOARD).catch((err) => log("warn", "could not guard the page clipboard", err)));
 }

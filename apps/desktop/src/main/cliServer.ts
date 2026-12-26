@@ -4,6 +4,7 @@ import type { CliRequest, CliResponse } from "../shared/contract";
 import type { Commands } from "./commands";
 import { UserError } from "./errors";
 import { log } from "./log";
+import { stateNotes } from "./stateFile";
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
 
@@ -48,7 +49,18 @@ function serve(socket: Socket, commands: Commands): void {
   });
 }
 
+/** How many of the state notes the command has printed already. */
+let notesShown = 0;
+
+/** Each note about the state files goes out once, with the next answer. */
 async function respond(line: string, commands: Commands): Promise<CliResponse> {
+  const answer = await answerOf(line, commands);
+  const notes = stateNotes.slice(notesShown);
+  notesShown = stateNotes.length;
+  return notes.length ? { ...answer, notes } : answer;
+}
+
+async function answerOf(line: string, commands: Commands): Promise<CliResponse> {
   let request: CliRequest;
   try {
     request = JSON.parse(line) as CliRequest;

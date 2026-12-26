@@ -50,12 +50,7 @@ export function DataBlock({
     let cancelled = false;
     (async () => {
       try {
-        const url = isAbsoluteUrl(src)
-          ? src
-          : await resolveRelative(src, assets);
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`fetch failed: HTTP ${res.status}`);
-        const text = await res.text();
+        const text = await loadText(src, assets);
         if (!cancelled) setState({ kind: "ready", text });
       } catch (e) {
         if (!cancelled) {
@@ -100,6 +95,21 @@ export function DataBlock({
   );
 }
 
+/**
+ * Reads the text behind a `src=`: an absolute URL as is, a relative path
+ * through the host's resolver (the folder the document is in). Shared by
+ * every component that takes data from `src=`.
+ */
+export async function loadText(
+  src: string,
+  assets: AssetResolver | undefined,
+): Promise<string> {
+  const url = isAbsoluteUrl(src) ? src : await resolveRelative(src, assets);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`fetch failed: HTTP ${res.status}`);
+  return res.text();
+}
+
 function isAbsoluteUrl(s: string): boolean {
   return /^(https?|file|blob|data):/i.test(s);
 }
@@ -118,7 +128,7 @@ async function resolveRelative(
   return url;
 }
 
-function explainError(e: unknown, src: string): string {
+export function explainError(e: unknown, src: string): string {
   if (e instanceof Error) {
     // TypeError "Failed to fetch" is the idiomatic browser response for
     // DNS, network, and (rarely here — the manifest declares

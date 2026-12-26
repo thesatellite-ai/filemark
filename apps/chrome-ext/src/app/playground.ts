@@ -4,7 +4,7 @@ import { getHost } from "./host";
 import type { LibraryFile } from "./store";
 
 // URLs over ~28KB exceed the browser's address-bar limit in some places.
-const URL_LIMIT = 28_000;
+export const URL_LIMIT = 28_000;
 
 export type ShareResult = "copied" | "too-large" | "error";
 
@@ -33,7 +33,7 @@ export async function openInPlayground(file: LibraryFile): Promise<ShareResult> 
  * it actually shrinks the payload. Try both encodings and pick the shorter
  * URL, so tiny docs stay human-readable and big docs squeeze through.
  */
-async function buildShareUrl(
+export async function buildShareUrl(
   base: string,
   content: string,
 ): Promise<string> {

@@ -5,15 +5,21 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { attempt, bridge } from "./bridge";
 import { commandById, titleOf } from "./commands";
+import { shownGroup, useGroups } from "./groupState";
 import { keysOf } from "./keys";
 import { useWindow } from "./windowState";
 
-const SHOWN = ["palette", "search", "switch-project", "sidebar", "tasks", "help"];
+const SHOWN = ["palette", "go-to-file", "search", "switch-project", "sidebar", "tasks", "help"];
 
 /** Shown when the project has no open tab. */
 export function EmptyProject() {
   const empty = useLibrary((s) => Object.keys(s.folders).length === 0);
   const name = useWindow((s) => s.project?.name);
+  // Another group than the project's own one says which group is empty and how to fill it.
+  const group = useGroups((s) => {
+    const g = shownGroup(s);
+    return g && g.id !== "default" ? g : undefined;
+  });
   // The keys and titles below follow the settings and the open panels.
   useSettings((s) => s.settings);
   useLibrary((s) => `${s.sidebarOpen}${s.tasksOpen}`);
@@ -32,7 +38,17 @@ export function EmptyProject() {
         </>
       ) : (
         <>
-          <p>Pick a file in the sidebar to read it.</p>
+          {group ? (
+            <div className="max-w-sm text-center">
+              <p>
+                <span className="text-foreground font-medium">{group.name}</span> has no tabs yet. Pick a file in the sidebar, or right-click a tab in
+                another group to move it here.
+              </p>
+              {group.locked && <p className="mt-1">It is locked: Save these tabs to the group keeps what you open.</p>}
+            </div>
+          ) : (
+            <p>Pick a file in the sidebar to read it.</p>
+          )}
           <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-xs">
             {SHOWN.map((id) => {
               const command = commandById(id)!;

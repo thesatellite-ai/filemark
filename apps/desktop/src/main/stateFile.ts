@@ -1,29 +1,43 @@
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { closeSync, copyFileSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { log } from "./log";
 
 const WRITE_DELAY_MS = 200;
+
+/** Reads a parsed file. Parts it can't use are named through `skip` and
+ *  left out; null means nothing in it can be used. */
+export type ReadState<T> = (raw: unknown, skip: (what: string) => void) => T | null;
+
+/**
+ * What went wrong reading state files in this run, in plain words, for the
+ * person: the window shows it once and the filemark command prints it.
+ */
+export const stateNotes: string[] = [];
 
 /**
  * One JSON file on disk with its value in memory.
  *
  * Writes go to a temp file that is then renamed, so a crash leaves either the
  * old or the new content. A file that can't be understood is moved aside with
- * a warning and never overwritten.
+ * a warning and never overwritten. When only parts of it can't be read (an
+ * entry from a newer version), the rest is used and the original is copied
+ * aside first.
  */
 export class StateFile<T> {
   value: T;
   private timer: NodeJS.Timeout | null = null;
 
+  /** `write` gives what goes on disk, when that is more than `value`. */
   constructor(
     readonly path: string,
     fallback: T,
-    parse: (raw: unknown) => T | null,
+    parse: ReadState<T>,
+    private readonly write: (value: T) => unknown = (value) => value,
   ) {
     this.value = this.load(fallback, parse);
   }
 
-  private load(fallback: T, parse: (raw: unknown) => T | null): T {
+  private load(fallback: T, parse: ReadState<T>): T {
     let text: string;
     try {
       text = readFileSync(this.path, "utf8");
@@ -33,16 +47,47 @@ export class StateFile<T> {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return fallback;
       throw err;
     }
+    const skipped: string[] = [];
+    let value: T | null = null;
     try {
-      const value = parse(JSON.parse(text));
-      if (value !== null) return value;
+      value = parse(JSON.parse(text), (what) => skipped.push(what));
     } catch {
       /* handled below, same as a wrong shape */
     }
-    const aside = `${this.path}.corrupt-${Date.now()}`;
-    renameSync(this.path, aside);
-    log("warn", `Could not read ${this.path}. Kept it as ${aside} and started fresh.`);
-    return fallback;
+    if (value === null) {
+      const aside = `${this.path}.corrupt-${Date.now()}`;
+      renameSync(this.path, aside);
+      this.note(`Filemark could not read ${this.path} and started it fresh. The old file is kept as ${aside}.`);
+      return fallback;
+    }
+    if (skipped.length) this.keepCopy(skipped, parse);
+    return value;
+  }
+
+  /** Once per set of skipped parts: the same parts left out again at the next
+   *  start are not copied or reported again. */
+  private keepCopy(skipped: string[], parse: ReadState<T>): void {
+    const dir = dirname(this.path);
+    const prefix = `${basename(this.path)}.skipped-`;
+    const skipsOf = (name: string): string => {
+      const found: string[] = [];
+      try {
+        parse(JSON.parse(readFileSync(join(dir, name), "utf8")), (what) => found.push(what));
+      } catch {
+        /* a copy we can't read is not the same */
+      }
+      return found.join("\n");
+    };
+    const known = readdirSync(dir).some((name) => name.startsWith(prefix) && skipsOf(name) === skipped.join("\n"));
+    if (known) return log("warn", `Still leaving out ${skipped.join(", ")} in ${this.path}.`);
+    const copy = `${this.path}.skipped-${Date.now()}`;
+    copyFileSync(this.path, copy);
+    this.note(`Filemark could not read ${skipped.join(", ")} in ${this.path}, maybe made by a newer version. It is left out here and kept in the file. A copy of the file is at ${copy}.`);
+  }
+
+  private note(text: string): void {
+    log("warn", text);
+    stateNotes.push(text);
   }
 
   /** Save soon. Repeated calls within the delay become one write. */
@@ -69,7 +114,7 @@ export class StateFile<T> {
     const temp = `${this.path}.tmp-${process.pid}`;
     const fd = openSync(temp, "w", 0o600);
     try {
-      writeFileSync(fd, JSON.stringify(this.value, null, 2));
+      writeFileSync(fd, JSON.stringify(this.write(this.value), null, 2));
       fsyncSync(fd);
     } finally {
       closeSync(fd);

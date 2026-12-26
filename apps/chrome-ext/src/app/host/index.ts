@@ -2,7 +2,7 @@ import type { StorageAdapter } from "@filemark/core";
 import { chromeHost } from "./chromeHost";
 import type { Host } from "./types";
 
-export type { Host, HostCapabilities, HostFileActions, ValueStore } from "./types";
+export type { Host, HostCapabilities, HostFileActions, PaneSide, ScrollStore, SplitParts, TabBarParts, TabSource, ValueStore } from "./types";
 
 let current: Host = chromeHost;
 

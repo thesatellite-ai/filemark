@@ -1,20 +1,21 @@
 import { app, BrowserWindow, nativeTheme, screen, type WebContents } from "electron";
 import { join } from "node:path";
-import type { FileChange, FolderSnapshot, Project, WindowEvent } from "../shared/contract";
+import type { CliResponse, FileChange, FolderSnapshot, Project, WindowEvent, WindowRequest } from "../shared/contract";
 import type { WindowAction } from "../shared/menuCommands";
-import { EVENT_CHANNEL } from "./channels";
+import { EVENT_CHANNEL, HEADLESS_ARG } from "./channels";
 import { FolderWatcher } from "./folderWatcher";
 import { guardNavigation } from "./navigation";
 import { log } from "./log";
 import { PageLoad } from "./pageLoad";
-import { headless, setFullScreen, toggleDevTools } from "./screen";
+import { guardPageClipboard, headless, recordContextMenus, setFullScreen, toggleDevTools } from "./screen";
 import type { AppState } from "./state";
+import { WindowRequests } from "./windowRequests";
+import { reopenShown } from "./tabGroups";
+import { changeZoom, prepareZoom, type ZoomChange } from "./zoom";
 
 const DEFAULT_SIZE = { width: 1280, height: 860 };
 const START_SIZE = { width: 900, height: 640 };
 const MIN_SIZE = { minWidth: 480, minHeight: 320 };
-const MAX_ZOOM_LEVEL = 5;
-const MIN_ZOOM_LEVEL = -3;
 
 /** One open window. `projectId` is null for the start window. */
 export class AppWindow {
@@ -26,18 +27,30 @@ export class AppWindow {
   private queue: WindowEvent[] = [];
   private booted = false;
   private listening = false;
+  /** Questions the page is asked; see `request`. */
+  readonly requests = new WindowRequests((event) => this.send(event));
 
   constructor(
     readonly browser: BrowserWindow,
     readonly projectId: string | null,
+    /** Zoom is kept per project or shared, so the manager decides (zoom.ts). */
+    private readonly zoom: (change: ZoomChange) => void,
   ) {
     this.page = new PageLoad(browser);
+    browser.once("closed", () => this.requests.closed());
   }
 
   send(event: WindowEvent): void {
     if (this.browser.isDestroyed()) return;
-    if (this.answering) this.browser.webContents.send(EVENT_CHANNEL, event);
-    else this.queue.push(event);
+    if (!this.answering) return void this.queue.push(event);
+    this.browser.webContents.send(EVENT_CHANNEL, event);
+    if (event.type === "request") this.requests.delivered(event.id);
+  }
+
+  /** Asks the page and waits for its answer. A page that is still loading is
+   *  asked once it listens. */
+  request(request: WindowRequest): Promise<CliResponse> {
+    return this.requests.ask(request);
   }
 
   /** The page runs and answers events. */
@@ -48,20 +61,17 @@ export class AppWindow {
   act(action: WindowAction): void {
     const { browser } = this;
     const contents = browser.webContents;
-    const zoomBy = (step: number): void => {
-      contents.setZoomLevel(Math.min(MAX_ZOOM_LEVEL, Math.max(MIN_ZOOM_LEVEL, contents.getZoomLevel() + step)));
-    };
     switch (action) {
       case "close":
         return browser.close();
       case "reload":
         return this.page.load();
       case "zoom-in":
-        return zoomBy(0.5);
+        return this.zoom("in");
       case "zoom-out":
-        return zoomBy(-0.5);
+        return this.zoom("out");
       case "zoom-reset":
-        return contents.setZoomLevel(0);
+        return this.zoom("reset");
       case "full-screen":
         return setFullScreen(browser);
       case "dev-tools":
@@ -83,6 +93,7 @@ export class AppWindow {
   resetPage(): void {
     this.booted = false;
     this.listening = false;
+    this.requests.pageGone();
   }
 
   private drain(): void {
@@ -101,6 +112,8 @@ export class WindowManager {
   private readonly byProject = new Map<string, AppWindow>();
   private start: AppWindow | null = null;
   private quitting = false;
+  /** Told of every change on disk in an open project (the search panel's All projects). */
+  readonly fileListeners = new Set<(projectId: string, changes: FileChange[]) => void>();
 
   constructor(private readonly state: AppState) {}
 
@@ -140,6 +153,9 @@ export class WindowManager {
       return existing;
     }
     const session = this.state.session(project.id);
+    // Opening the project opens its group again; a reload of the page does not.
+    reopenShown(session.value);
+    session.save();
     const win = this.create(project.id, visibleBounds(session.value.bounds) ?? DEFAULT_SIZE, opts.raise);
     this.byProject.set(project.id, win);
     this.syncWatchers(win, project);
@@ -249,6 +265,7 @@ export class WindowManager {
       const watcher: FolderWatcher = new FolderWatcher(folder, (changes: FileChange[]) => {
         // Only the folder that changed is sent, not the whole project.
         win.send({ type: "files-changed", changes, folders: [watcher.snapshot()] });
+        if (changes.length) for (const listen of this.fileListeners) listen(project.id, changes);
       });
       win.watchers.set(folder.id, watcher);
     }
@@ -271,10 +288,17 @@ export class WindowManager {
         webviewTag: false,
         // Draws without a window on screen, so screenshots still work.
         offscreen: headless,
+        // Hidden: the preload replaces the page's dialogs (see answerPageDialogs),
+        // and any frame it can't reach gets none at all.
+        disableDialogs: headless,
+        // Hidden: no spelling or correction bubbles, which are windows of their own.
+        spellcheck: !headless,
+        additionalArguments: headless ? [HEADLESS_ARG] : [],
       },
     });
-    const win = new AppWindow(browser, projectId);
+    const win: AppWindow = new AppWindow(browser, projectId, (change) => changeZoom(this.state, this.all(), win, change));
     const contents = browser.webContents;
+    prepareZoom(this.state, win);
 
     browser.once("ready-to-show", () => {
       if (raised) raise(browser);
@@ -291,6 +315,8 @@ export class WindowManager {
       if (details.level === "error") log("error", `page: ${details.message}`);
     });
     guardNavigation(contents, () => (projectId ? this.state.project(projectId) : undefined));
+    guardPageClipboard(contents);
+    recordContextMenus(contents);
     win.page.load();
     return win;
   }

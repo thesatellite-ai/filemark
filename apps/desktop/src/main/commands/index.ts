@@ -1,0 +1,152 @@
+import { join, sep } from "node:path";
+import type { CliRequest, FileAddress, FileEntry, Project, WindowRequest } from "../../shared/contract";
+import { NO_FOLDERS } from "../../shared/noFolders";
+import { didYouMean } from "../../shared/nearest";
+import { UserError } from "../errors";
+import { resolveInFolder, walkFolder } from "../files";
+import { log } from "../log";
+import { foldersContaining, matchProject, projectsInside, realPath } from "../match";
+import type { AppState } from "../state";
+import type { AppWindow, WindowManager } from "../windows";
+import { appHandlers } from "./app";
+import { contentHandlers } from "./content";
+import { coreHandlers, isFolder, quote } from "./core";
+import { filesHandlers } from "./files";
+import { findHandlers } from "./find";
+import { groupsHandlers } from "./groups";
+import { linksHandlers } from "./links";
+import type { CommandContext, Handlers, ProjectDescription } from "./handlers";
+
+export { addFolders, addProject, isFolder, openPath, projectWith, removeFolder, removeProject, renameProject } from "./core";
+
+/** How long to wait for a window to confirm what it was asked to do. */
+const SHOWN_TIMEOUT_MS = 8000;
+const SHOWN_CHECK_MS = 25;
+
+/** Everything the app can do, used by the CLI, the menu and the windows alike. */
+export class Commands implements CommandContext {
+  private readonly handlers: Handlers<CliRequest> = { ...coreHandlers, ...filesHandlers, ...appHandlers, ...groupsHandlers, ...contentHandlers, ...linksHandlers, ...findHandlers };
+
+  constructor(
+    readonly state: AppState,
+    readonly windows: WindowManager,
+  ) {}
+
+  async run(request: CliRequest): Promise<unknown> {
+    const handler = Object.hasOwn(this.handlers, request.cmd) ? this.handlers[request.cmd] : undefined;
+    if (!handler) throw new UserError("not_supported", "This command is not known. The filemark command and the app may be different versions.");
+    try {
+      return await (handler as (r: CliRequest, c: CommandContext) => unknown)(request, this);
+    } finally {
+      // Saved before the answer, so a read that goes to the files right after sees it.
+      this.state.flush();
+    }
+  }
+
+  find(key: string): Project {
+    const match = matchProject(this.state.projects, key);
+    if (match.kind === "one") return match.project;
+    if (match.kind === "many") {
+      const list = match.projects.map((p) => `  ${p.id}  ${p.name}  ${p.folders[0]?.path ?? NO_FOLDERS}`).join("\n");
+      throw new UserError("ambiguous", `More than one project matches "${key}". Use an id:\n${list}`);
+    }
+    if (!key.startsWith(sep)) {
+      const names = this.state.projects.map((p) => p.name);
+      throw new UserError("not_found", `No project matches "${key}".${didYouMean(key, names)} See: filemark project list`);
+    }
+    // A path is the folder the command ran in. Naming a project comes first:
+    // adding this folder may make a project that overlaps one already there.
+    const names = this.state.projects.map((p) => `  ${p.name}  ${p.folders[0]?.path ?? NO_FOLDERS}`).join("\n");
+    throw new UserError(
+      "not_found",
+      `No project contains ${key}. Name one with --project NAME (or as PROJECT where the command takes it)${names ? `:\n${names}` : "."}\n${this.addHint(key, "Or make this folder a project")}`,
+    );
+  }
+
+  /** Deepest folder first; an open project wins when two have the same folder. */
+  locate(path: string): { project: Project; address: FileAddress } {
+    const matches = foldersContaining(this.state.projects, path).filter((m) => m.relPath !== "");
+    const best = matches[0];
+    if (!best) {
+      const parent = path.slice(0, path.lastIndexOf(sep)) || sep;
+      throw new UserError("not_found", `No project contains ${path}\n${this.addHint(parent, "Add its folder first")}`);
+    }
+    const root = realPath(best.folder.path);
+    const equal = matches.filter((m) => realPath(m.folder.path) === root);
+    const chosen = equal.find((m) => this.windows.isOpen(m.project.id)) ?? best;
+    return { project: chosen.project, address: { folderId: chosen.folder.id, relPath: chosen.relPath } };
+  }
+
+  /**
+   * The command that makes this folder a project without changing what any
+   * window shows; none when the folder holds a project's folder, since a
+   * folder above others would make projects overlap.
+   */
+  private addHint(dir: string, lead: string): string {
+    const overlap = projectsInside(this.state.projects, dir);
+    if (overlap.length === 0) return `${lead}: filemark project add ${quote(dir)} --no-open`;
+    const names = overlap.map((p) => p.name).join(", ");
+    return `${dir} holds the folders of other projects (${names}), so adding it would overlap them. Use a folder that holds none: filemark project add FOLDER --no-open`;
+  }
+
+  pathOf(project: Project, file: FileAddress): string | null {
+    const folder = project.folders.find((f) => f.id === file.folderId);
+    return folder ? resolveInFolder(folder, file.relPath) : null;
+  }
+
+  async waitForSession(project: Project, done: () => boolean): Promise<boolean> {
+    const deadline = Date.now() + SHOWN_TIMEOUT_MS;
+    while (!done()) {
+      if (Date.now() > deadline || !this.windows.isOpen(project.id)) return false;
+      await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS));
+    }
+    return true;
+  }
+
+  windowOf(project: Project): AppWindow {
+    const win = this.windows.forProject(project.id);
+    if (win) return win;
+    // The name when it is unique, so the hint reads well; else the id.
+    const key = matchProject(this.state.projects, project.name).kind === "one" ? project.name : project.id;
+    throw new UserError("not_open", `Project "${project.name}" is not open. Open it with: filemark project open ${quote(key)} --background`);
+  }
+
+  async ask(project: Project, request: WindowRequest): Promise<unknown> {
+    const answer = await this.windowOf(project).request(request);
+    if (!answer.ok) throw new UserError(answer.error.code, answer.error.message);
+    return answer.data;
+  }
+
+  /** From the window when it is open (it knows the settings for which files
+   *  show), else straight from disk. */
+  async files(project: Project): Promise<{ entry: FileEntry; path: string }[]> {
+    const win = this.windows.forProject(project.id);
+    const out: { entry: FileEntry; path: string }[] = [];
+    if (win) {
+      for (const snap of await win.snapshots(project)) {
+        for (const entry of snap.files) out.push({ entry, path: join(snap.folder.path, entry.relPath) });
+      }
+      return out;
+    }
+    for (const folder of project.folders) {
+      try {
+        const { files } = await walkFolder(folder);
+        const sorted = [...files.values()].sort((a, b) => a.relPath.localeCompare(b.relPath, "en", { numeric: true }));
+        for (const entry of sorted) out.push({ entry, path: join(folder.path, entry.relPath) });
+      } catch (err) {
+        log("warn", `Could not list ${folder.path}`, err);
+      }
+    }
+    return out;
+  }
+
+  describe(project: Project): ProjectDescription {
+    return {
+      id: project.id,
+      name: project.name,
+      open: this.windows.isOpen(project.id),
+      folders: project.folders.map((f) => ({ path: f.path, label: f.label, missing: !isFolder(f.path) })),
+      lastOpenedAt: project.lastOpenedAt,
+    };
+  }
+}

@@ -215,6 +215,19 @@ export function RevisionProvider({
     });
   }, [normalizedKey, capture]);
 
+  const reload = useCallback(async () => {
+    if (!normalizedKey) return;
+    const [t, revs] = await Promise.all([
+      storeRef.current.isTracked(normalizedKey),
+      storeRef.current.listRevisions(normalizedKey),
+    ]);
+    setTracked(t);
+    setRevisions(revs);
+    if (!t) setDiffOpen(false);
+    // A preview of a revision that is gone would show nothing.
+    setPreview((p) => (p && t && revs.some((r) => r.id === p.id) ? p : null));
+  }, [normalizedKey]);
+
   const openDiff = useCallback(() => {
     // One stored revision is enough — we diff it against the live "Current"
     // content. (RevisionDiffView appends Current as the newest node.)
@@ -271,6 +284,7 @@ export function RevisionProvider({
       toggleTracked,
       snapshotNow,
       clearHistory,
+      reload,
     }),
     [
       tracked,
@@ -293,6 +307,7 @@ export function RevisionProvider({
       toggleTracked,
       snapshotNow,
       clearHistory,
+      reload,
     ],
   );
 

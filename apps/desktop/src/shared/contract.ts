@@ -1,3 +1,9 @@
+import type { CommandData } from "../cli/help";
+import type { WindowRequest } from "./requests";
+import type { GroupRequest } from "./requests/groups";
+import type { SearchBatch, SearchCall } from "./requests/find";
+import type { LinkCall, LinkCallAnswer } from "./requests/links";
+
 /**
  * The one contract between the main process, the windows and the CLI.
  *
@@ -39,19 +45,87 @@ export interface FileAddress {
   relPath: string;
 }
 
+/** A file's id in the window's library, and its key in project storage. */
+export const fileId = (file: FileAddress): string => `${file.folderId}:${file.relPath}`;
+
 export interface FileEntry extends FileAddress {
   name: string;
   size: number;
   mtimeMs: number;
 }
 
-/** What a closed project needs in order to reopen as it was left. */
-export interface ProjectSession {
+/** A named set of tabs in a project. */
+export interface TabGroup {
+  /** "default" for the one every project has. */
+  id: string;
+  name: string;
+  /** Goes back to these tabs each time it is opened. */
+  locked: boolean;
   tabs: FileAddress[];
   active: FileAddress | null;
+  /** The first tabs, kept by "close others" and "close all". */
+  pinned: FileAddress[];
+  /** The tab that the next preview replaces. */
+  preview: FileAddress | null;
+  scroll: Record<string, number>;
+  /** Side by side. Absent while the group shows one pane. */
+  split?: Split;
+}
+
+/** The tabs of one pane and where the reader is in each. */
+export interface PaneTabs {
+  tabs: FileAddress[];
+  active: FileAddress | null;
+  pinned: FileAddress[];
+  preview: FileAddress | null;
+  scroll: Record<string, number>;
+}
+
+export type PaneSide = "left" | "right";
+
+/** How a pane shows its files, as the view mode setting says. */
+export type ViewMode = "rendered" | "raw" | "github";
+
+/**
+ * Two panes side by side. The tabs next to it (of the group or the session)
+ * are the active pane, the one keys and commands act on; switching panes
+ * swaps them with `other`. So an older version opens the active pane alone.
+ */
+export interface Split {
+  other: PaneTabs;
+  /** Where the active pane is. */
+  side: PaneSide;
+  /** The left pane's share of the width. */
+  ratio: number;
+  /** How each side shows its files; the active side's is the view mode
+   *  setting. Absent (an older session): both use the setting. */
+  views?: Record<PaneSide, ViewMode>;
+  /** Scrolling one side scrolls the other: matching headings line up. */
+  together?: boolean;
+}
+
+/** The narrowest share of the width a pane can have. */
+export const MIN_PANE_SHARE = 0.2;
+
+/** What the window shows of its project. */
+export type ShownTabs = Pick<ProjectSession, "group" | "tabs" | "active" | "pinned" | "preview" | "scroll" | "split">;
+
+/** What a closed project needs in order to reopen as it was left. */
+export interface ProjectSession {
+  /** In order, Default first. */
+  groups: TabGroup[];
+  /** Id of the group that is shown. */
+  group: string;
+  /** What the window shows now. Version 0.1.0 knows only these. */
+  tabs: FileAddress[];
+  active: FileAddress | null;
+  pinned: FileAddress[];
+  preview: FileAddress | null;
   /** Scroll offset in px, keyed by `${folderId}:${relPath}`. */
   scroll: Record<string, number>;
   bounds: { x: number; y: number; width: number; height: number } | null;
+  /** Side by side. Absent while one pane shows. */
+  split?: Split;
 }
 
 export interface FolderSnapshot {
@@ -65,10 +139,12 @@ export interface FileChange extends FileAddress {
   type: "added" | "changed" | "removed";
 }
 
-/** Where to scroll after opening a file. */
+/** Where to show a file: a place to scroll to, and the pane. */
 export interface OpenTarget {
   line?: number;
   heading?: string;
+  /** In the other pane of side by side, made when there is none. */
+  beside?: boolean;
 }
 
 /** Main -> window. */
@@ -82,7 +158,13 @@ export type WindowEvent =
   /** A project was added, renamed, removed, opened or closed. */
   | { type: "projects-changed" }
   /** Shared settings (theme, formats) changed in another window. */
-  | { type: "settings-changed"; key: string };
+  | { type: "settings-changed"; key: string }
+  /** Answer with `answerRequest`. */
+  | { type: "request"; id: number; request: WindowRequest }
+  /** Another tab group is shown now, or the groups changed. */
+  | { type: "groups-changed"; session: ProjectSession; switched: boolean }
+  /** Part of the results of a search the window's search panel started. */
+  | { type: "search-results"; batch: SearchBatch };
 
 /** Which shelf a stored value belongs to. */
 export type StorageScope =
@@ -139,45 +221,49 @@ export interface DesktopBridge {
   dataFolder(): Promise<string>;
   showDataFolder(): Promise<void>;
 
-  saveSession(session: Omit<ProjectSession, "bounds">): Promise<void>;
+  /** What the window shows, with the group it belongs to. A save for a group
+   *  that is no longer shown is dropped. */
+  saveSession(session: ShownTabs): Promise<void>;
+  /** Group and tab changes, the same as on the command line, always for the
+   *  window's own project. Answers like the command does. */
+  groups(request: GroupRequest): Promise<unknown>;
+  /** Paths a link in a document means, outside the window's own folders. */
+  links<C extends LinkCall>(call: C): Promise<LinkCallAnswer[C["cmd"]]>;
+  /** Starts or stops a search of the search panel; see `search-results`. */
+  search(call: SearchCall): Promise<void>;
 
   storageGet(scope: StorageScope, key: string): Promise<unknown>;
   storageSet(scope: StorageScope, key: string, value: unknown): Promise<void>;
   storageDelete(scope: StorageScope, key: string): Promise<void>;
 
   copyPath(file: FileAddress): Promise<void>;
+  /** Through main, so tests never reach the real clipboard. */
+  copyText(text: string): Promise<void>;
   revealInFinder(file: FileAddress): Promise<void>;
   openInEditor(file: FileAddress): Promise<void>;
   openExternal(url: string): Promise<void>;
 
+  /** Every command of the command line, for the Help page. */
+  commandHelp(): Promise<CommandData[]>;
+
   onEvent(listener: (event: WindowEvent) => void): () => void;
+  answerRequest(id: number, response: CliResponse): void;
 }
 
-/** CLI -> main, one JSON object per line over the local socket.
- *  `project` accepts an id, a name or a path inside the project. */
-export type CliRequest =
-  | { cmd: "status" }
-  | { cmd: "project.list" }
-  | { cmd: "project.add"; paths: string[]; name?: string; open: boolean; background: boolean }
-  | { cmd: "project.open"; project: string; background: boolean }
-  | { cmd: "project.close"; project: string }
-  | { cmd: "project.rename"; project: string; name: string }
-  | { cmd: "project.remove"; project: string }
-  | { cmd: "folder.add"; project: string; path: string }
-  | { cmd: "folder.remove"; project: string; path: string }
-  | { cmd: "file.list"; project: string }
-  | { cmd: "file.open"; path: string; target: OpenTarget; background: boolean }
-  | { cmd: "tab.list"; project: string }
-  | { cmd: "tab.close"; path: string }
-  | { cmd: "search"; project: string; query: string; limit: number };
+export type { CliRequest, WindowRequest } from "./requests";
 
 export type CliResponse =
-  | { ok: true; data: unknown }
-  | { ok: false; error: { code: CliErrorCode; message: string } };
+  | { ok: true; data: unknown; notes?: string[] }
+  | { ok: false; error: { code: CliErrorCode; message: string }; notes?: string[] };
 
 export type CliErrorCode =
   | "not_found"
   | "ambiguous"
   | "invalid"
   | "not_supported"
+  /** The command needs the project's window and it is closed. The message names
+   *  the command that opens it. */
+  | "not_open"
+  /** The window closed while it was asked something. */
+  | "window_closed"
   | "internal";

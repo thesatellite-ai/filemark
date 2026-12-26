@@ -10,12 +10,17 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { checkFreshPackages } from "./freshPackages.mjs";
+
+// Same name as TEST_BUILD_FILE in src/shared/testBuild.ts.
+const TEST_BUILD_FILE = "test-build";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { values } = parseArgs({ options: { renderer: { type: "string" }, out: { type: "string" }, "test-build": { type: "boolean" } } });
 const renderer = resolve(values.renderer ?? join(root, "out/renderer"));
 const output = resolve(values.out ?? join(root, "release"));
 if (!existsSync(join(renderer, "index.html"))) throw new Error(`No pages in ${renderer}. Run: pnpm build:renderer`);
+checkFreshPackages(renderer);
 
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const electronDir = dirname(createRequire(import.meta.url).resolve("electron/package.json"));
@@ -30,11 +35,15 @@ try {
   cpSync(join(root, "out/cli/cli.cjs"), join(stage, "resources/cli.cjs"));
   cpSync(join(root, "build/filemark.sh"), join(stage, "resources/bin/filemark"));
   chmodSync(join(stage, "resources/bin/filemark"), 0o755);
+  writeSkill(join(stage, "resources/skills/filemark-desktop"));
   writeFileSync(
     join(stage, "package.json"),
     JSON.stringify({ name: "filemark", productName: "Filemark", version: pkg.version, description: pkg.description, author: pkg.author, main: pkg.main }),
   );
   makeIcon(join(stage, "icon.icns"));
+  // The mark of a test build, read before anything else by the app and its
+  // command (src/shared/testBuild.ts): they refuse to run without a test home.
+  if (values["test-build"]) for (const dir of ["out", "resources"]) writeFileSync(join(stage, dir, TEST_BUILD_FILE), "");
 
   await build({
     projectDir: stage,
@@ -74,6 +83,17 @@ try {
   });
 } finally {
   rmSync(stage, { recursive: true, force: true });
+}
+
+/** The guides as a plain skill folder, for linking into an agent's skills
+ *  folder. The command reference is written by the CLI from its own commands. */
+function writeSkill(target) {
+  const source = join(root, "src/cli/skill");
+  mkdirSync(join(target, "references"), { recursive: true });
+  cpSync(join(source, "SKILL.md"), join(target, "SKILL.md"));
+  cpSync(join(source, "playbooks"), join(target, "playbooks"), { recursive: true });
+  const cli = execFileSync(process.execPath, [join(root, "out/cli/cli.cjs"), "skills", "get", "cli"], { encoding: "utf8" });
+  writeFileSync(join(target, "references/cli.md"), cli);
 }
 
 /** The brand icon on the standard Mac icon grid: 824 of 1024 px, with margin. */

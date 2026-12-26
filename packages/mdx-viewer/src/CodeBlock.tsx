@@ -24,6 +24,13 @@ const IconNoWrap = () => (
   </svg>
 );
 
+/** A source line mark react-markdown passed on from remarkSourceLine. */
+const lineOf = (props: object, name: "line" | "lineEnd"): string | undefined => {
+  const all = props as Record<string, unknown>;
+  const v = all[name === "line" ? "data-line" : "data-line-end"] ?? all[name === "line" ? "dataLine" : "dataLineEnd"];
+  return v === undefined || v === null ? undefined : String(v);
+};
+
 export function CodeBlock({
   inline,
   className,
@@ -87,7 +94,8 @@ export function CodeBlock({
   };
 
   return (
-    <div className="fv-code-block" data-lang={lang || "text"} data-wrap={wrap ? "on" : "off"}>
+    // The source lines it came from, so a jump to a line of the code finds it.
+    <div className="fv-code-block" data-lang={lang || "text"} data-wrap={wrap ? "on" : "off"} data-line={lineOf(rest, "line")} data-line-end={lineOf(rest, "lineEnd")}>
       <div className="fv-code-toolbar">
         {lang && <span className="fv-code-lang">{lang}</span>}
         <div className="fv-code-actions">
