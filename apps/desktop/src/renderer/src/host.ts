@@ -97,6 +97,7 @@ export function createHost(version: string, inProject: boolean): Host {
       },
       library: "project",
       formats: "Which kinds of files show up in your projects. The files themselves are not touched.",
+      noTasks: "No tasks in this project yet. Any markdown line like “- [ ] Write the notes” is one.",
       settingsSubtitle: "Settings · shared by all windows",
       shortcuts: {
         nextTab: "Activate the next tab.",

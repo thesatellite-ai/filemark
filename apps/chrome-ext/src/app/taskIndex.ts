@@ -30,18 +30,21 @@
 //   - Matches the existing pattern for `useLibrary` and `useSettings`;
 //     consistent with the rest of the app.
 //
-// Capacity: designed for ~1000 opened files. The store holds them all;
-// eviction would come into play only at 10K+ files, out of scope for v1.
+// Who fills it: the Viewer adds every file that is opened. The desktop app
+// also adds all files of the project while the panel is open.
 // ─────────────────────────────────────────────────────────────────────────
 
 import { create } from "zustand";
 import { extractTasks, type Task } from "@filemark/tasks";
-import { extractFrontmatter } from "@filemark/mdx";
+import { extractFrontmatter, frontmatterLineOffset } from "@filemark/mdx";
 
-interface CacheCell {
+export interface CacheCell {
   /** FNV-1a hash of the file content string. */
   hash: string;
+  /** Their `line` counts from the end of the frontmatter. */
   tasks: Task[];
+  /** Add to a task's `line` for its line in the file. */
+  lineOffset: number;
   fileName: string;
   filePath: string;
   /** Epoch milliseconds — lets the panel show "re-parsed X minutes ago". */
@@ -51,6 +54,13 @@ interface CacheCell {
 interface TaskIndexState {
   /** fileId → cache cell. Insertion order preserved for deterministic iteration. */
   index: Record<string, CacheCell>;
+
+  /** Set while a host reads a whole project (see `applyCells`). */
+  progress: { done: number; total: number } | null;
+
+  /** Changes many files at once, for hosts that index files nobody opened.
+   *  A single update, because each one copies the index and redraws the panel. */
+  applyCells(cells: Map<string, CacheCell>, removed?: Iterable<string>): void;
 
   /**
    * Index (or re-index on content change) a file's tasks. The hash check
@@ -77,41 +87,45 @@ interface TaskIndexState {
   tasksFor(fileId: string): Task[];
 }
 
+/** Finds the tasks of one file. */
+export function readTasks(content: string, fileName: string, filePath: string): CacheCell {
+  // Strip frontmatter BEFORE calling extractTasks so task.line values are
+  // body-relative — matching what @filemark/mdx's MDXViewer produces (it
+  // parses the frontmatter-stripped body) and what react-markdown reports on
+  // each <li>'s data-fv-task-line attribute. Panel click → openTaskLocation
+  // → querySelector([data-fv-task-line=N]) relies on this exact agreement.
+  // We use MDXViewer's OWN extractFrontmatter (not a local copy) so the two
+  // can't diverge — notably on invalid-YAML fences, which a naive line strip
+  // would remove but MDXViewer keeps.
+  const { body } = extractFrontmatter(content);
+  let tasks: Task[] = [];
+  try {
+    tasks = extractTasks(body, { file: filePath });
+  } catch {
+    // Parser shouldn't throw, but belt-and-suspenders — keep the cell
+    // with an empty task list rather than crashing the panel.
+  }
+  const lineOffset = body === content ? 0 : frontmatterLineOffset(content);
+  return { hash: fnv1a(content), tasks, lineOffset, fileName, filePath, parsedAt: Date.now() };
+}
+
 export const useTaskIndex = create<TaskIndexState>((set, get) => ({
   index: {},
 
+  progress: null,
+
   indexFile(fileId, content, fileName, filePath) {
-    const hash = fnv1a(content);
-    const prev = get().index[fileId];
     // No-op when content hasn't changed — protects against useEffect
     // double-fires and auto-refresh ticks with identical bytes.
-    if (prev && prev.hash === hash) return;
+    if (get().index[fileId]?.hash === fnv1a(content)) return;
+    get().applyCells(new Map([[fileId, readTasks(content, fileName, filePath)]]));
+  },
 
-    // Strip frontmatter BEFORE calling extractTasks so task.line values are
-    // body-relative — matching what @filemark/mdx's MDXViewer produces (it
-    // parses the frontmatter-stripped body) and what react-markdown reports on
-    // each <li>'s data-fv-task-line attribute. Panel click → openTaskLocation
-    // → querySelector([data-fv-task-line=N]) relies on this exact agreement.
-    // We use MDXViewer's OWN extractFrontmatter (not a local copy) so the two
-    // can't diverge — notably on invalid-YAML fences, which a naive line strip
-    // would remove but MDXViewer keeps.
-    const body = extractFrontmatter(content).body;
-
-    let tasks: Task[] = [];
-    try {
-      tasks = extractTasks(body, { file: filePath });
-    } catch {
-      // Parser shouldn't throw, but belt-and-suspenders — keep the cell
-      // with an empty task list rather than crashing the panel.
-      tasks = [];
-    }
-
-    set((s) => ({
-      index: {
-        ...s.index,
-        [fileId]: { hash, tasks, fileName, filePath, parsedAt: Date.now() },
-      },
-    }));
+  applyCells(cells, removed = []) {
+    const index = { ...get().index };
+    for (const id of removed) delete index[id];
+    for (const [id, cell] of cells) if (index[id]?.hash !== cell.hash) index[id] = cell;
+    set({ index });
   },
 
   removeFile(fileId) {
@@ -124,7 +138,7 @@ export const useTaskIndex = create<TaskIndexState>((set, get) => ({
   },
 
   clearAll() {
-    set({ index: {} });
+    set({ index: {}, progress: null });
   },
 
   allTasks() {

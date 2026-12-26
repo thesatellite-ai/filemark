@@ -21,6 +21,7 @@ import { handleLinks } from "./links";
 import { Overlays } from "./Overlays";
 import { Notice } from "./Notice";
 import { StartWindow } from "./StartWindow";
+import { keepTasksIndexed } from "./projectTasks";
 import { useWindow } from "./windowState";
 
 function onEvent(event: WindowEvent): void {
@@ -80,6 +81,7 @@ async function start(): Promise<void> {
     collapseNewFolders(useLibrary.getState().files);
     keepSessionSaved();
     rememberClosedTabs();
+    keepTasksIndexed();
     useSettings.subscribe((now, before) => {
       if (now.settings.formats !== before.settings.formats) applySnapshots([], { all: false });
     });

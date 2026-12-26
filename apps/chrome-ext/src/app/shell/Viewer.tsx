@@ -14,6 +14,7 @@ import {
   MDXViewer,
   GithubMarkdown,
   BacklinksProvider,
+  frontmatterLineOffset,
   type Backlink,
 } from "@filemark/mdx";
 import { WELCOME_DOC } from "../welcomeDoc";
@@ -353,16 +354,17 @@ export function Viewer() {
       document
         .querySelectorAll<HTMLElement>(".fv-task-flash")
         .forEach((n) => n.classList.remove("fv-task-flash"));
+      const text = contentRef.current ?? "";
+      const inSource = (at: { line?: number; heading?: string }) =>
+        findSourceElement(document.querySelector("main") ?? document, at, text);
+      // The raw and GitHub views have no task rows, only source lines.
       const el =
         scrollTarget.kind === "task"
-          ? document.querySelector<HTMLElement>(
+          ? (document.querySelector<HTMLElement>(
               `[data-fv-task-line="${scrollTarget.line}"]`
-            )
-          : findSourceElement(
-              document.querySelector("main") ?? document,
-              scrollTarget,
-              contentRef.current ?? "",
-            );
+            ) ??
+            inSource({ line: scrollTarget.line + frontmatterLineOffset(text) }))
+          : inSource(scrollTarget);
       if (el) {
         el.scrollIntoView({ block: "center", behavior: "smooth" });
         el.classList.add("fv-task-flash");

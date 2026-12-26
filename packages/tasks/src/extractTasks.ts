@@ -47,6 +47,11 @@ const TASK_LINE_RE = /^(\s*)[-*+]\s+\[([ xX/!?\-])\]\s+.+$/;
 const LIST_BULLET_RE = /^(\s*)[-*+]\s+(.+)$/;
 const FENCE_OPEN_RE = /^```tasks\b(.*)$/;
 const FENCE_CLOSE_RE = /^```\s*$/;
+/** Any other code fence, also as the first thing in a list item. */
+const CODE_OPEN_RE = /^(\s*)((?:[-*+]|\d{1,9}[.)])\s+)?(`{3,}(?=[^`]*$)|~{3,})/;
+const ANY_BULLET_RE = /^\s*(?:[-*+]|\d{1,9}[.)])\s/;
+/** Four columns of indent: a code block, unless it is inside a list. */
+const CODE_INDENT_RE = /^(?: {4}| {0,3}\t)/;
 
 /**
  * Parse every task-bullet in a markdown document. Returns a FLAT list in
@@ -112,6 +117,9 @@ export function extractTasks(
   let fenceDefaults: TaskDefaults = {};
   let lastTask: Task | null = null;
   const parentStack: Task[] = [];
+  // Set inside a code fence. `indent` is 0 when it is not part of a list item.
+  let code: { marker: string; indent: number } | null = null;
+  let inList = false;
 
   for (let idx = bodyStart; idx < lines.length; idx++) {
     const line = lines[idx];
@@ -131,6 +139,37 @@ export function extractTasks(
         fenceDefaults = {};
         continue;
       }
+    }
+
+    // ── Code is not a task ────────────────────────────────────────────
+    const indented = /^\s/.test(line);
+    if (code) {
+      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
+      if (close && close[1].startsWith(code.marker)) {
+        code = null;
+        continue;
+      }
+      // The end of the list item ends its code as well.
+      if (code.indent === 0 || indented || line === "") continue;
+      code = null;
+    }
+    const open = inFence ? null : CODE_OPEN_RE.exec(line);
+    if (open) {
+      const [, indent, bullet = "", marker] = open;
+      const inItem: boolean = bullet !== "" || (inList && indent !== "");
+      code = { marker, indent: inItem ? indent.length + bullet.length : 0 };
+      if (!inItem) {
+        lastTask = null;
+        parentStack.length = 0;
+      }
+      inList = inItem;
+      continue;
+    }
+    if (ANY_BULLET_RE.test(line)) {
+      if (!inList && !inFence && CODE_INDENT_RE.test(line)) continue;
+      inList = true;
+    } else if (/^\S/.test(line) && (!lines[idx - 1]?.trim() || line.startsWith("#"))) {
+      inList = false; // text right below a bullet still belongs to it
     }
 
     // Merged defaults at this line position.

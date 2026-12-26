@@ -5,7 +5,7 @@ import { settle } from "@/app/renderGuard";
 import { sessionHandles } from "@/app/sessionHandles";
 import { isFormatEnabled, useSettings } from "@/app/settings";
 import { KEYS, useLibrary, type LibraryFile, type LibraryFolder } from "@/app/store";
-import type { FileAddress, FileChange, FolderSnapshot, ProjectSession } from "../../shared/contract";
+import type { FileAddress, FileChange, FileEntry, FolderSnapshot, ProjectSession } from "../../shared/contract";
 import { bridge } from "./bridge";
 import { dirHandle, FolderFileHandles } from "./handles";
 
@@ -32,6 +32,11 @@ export const fileId = (file: FileAddress): string => `${file.folderId}:${file.re
 
 export function addressOf(file: LibraryFile): FileAddress {
   return { folderId: file.folderId ?? "", relPath: file.path };
+}
+
+/** Every file the folders hold right now. */
+export function* filesOnDisk(): Iterable<FileEntry> {
+  for (const { files } of snapshots.values()) yield* files;
 }
 
 function takeSnapshots(list: FolderSnapshot[]): void {

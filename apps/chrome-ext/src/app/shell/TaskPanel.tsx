@@ -2,7 +2,8 @@
 // TaskPanel — cross-file task dashboard (Phase 4).
 //
 // Right-edge side panel showing an aggregated view of every task across
-// every opened doc in the library. Design mirrors the single-doc
+// every indexed doc: the opened ones, and in the desktop app the whole
+// project. Design mirrors the single-doc
 // <TaskList> but sources from `useTaskIndex` (see ../taskIndex.ts) and
 // adds smart filter tabs + click-to-source navigation.
 //
@@ -30,8 +31,10 @@
 //     the filter tab "Today" becomes `is:today`, "Overdue" becomes
 //     `is:overdue`, etc.
 //
-//   - Every row carries `data-task-file` + `data-task-line`; clicking
-//     the row calls `openTaskLocation(fileId, line)` in the library
+//   - Only the rows in view are in the DOM, so a list of thousands
+//     scrolls and filters like a short one.
+//
+//   - Clicking a row calls `openTaskLocation(fileId, line)` in the library
 //     store, which activates the file AND bumps `scrollTarget` so the
 //     Viewer scrolls to the source bullet.
 //
@@ -43,7 +46,8 @@
 //   docsi/TASKS_PLAN.md §10.5 (side panel design).
 // ─────────────────────────────────────────────────────────────────────────
 
-import { useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { X, Search, ChevronDown } from "lucide-react";
 import {
   filterTasks,
@@ -53,6 +57,7 @@ import {
   type GroupBy,
 } from "@filemark/tasks";
 import { TaskDetailSheet } from "@filemark/mdx";
+import { getHost } from "../host";
 import { useLibrary } from "../store";
 import { useTaskIndex } from "../taskIndex";
 import { cn } from "@/lib/utils";
@@ -83,51 +88,102 @@ export function TaskPanel() {
   const setTasksOpen = useLibrary((s) => s.setTasksOpen);
   const activeFileId = useLibrary((s) => s.activeFileId);
 
-  // Subscribe reactively to the task index. The selector returns a new
-  // array reference whenever any file's tasks change, which triggers
-  // re-render. This is fine at our scale (~1000 tasks) — identity
-  // equality check on the whole array is O(1) and zustand's default
-  // shallow check handles the outer array reference.
-  const index = useTaskIndex((s) => s.index);
-  const allTasks = useMemo<Task[]>(() => {
-    const out: Task[] = [];
-    for (const fileId in index) for (const t of index[fileId].tasks) out.push(t);
-    return out;
-  }, [index]);
+  // Deferred, so typing stays quick while a long list is filtered.
+  const index = useDeferredValue(useTaskIndex((s) => s.index));
+  const progress = useTaskIndex((s) => s.progress);
+  // Files that left the library take their tasks with them.
+  const fileCount = useLibrary((s) => Object.keys(s.files).length);
+  const { sources, sorted } = useMemo(() => {
+    const { files, folders } = useLibrary.getState();
+    const manyFolders = Object.keys(folders).length > 1;
+    const sources = new Map<Task, Source>();
+    for (const fileId in index) {
+      const file = files[fileId];
+      if (!file) continue;
+      const { tasks, lineOffset, filePath } = index[fileId];
+      const folder = manyFolders && file.folderId ? folders[file.folderId] : undefined;
+      const path = folder ? `${folder.label ?? folder.name}/${filePath}` : filePath;
+      for (const t of tasks) sources.set(t, { fileId, path, line: (t.line ?? 0) + lineOffset });
+    }
+    // Sorted once here. Filters and groups keep the order.
+    return { sources, sorted: sortTasks([...sources.keys()], "priority:asc,due:asc,text:asc") };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, fileCount]);
 
   const [tab, setTab] = useState<string>("open");
   const [search, setSearch] = useState("");
   const [groupBy, setGroupBy] = useState<GroupBy | "">("status");
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const [sheet, setSheet] = useState<Task | null>(null);
 
-  // Compose the active filter from tab + search. Search matches task
-  // text OR owner mentions OR any tag substring — cheap substring check
-  // on the raw line.
-  const view = useMemo(() => {
+  // Compose the active filter from tab + search. Search matches the whole
+  // line (so owners, tags and dates too), the project and the file.
+  const query = useDeferredValue(search).trim().toLowerCase();
+  const groups = useMemo(() => {
     const tabFilter = FILTER_TABS.find((t) => t.id === tab)?.filter ?? "";
-    let filtered = tabFilter ? filterTasks(allTasks, tabFilter) : allTasks;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      filtered = filtered.filter((t) =>
-        [
-          t.text,
-          t.raw,
-          t.owners.join(" "),
-          t.tags.join(" "),
-          t.project ?? "",
-          t.file ?? "",
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(q)
+    let shown = tabFilter ? filterTasks(sorted, tabFilter) : sorted;
+    if (query) {
+      shown = shown.filter((t) =>
+        `${t.text} ${t.raw} ${t.project ?? ""} ${sources.get(t)?.path ?? ""}`.toLowerCase().includes(query)
       );
     }
-    // Default sort: priority asc, due asc, text asc.
-    filtered = sortTasks(filtered, "priority:asc,due:asc,text:asc");
-    if (groupBy) return groupTasks(filtered, groupBy);
-    return [{ key: "", tasks: filtered }];
-  }, [allTasks, tab, search, groupBy]);
+    if (groupBy === "file") return groupByFile(shown, sources);
+    return groupBy ? groupTasks(shown, groupBy) : [{ key: "", tasks: shown }];
+  }, [sorted, sources, tab, query, groupBy]);
 
-  const totalRendered = view.reduce((n, g) => n + g.tasks.length, 0);
+  const totalRendered = useMemo(() => {
+    // A task with two owners is in two groups, but it is one task.
+    const seen = new Set<Task>();
+    for (const g of groups) for (const t of g.tasks) seen.add(t);
+    return seen.size;
+  }, [groups]);
+
+  // One flat list of headers and tasks, so only what is in view gets drawn.
+  const items = useMemo(() => {
+    const out: Item[] = [];
+    for (const { key, tasks } of groups) {
+      if (tasks.length === 0) continue;
+      const header = groupBy ? out.push({ kind: "group", key, count: tasks.length }) - 1 : -1;
+      if (groupBy && closed.has(key)) continue;
+      for (const task of tasks) out.push({ kind: "task", group: key, task, header });
+    }
+    return out;
+  }, [groups, groupBy, closed]);
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const list = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: (i) => (items[i]?.kind === "group" ? 24 : 53),
+    getItemKey: (i) => {
+      const item = items[i];
+      if (item.kind === "group") return `g:${item.key}`;
+      const at = sources.get(item.task);
+      return `${item.group}:${at?.fileId}:${at?.line}`;
+    },
+    overscan: 8,
+  });
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: 0 });
+  }, [tab, query, groupBy]);
+
+  // The header of the group at the top stays in view.
+  const top = items[list.range?.startIndex ?? 0];
+  const header = top?.kind === "task" ? items[top.header] : top;
+
+  // Closing a group from that header would else land somewhere below it.
+  const keepInView = useRef<number | null>(null);
+  const toggle = (key: string): void => {
+    const next = new Set(closed);
+    if (!next.delete(key)) next.add(key);
+    setClosed(next);
+    const at = items.findIndex((i) => i.kind === "group" && i.key === key);
+    if (at < (list.range?.startIndex ?? 0)) keepInView.current = at;
+  };
+  useEffect(() => {
+    if (keepInView.current !== null) list.scrollToIndex(keepInView.current, { align: "start" });
+    keepInView.current = null;
+  }, [closed, list]);
 
   return (
     <aside className="bg-background flex h-full w-[380px] shrink-0 flex-col border-l">
@@ -136,8 +192,8 @@ export function TaskPanel() {
           <span className="text-sm font-semibold">Tasks</span>
           <span className="text-muted-foreground tabular-nums text-xs">
             {totalRendered}
-            {totalRendered !== allTasks.length && (
-              <span className="opacity-60"> / {allTasks.length}</span>
+            {totalRendered !== sorted.length && (
+              <span className="opacity-60"> / {sorted.length}</span>
             )}
           </span>
         </div>
@@ -162,6 +218,7 @@ export function TaskPanel() {
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:bg-accent hover:text-foreground"
             )}
+            aria-pressed={tab === f.id}
             onClick={() => setTab(f.id)}
           >
             {f.label}
@@ -177,41 +234,81 @@ export function TaskPanel() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search tasks…"
+            aria-label="Search tasks"
             className="bg-background placeholder:text-muted-foreground/60 focus-visible:border-ring h-6 w-full rounded-sm border pl-6 pr-1 text-[11px] outline-none"
           />
         </div>
-        <GroupSelect value={groupBy} onChange={setGroupBy} />
+        <GroupSelect value={groupBy} onChange={(v) => {
+          setGroupBy(v);
+          setClosed(new Set());
+        }} />
       </div>
 
       {/* Scrollable body -------------------------------------------- */}
-      <div className="flex-1 overflow-auto">
-        {totalRendered === 0 ? (
-          <div className="text-muted-foreground mx-auto mt-8 max-w-[220px] text-center text-xs italic">
-            {allTasks.length === 0
-              ? "No tasks yet. Open a markdown file with `- [ ]` bullets."
-              : "No tasks match the current filter."}
-          </div>
-        ) : (
-          view.map((g) => (
-            <TaskPanelGroup
-              key={g.key || "__flat__"}
-              label={g.key}
-              tasks={g.tasks}
-              activeFileId={activeFileId}
-              onOpenLocation={openTaskLocation}
-            />
-          ))
+      <div className="relative min-h-0 flex-1">
+        {header?.kind === "group" && (
+          <GroupHeader
+            item={header}
+            groupBy={groupBy}
+            closed={closed.has(header.key)}
+            onToggle={toggle}
+            className="absolute inset-x-0 top-0 z-10"
+          />
         )}
+        <div ref={scroller} className="h-full overflow-auto">
+          {items.length === 0 ? (
+            <div className="text-muted-foreground mx-auto mt-8 max-w-[220px] text-center text-xs italic">
+              {sorted.length > 0
+                ? "No tasks match the current filter."
+                : progress
+                  ? "Looking for tasks…"
+                  : getHost().text.noTasks}
+            </div>
+          ) : (
+            <div role="list" className="relative" style={{ height: list.getTotalSize() }}>
+              {list.getVirtualItems().map((row) => {
+                const item = items[row.index];
+                const at = item.kind === "task" ? sources.get(item.task) : undefined;
+                return (
+                  <div
+                    key={row.key}
+                    ref={list.measureElement}
+                    data-index={row.index}
+                    role="listitem"
+                    className="absolute inset-x-0 top-0"
+                    style={{ transform: `translateY(${row.start}px)` }}
+                  >
+                    {item.kind === "group" ? (
+                      <GroupHeader item={item} groupBy={groupBy} closed={closed.has(item.key)} onToggle={toggle} />
+                    ) : (
+                      at && (
+                        <TaskPanelRow
+                          task={item.task}
+                          at={at}
+                          isActive={at.fileId === activeFileId}
+                          onOpenLocation={openTaskLocation}
+                          onOpenDetail={setSheet}
+                        />
+                      )
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Footer — quick help / stats --------------------------------- */}
       <footer className="text-muted-foreground flex items-center justify-between border-t px-3 py-1 text-[10px]">
-        <span className="opacity-80">
-          {Object.keys(index).length} file
-          {Object.keys(index).length === 1 ? "" : "s"} indexed
+        <span className="tabular-nums opacity-80">
+          {progress
+            ? `Reading ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()} files…`
+            : `${Object.keys(index).length.toLocaleString()} file${Object.keys(index).length === 1 ? "" : "s"} indexed`}
         </span>
         <span className="opacity-60">⌘T to toggle</span>
       </footer>
+      {sheet && <TaskDetailSheet task={sheet} open onClose={() => setSheet(null)} />}
     </aside>
   );
 }
@@ -220,81 +317,109 @@ export function TaskPanel() {
 // Group header + rows
 // ─────────────────────────────────────────────────────────────────────────
 
-function TaskPanelGroup({
-  label,
-  tasks,
-  activeFileId,
-  onOpenLocation,
+/** Where a task is. `path` starts with the folder when there are several. */
+interface Source {
+  fileId: string;
+  path: string;
+  line: number;
+}
+
+type GroupItem = { kind: "group"; key: string; count: number };
+/** `header` is the place of the task's group in the list, or -1. */
+type Item = GroupItem | { kind: "task"; group: string; task: Task; header: number };
+
+/** With the folder in the path: two folders can both have a TODO.md. */
+function groupByFile(tasks: Task[], sources: Map<Task, Source>): { key: string; tasks: Task[] }[] {
+  const groups = new Map<string, Task[]>();
+  for (const t of tasks) {
+    const path = sources.get(t)?.path ?? "";
+    const group = groups.get(path);
+    if (group) group.push(t);
+    else groups.set(path, [t]);
+  }
+  return [...groups]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, group]) => ({ key, tasks: group.sort((a, b) => (a.line ?? 0) - (b.line ?? 0)) }));
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  todo: "To do",
+  wip: "In progress",
+  blocked: "Blocked",
+  question: "Question",
+  done: "Done",
+  cancelled: "Cancelled",
+};
+
+function GroupHeader({
+  item,
+  groupBy,
+  closed,
+  onToggle,
+  className,
 }: {
-  label: string;
-  tasks: Task[];
-  activeFileId: string | null;
-  onOpenLocation: (fileId: string, line: number) => void;
+  item: GroupItem;
+  groupBy: GroupBy | "";
+  closed: boolean;
+  onToggle: (key: string) => void;
+  className?: string;
 }) {
-  if (tasks.length === 0) return null;
+  const label = item.key === "_" ? `No ${groupBy}` : groupBy === "status" ? STATUS_LABELS[item.key] : item.key;
   return (
-    <div className="border-b">
-      {label && (
-        <div className="bg-muted/40 text-muted-foreground sticky top-0 z-10 flex items-center gap-2 border-b px-3 py-1 text-[10px] font-semibold uppercase tracking-wider">
-          <span className="flex-1 truncate">{label || "(unset)"}</span>
-          <span className="tabular-nums opacity-70">{tasks.length}</span>
-        </div>
+    <button
+      type="button"
+      aria-expanded={!closed}
+      onClick={() => onToggle(item.key)}
+      title={label}
+      className={cn(
+        "bg-muted text-muted-foreground hover:text-foreground flex h-6 w-full items-center gap-1.5 border-b px-2 text-left text-[10px] font-semibold tracking-wider",
+        groupBy !== "file" && "uppercase",
+        className
       )}
-      <ul>
-        {tasks.map((t) => (
-          <TaskPanelRow
-            key={t.id}
-            task={t}
-            isActive={t.file != null && matchesFileName(activeFileId, t)}
-            onOpenLocation={onOpenLocation}
-          />
-        ))}
-      </ul>
-    </div>
+    >
+      <ChevronDown className={cn("size-3 shrink-0", closed && "-rotate-90")} />
+      <span className="flex-1 truncate">{label}</span>
+      <span className="tabular-nums opacity-70">{item.count.toLocaleString()}</span>
+    </button>
   );
 }
 
 function TaskPanelRow({
   task,
+  at,
   isActive,
   onOpenLocation,
+  onOpenDetail,
 }: {
   task: Task;
+  at: Source;
   isActive: boolean;
   onOpenLocation: (fileId: string, line: number) => void;
+  onOpenDetail: (task: Task) => void;
 }) {
   const glyph = statusGlyph(task.status);
   const struck = task.status === "done" || task.status === "cancelled";
-  const fileId = useFileIdFor(task);
-  const [sheetOpen, setSheetOpen] = useState(false);
   const hasDetail = !!task.detail && task.detail.trim().length > 0;
 
-  const onClick = () => {
-    if (fileId && task.line != null) onOpenLocation(fileId, task.line);
-  };
-
   return (
-    <li>
+    <>
       <button
         type="button"
-        onClick={onClick}
-        disabled={!fileId || task.line == null}
+        onClick={() => {
+          if (task.line != null) onOpenLocation(at.fileId, task.line);
+        }}
         className={cn(
           "flex w-full items-start gap-2 border-b px-3 py-1.5 text-left text-[12px] leading-snug transition-colors",
-          "hover:bg-accent disabled:opacity-50",
+          "hover:bg-accent",
           isActive && "bg-accent/30"
         )}
-        title={
-          task.file && task.line
-            ? `${task.file}:${task.line}`
-            : "No source location"
-        }
+        title={`${at.path}:${at.line}`}
       >
         <span className="text-muted-foreground w-4 shrink-0 select-none">
           {glyph}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className={struck ? "line-through opacity-60" : ""}>
+          <span className={cn("break-words", struck && "line-through opacity-60")}>
             {task.text || <span className="italic opacity-60">(empty)</span>}
           </span>
           <span className="flex flex-wrap gap-1">
@@ -305,13 +430,13 @@ function TaskPanelRow({
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  setSheetOpen(true);
+                  onOpenDetail(task);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     e.stopPropagation();
-                    setSheetOpen(true);
+                    onOpenDetail(task);
                   }
                 }}
                 className="fv-chip fv-chip--detail cursor-pointer"
@@ -340,22 +465,13 @@ function TaskPanelRow({
                 ({task.project})
               </span>
             )}
-            {task.file && task.line != null && (
-              <span className="text-muted-foreground/70 text-[10px] tabular-nums">
-                {basename(task.file)}:{task.line}
-              </span>
-            )}
+            <span className="text-muted-foreground text-[10px] tabular-nums">
+              {basename(at.path)}:{at.line}
+            </span>
           </span>
         </span>
       </button>
-      {hasDetail && (
-        <TaskDetailSheet
-          task={task}
-          open={sheetOpen}
-          onClose={() => setSheetOpen(false)}
-        />
-      )}
-    </li>
+    </>
   );
 }
 
@@ -389,31 +505,6 @@ function GroupSelect({
 // ─────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────
-
-/**
- * Find the library file id for a task. Task's `file` field stores the
- * path (from extractTasks); we reverse-lookup the id from the library.
- *
- * We do this inline on every row because the library files map is small
- * and doing it once per row per render is cheap (~1000 rows worst case).
- */
-function useFileIdFor(task: Task): string | null {
-  const files = useLibrary((s) => s.files);
-  if (!task.file) return null;
-  for (const id in files) {
-    if (files[id].path === task.file) return id;
-  }
-  return null;
-}
-
-function matchesFileName(activeId: string | null, task: Task): boolean {
-  if (!activeId || !task.file) return false;
-  // Soft match — activeFileId is a library id, task.file is a path. The
-  // TaskPanelRow also computes the fileId via useFileIdFor; we just
-  // compare the path here for the "is this the currently open file"
-  // highlight. Works because each file has one path.
-  return true;
-}
 
 function statusGlyph(s: string): string {
   switch (s) {
