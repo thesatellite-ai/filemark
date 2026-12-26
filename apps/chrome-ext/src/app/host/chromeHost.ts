@@ -151,9 +151,7 @@ export const chromeHost: Host = {
   // Chrome lacks `showDirectoryPicker`, so we hide the Open Folder button
   // there (drag-drop in DropZone still works on touch).
   canPickFolder: () =>
-    typeof window !== "undefined" &&
-    typeof (window as unknown as { showDirectoryPicker?: unknown })
-      .showDirectoryPicker === "function",
+    typeof window !== "undefined" && "showDirectoryPicker" in window,
   pickFolder,
 
   text: {

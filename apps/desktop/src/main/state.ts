@@ -16,23 +16,20 @@ type Shelf = Record<string, unknown>;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-function parseProjects(raw: unknown): ProjectsFile | null {
-  if (!isObject(raw) || !Array.isArray(raw.projects) || !Array.isArray(raw.open)) return null;
-  const valid = raw.projects.every(
-    (p) =>
-      isObject(p) &&
-      typeof p.id === "string" &&
-      typeof p.name === "string" &&
-      Array.isArray(p.folders) &&
-      p.folders.every((f) => isObject(f) && typeof f.id === "string" && typeof f.path === "string" && typeof f.label === "string"),
-  );
-  return valid ? (raw as unknown as ProjectsFile) : null;
-}
+// Only what the app can't work without is checked. A field that a later version
+// adds must not make an older file look broken.
+const isFolder = (f: unknown): f is ProjectFolder =>
+  isObject(f) && typeof f.id === "string" && typeof f.path === "string" && typeof f.label === "string";
+
+const isProject = (p: unknown): p is Project =>
+  isObject(p) && typeof p.id === "string" && typeof p.name === "string" && Array.isArray(p.folders) && p.folders.every(isFolder);
+
+const isProjectsFile = (raw: unknown): raw is ProjectsFile =>
+  isObject(raw) && Array.isArray(raw.projects) && Array.isArray(raw.open) && raw.projects.every(isProject);
+
+const isSession = (raw: unknown): raw is ProjectSession => isObject(raw) && Array.isArray(raw.tabs) && isObject(raw.scroll);
 
 const emptySession = (): ProjectSession => ({ tabs: [], active: null, scroll: {}, bounds: null });
-
-const parseSession = (raw: unknown): ProjectSession | null =>
-  isObject(raw) && Array.isArray(raw.tabs) && isObject(raw.scroll) ? (raw as unknown as ProjectSession) : null;
 
 // No prototype, so a key such as "__proto__" is just a key.
 const parseShelf = (raw: unknown): Shelf | null => (isObject(raw) ? Object.assign(Object.create(null) as Shelf, raw) : null);
@@ -47,7 +44,7 @@ export class AppState {
 
   constructor(readonly home: string) {
     mkdirSync(home, { recursive: true, mode: 0o700 });
-    this.projectsFile = new StateFile(join(home, "projects.json"), { version: 1, projects: [], open: [] }, parseProjects);
+    this.projectsFile = new StateFile(join(home, "projects.json"), { version: 1, projects: [], open: [] }, (raw) => (isProjectsFile(raw) ? raw : null));
   }
 
   get projects(): Project[] {
@@ -127,7 +124,7 @@ export class AppState {
   session(projectId: string): StateFile<ProjectSession> {
     let file = this.sessions.get(projectId);
     if (!file) {
-      file = new StateFile(join(this.home, "sessions", `${projectId}.json`), emptySession(), parseSession);
+      file = new StateFile(join(this.home, "sessions", `${projectId}.json`), emptySession(), (raw) => (isSession(raw) ? raw : null));
       this.sessions.set(projectId, file);
     }
     return file;

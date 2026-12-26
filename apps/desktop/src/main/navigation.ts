@@ -9,6 +9,8 @@ import { APP_URL } from "./rendererProtocol";
 const WEB = new Set(["http:", "https:", "mailto:"]);
 /** The editors in the file menu open files through these links. */
 const EDITORS = new Set(["vscode:", "cursor:", "windsurf:"]);
+/** A page can hold a data: link of any size. */
+const LOGGED_LINK_CHARS = 200;
 
 export function isWebUrl(url: string): boolean {
   try {
@@ -23,7 +25,7 @@ export function isWebUrl(url: string): boolean {
 export function guardNavigation(contents: WebContents, project: () => Project | undefined): void {
   const follow = (raw: string): void => {
     if (isWebUrl(raw) || isEditorLink(raw, project())) void openOutside(raw);
-    else log("warn", `Blocked a link of an unknown kind: ${raw.slice(0, 200)}`);
+    else log("warn", `Blocked a link of an unknown kind: ${raw.slice(0, LOGGED_LINK_CHARS)}`);
   };
   contents.on("will-navigate", (event) => {
     if (sameApp(event.url)) return;

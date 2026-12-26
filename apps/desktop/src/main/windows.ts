@@ -12,6 +12,7 @@ import type { AppState } from "./state";
 
 const DEFAULT_SIZE = { width: 1280, height: 860 };
 const START_SIZE = { width: 900, height: 640 };
+const MIN_SIZE = { minWidth: 480, minHeight: 320 };
 const MAX_ZOOM_LEVEL = 5;
 const MIN_ZOOM_LEVEL = -3;
 
@@ -256,8 +257,7 @@ export class WindowManager {
   private create(projectId: string | null, bounds: Partial<Electron.Rectangle>, raised: boolean): AppWindow {
     const browser = new BrowserWindow({
       ...bounds,
-      minWidth: 480,
-      minHeight: 320,
+      ...MIN_SIZE,
       show: false,
       // The page draws its own top bar, 44 px high, with room for the buttons.
       titleBarStyle: "hiddenInset",
@@ -304,11 +304,17 @@ function raise(browser: BrowserWindow): void {
   app.focus({ steal: true });
 }
 
-/** Saved bounds, unless the screen they were on is gone. */
+/** The strip at the top of a window that the user can drag it by. */
+const GRAB = { width: 100, height: 40 };
+/** macOS puts a window a few pixels above the work area without hiding its top. */
+const ABOVE_SCREEN_PX = 10;
+
+/** Saved bounds, unless the screen they were on is gone and nothing of the
+ *  window is left to drag it back by. */
 function visibleBounds(bounds: Electron.Rectangle | null): Electron.Rectangle | null {
   if (!bounds) return null;
   const { workArea } = screen.getDisplayMatching(bounds);
   const overlapX = Math.min(bounds.x + bounds.width, workArea.x + workArea.width) - Math.max(bounds.x, workArea.x);
-  const titleVisible = bounds.y >= workArea.y - 10 && bounds.y < workArea.y + workArea.height - 40;
-  return overlapX > 100 && titleVisible ? bounds : null;
+  const titleVisible = bounds.y >= workArea.y - ABOVE_SCREEN_PX && bounds.y < workArea.y + workArea.height - GRAB.height;
+  return overlapX > GRAB.width && titleVisible ? bounds : null;
 }

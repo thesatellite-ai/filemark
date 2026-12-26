@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -80,6 +80,73 @@ test("state survives a restart; a broken file is kept aside", () => {
   assert.deepEqual(new AppState(home).projects, []);
   const aside = readdirSync(home).find((f) => f.startsWith("projects.json.corrupt-"));
   assert.equal(readFileSync(join(home, aside!), "utf8"), '{"projects": [');
+});
+
+test("a project without folders can be found by name, and gets them later", () => {
+  const root = scratch();
+  const state = new AppState(join(root, "state"));
+  const bare = state.addProject([], "Client work");
+  assert.deepEqual(matchProject(state.projects, "client WORK"), { kind: "one", project: bare });
+  assert.deepEqual(foldersContaining(state.projects, join(root, "a.md")), []);
+  assert.equal(matchProject(state.projects, root).kind, "none");
+  mkdirSync(join(root, "docs"));
+  symlinkSync(join(root, "docs"), join(root, "link"));
+  const added = state.addFolder(bare, join(root, "docs"));
+  assert.equal(state.addFolder(bare, join(root, "link")), added, "the same folder through a link is not added twice");
+  assert.deepEqual(matchProject(state.projects, join(root, "docs")), { kind: "one", project: bare });
+});
+
+test("two projects with one folder are both named, not guessed", () => {
+  const all = [project("1", "A", "/work/docs"), project("2", "B", "/work/docs"), project("3", "C", "/work")];
+  assert.deepEqual(matchProject(all, "/work/docs/x.md"), { kind: "many", projects: [all[0], all[1]] });
+});
+
+test("taking out a folder takes its tabs along; the rest stays", () => {
+  const home = join(scratch(), "state");
+  const state = new AppState(home);
+  const p = state.addProject(["/work/a", "/work/b"], "P");
+  const [a, b] = p.folders.map((f) => f.id) as [string, string];
+  const session = state.session(p.id).value;
+  session.tabs = [{ folderId: a, relPath: "1.md" }, { folderId: b, relPath: "2.md" }];
+  session.active = session.tabs[0]!;
+  session.scroll = { [`${a}:1.md`]: 10, [`${b}:2.md`]: 20 };
+  state.removeFolder(p, a);
+  state.flush();
+  const after = new AppState(home).session(p.id).value;
+  assert.deepEqual(after.tabs, [{ folderId: b, relPath: "2.md" }]);
+  assert.deepEqual(after.active, after.tabs[0]);
+  assert.deepEqual(after.scroll, { [`${b}:2.md`]: 20 });
+});
+
+test("a removed project leaves nothing behind", () => {
+  const home = join(scratch(), "state");
+  const state = new AppState(home);
+  const [gone, kept] = [state.addProject([], "Gone"), state.addProject([], "Kept")];
+  for (const { id } of [gone, kept]) {
+    state.session(id).saveNow();
+    state.shelf(id).saveNow();
+  }
+  state.setOpenIds([gone.id, kept.id]);
+  state.removeProject(gone.id);
+  assert.deepEqual(new AppState(home).openIds, [kept.id]);
+  for (const dir of ["sessions", "storage"]) {
+    assert.ok(!existsSync(join(home, dir, `${gone.id}.json`)));
+    assert.ok(existsSync(join(home, dir, `${kept.id}.json`)));
+  }
+});
+
+test("a state file of the wrong shape is kept aside; unknown fields are fine", () => {
+  const load = (content: object): { names: string[]; aside: boolean } => {
+    const home = scratch();
+    writeFileSync(join(home, "projects.json"), JSON.stringify(content));
+    const names = new AppState(home).projects.map((p) => p.name);
+    return { names, aside: readdirSync(home).some((f) => f.includes(".corrupt-")) };
+  };
+  const p = { id: "1", name: "P", folders: [{ id: "f", path: "/work", label: "work", later: true }] };
+  assert.deepEqual(load({ projects: [p], open: [], later: 1 }), { names: ["P"], aside: false });
+  for (const bad of [{ projects: [p] }, { projects: [{ id: "1", name: "P" }], open: [] }, { projects: [{ ...p, folders: [{ id: "f" }] }], open: [] }]) {
+    assert.deepEqual(load(bad), { names: [], aside: true });
+  }
 });
 
 test("an unreadable state file is an error, not a fresh start", () => {

@@ -3,6 +3,8 @@ import { readProjectFile } from "./files";
 
 const MAX_SEARCH_BYTES = 5 * 1024 * 1024;
 const SNIPPET_CHARS = 200;
+/** How much of the line is shown in front of the match. */
+const SNIPPET_LEAD_CHARS = 60;
 const READ_AT_ONCE = 32;
 
 export interface SearchHit {
@@ -61,7 +63,7 @@ export async function searchFiles(
     for (let i = 0; i < lines.length; i++) {
       const at = lines[i]!.toLowerCase().indexOf(needle);
       if (at < 0) continue;
-      const from = Math.max(0, at - 60);
+      const from = Math.max(0, at - SNIPPET_LEAD_CHARS);
       const snippet = lines[i]!.slice(from, from + SNIPPET_CHARS).trim();
       if (!add({ path, line: i + 1, column: at + 1, text: snippet })) return result;
     }

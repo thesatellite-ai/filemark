@@ -8,6 +8,7 @@ import type { CliRequest, CliResponse } from "../shared/contract";
 import { BACKGROUND_FLAG, HEADLESS_ENV, SOCKET_NAME, stateHome } from "../shared/paths";
 
 const START_TIMEOUT_MS = 30_000;
+const START_CHECK_MS = 50;
 
 export class AppUnavailable extends Error {}
 
@@ -38,7 +39,7 @@ async function startApp(): Promise<Socket> {
   while (Date.now() < deadline) {
     const socket = await tryConnect();
     if (socket) return socket;
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, START_CHECK_MS));
   }
   throw new AppUnavailable(`Filemark did not start in time. Its log: ${join(home, "filemark.log")}`);
 }

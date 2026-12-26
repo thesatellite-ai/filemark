@@ -22,6 +22,10 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
+/** How long a button says what happened before it goes back to its label. */
+const DONE_NOTE_MS = 1500;
+const FAILED_NOTE_MS = 2500;
+
 /**
  * File actions menu. Rendered as a Popover (not DropdownMenu) because the
  * Base UI Menu primitive in basecn requires a specific structure that kept
@@ -58,7 +62,7 @@ export function FileActions({ file }: { file: LibraryFile }) {
       if (hostActions) await hostActions.copyPath(file);
       else await navigator.clipboard.writeText(target);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      setTimeout(() => setCopied(false), DONE_NOTE_MS);
     } catch {
       /* ignore */
     }
@@ -73,7 +77,7 @@ export function FileActions({ file }: { file: LibraryFile }) {
         setShareState("idle");
         if (result === "copied") close();
       },
-      result === "copied" ? 1500 : 2500,
+      result === "copied" ? DONE_NOTE_MS : FAILED_NOTE_MS,
     );
   };
 

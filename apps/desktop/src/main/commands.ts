@@ -16,6 +16,7 @@ import type { WindowManager } from "./windows";
 
 /** How long to wait for a window to confirm that it shows a file. */
 const SHOWN_TIMEOUT_MS = 8000;
+const SHOWN_CHECK_MS = 25;
 
 /** Everything the app can do, used by the CLI, the menu and the windows alike. */
 export class Commands {
@@ -213,7 +214,7 @@ export class Commands {
     const deadline = Date.now() + SHOWN_TIMEOUT_MS;
     while (!done()) {
       if (Date.now() > deadline || !this.windows.isOpen(project.id)) return false;
-      await new Promise((r) => setTimeout(r, 25));
+      await new Promise((r) => setTimeout(r, SHOWN_CHECK_MS));
     }
     return true;
   }
