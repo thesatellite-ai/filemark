@@ -101,6 +101,7 @@ Long attribute lines are fine — but they must NOT include a literal newline. I
 | Component | Source | What it does |
 |---|---|---|
 | `<Callout type= title=>` | inline HTML | 5 type variants: `note` / `tip` / `info` / `warning` / `danger` |
+| `> [!NOTE]` | GitHub alert | Same look as `<Callout>`, and works on GitHub too: `NOTE` / `TIP` / `IMPORTANT` / `WARNING` / `CAUTION`. The marker stands alone on the first line |
 | `<Tabs>` + `<Tab title=>` | inline HTML | Tabbed content panels — syntax examples, OS-specific commands |
 | `<Details summary=>` | inline HTML | Collapsible `<summary>`-headed block |
 | `<Stats cols=>` + `<Stat title= value= intent= description= delta= href=>` | inline HTML | KPI tile grid with delta arrows, intent colors, optional `href=` |

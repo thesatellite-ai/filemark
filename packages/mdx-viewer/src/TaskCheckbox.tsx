@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FileRef, StorageAdapter } from "@filemark/core";
+import { TASK_STATE_LABELS, type ExtraTaskState } from "./remarkTaskStates";
 
 interface Props extends React.InputHTMLAttributes<HTMLInputElement> {
   file: FileRef;
@@ -10,6 +11,9 @@ interface Props extends React.InputHTMLAttributes<HTMLInputElement> {
    *  so the runtime DOM walk to `data-fv-task-line` on the parent `<li>`
    *  is the trusted path. The `<li>` is decorated by TaskItem). */
   line?: number;
+  /** A state GFM does not have (see remarkTaskStates). Shown until the reader
+   *  ticks the box. */
+  "data-fv-state"?: ExtraTaskState;
 }
 
 // v2 storage key — bumped from v1 (which used DOM-position indices and
@@ -35,6 +39,7 @@ export function TaskCheckbox({
   file,
   storage,
   line,
+  "data-fv-state": state,
   disabled: _disabled, // remark-gfm forces `disabled`; override so users can toggle.
   ...rest
 }: Props) {
@@ -102,6 +107,11 @@ export function TaskCheckbox({
       ref={ref}
       type="checkbox"
       data-fv-task=""
+      {...(state && !checked && {
+        "data-fv-state": state,
+        "aria-label": TASK_STATE_LABELS[state],
+        title: TASK_STATE_LABELS[state],
+      })}
       checked={checked}
       onChange={onChange}
       className={`fv-task ${rest.className ?? ""}`}

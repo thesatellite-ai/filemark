@@ -93,6 +93,8 @@ import { warm } from "./shiki";
  */
 const FENCE_LANG_RE = /^[ \t]*```([a-zA-Z0-9_+-]+)/gm;
 import { remarkSourceLine } from "./remarkSourceLine";
+import { remarkAlerts } from "./remarkAlerts";
+import { remarkTaskStates } from "./remarkTaskStates";
 import {
   parseInfoString,
   type DataGridOptions,
@@ -591,7 +593,7 @@ export function MDXViewer(props: ViewerProps) {
               // inline math. Currency ("$150k … $500k") is far more common in
               // docs than inline math and was being parsed as one big formula.
               // Real math still works with `$$…$$` (and ```math fences).
-              remarkPlugins={[remarkGfm, remarkGemoji, remarkGithubEmoji, [remarkMath, { singleDollarTextMath: false }], remarkBreaks, remarkCodeMeta, remarkSourceLine]}
+              remarkPlugins={[remarkGfm, remarkAlerts, remarkTaskStates, remarkGemoji, remarkGithubEmoji, [remarkMath, { singleDollarTextMath: false }], remarkBreaks, remarkCodeMeta, remarkSourceLine]}
               // Default urlTransform strips data: URLs; allow our bundled
               // base64 emoji images (remarkGithubEmoji) through.
               urlTransform={(url) =>

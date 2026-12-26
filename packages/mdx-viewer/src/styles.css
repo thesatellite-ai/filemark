@@ -91,6 +91,37 @@
 .fv-mdx-body li.task-list-item { list-style-type: none; }
 .fv-mdx-body li.task-list-item { margin-left: -1.4em; padding-left: 0.3em; }
 .fv-mdx-body li.task-list-item input { margin-right: 0.5em; transform: translateY(1px); }
+/* States GFM does not have: `[/]`, `[-]`, `[!]`, `[?]`. Same box as a plain
+   checkbox, with a mark of its own so color is not the only difference. */
+.fv-mdx-body li.task-list-item input[data-fv-state] {
+  appearance: none;
+  position: relative;
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--fv-state-color);
+  border-radius: 2.5px;
+  color: var(--fv-state-color);
+  vertical-align: baseline;
+}
+.fv-mdx-body li.task-list-item input[data-fv-state]::before {
+  /* Out of the flow: text inside would move the box off the line. */
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  font: 700 10px/1 var(--font-sans, system-ui, sans-serif);
+}
+.fv-mdx-body input[data-fv-state]:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.fv-mdx-body input[data-fv-state="wip"] {
+  --fv-state-color: var(--fm-tone-info, oklch(0.6 0.16 240));
+  background: linear-gradient(135deg, var(--fv-state-color) 50%, transparent 50%);
+}
+.fv-mdx-body input[data-fv-state="blocked"] { --fv-state-color: var(--fm-tone-danger, var(--destructive)); }
+.fv-mdx-body input[data-fv-state="blocked"]::before { content: "!"; }
+.fv-mdx-body input[data-fv-state="question"] { --fv-state-color: var(--fm-tone-owner, oklch(0.6 0.18 290)); }
+.fv-mdx-body input[data-fv-state="question"]::before { content: "?"; }
+.fv-mdx-body input[data-fv-state="cancelled"] { --fv-state-color: var(--muted-foreground); }
+.fv-mdx-body input[data-fv-state="cancelled"]::before { content: "–"; }
 .fv-mdx-body blockquote {
   margin: 0 0 1em;
   padding: 0.6em 1em;
@@ -224,6 +255,7 @@
  * consumer CSS — see docsi/THEMING.md §13 Q1.
  * ───────────────────────────────────────────────────────────────────── */
 
+.fv-task-chips:empty { display: none; } /* no blank line below nested tasks */
 .fv-task-chips {
   display: inline-flex;
   flex-wrap: wrap;

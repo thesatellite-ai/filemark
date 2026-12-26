@@ -160,6 +160,7 @@ export const chromeHost: Host = {
     library: "library",
     formats:
       "Which extensions the viewer intercepts on file:// and accepts on drop. Disabled formats fall back to Chrome's default handling.",
+    noTasks: "No tasks yet. Open a markdown file with `- [ ]` bullets.",
     settingsSubtitle: "Options · syncs across profiles",
   },
 };

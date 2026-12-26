@@ -88,6 +88,8 @@ export interface Host {
     library: string;
     formats: string;
     settingsSubtitle: string;
+    /** Shown in the task panel when there is no task at all. */
+    noTasks: string;
     shortcuts?: Partial<Record<ShortcutId, string>>;
   };
   /** Extra classes for the top bar. */

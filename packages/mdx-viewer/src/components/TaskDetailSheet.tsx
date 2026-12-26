@@ -47,6 +47,8 @@ import rehypeRaw from "rehype-raw";
 import type { Task } from "@filemark/tasks";
 import { useMDXComponents } from "../components-context";
 import { remarkCodeMeta } from "../remark-code-meta";
+import { remarkAlerts } from "../remarkAlerts";
+import { remarkTaskStates } from "../remarkTaskStates";
 
 export interface TaskDetailSheetProps {
   task: Task;
@@ -129,7 +131,7 @@ export function TaskDetailSheet({
         <div className="fv-task-sheet-body fv-mdx-body">
           {body ? (
             <ReactMarkdown
-              remarkPlugins={[remarkGfm, remarkGemoji, remarkGithubEmoji, remarkMath, remarkBreaks, remarkCodeMeta]}
+              remarkPlugins={[remarkGfm, remarkAlerts, remarkTaskStates, remarkGemoji, remarkGithubEmoji, remarkMath, remarkBreaks, remarkCodeMeta]}
               // Default urlTransform strips data: URLs; allow our bundled
               // base64 emoji images (remarkGithubEmoji) through.
               urlTransform={(url) =>
