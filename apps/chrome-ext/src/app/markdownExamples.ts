@@ -73,7 +73,23 @@ export const MARKDOWN_EXAMPLES: MarkdownExample[] = [
 
 <Kanban md group-by="status" title="By status"></Kanban>`,
   },
+  {
+    title: "Task states",
+    source: `- [ ] To do
+- [/] In progress
+- [x] Done
+- [!] Blocked
+- [?] Open question
+- [-] Cancelled`,
+  },
   { title: "Callouts", source: BASICS.callouts },
+  {
+    title: "Callouts, the GitHub way",
+    source: `> [!NOTE]
+> Also TIP, IMPORTANT, WARNING and CAUTION.
+>
+> - Lists and code work inside`,
+  },
   { title: "Collapsible details", source: BASICS.details },
   {
     title: "Tabs",
