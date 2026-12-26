@@ -20,6 +20,8 @@ if (!existsSync(join(renderer, "index.html"))) throw new Error(`No pages in ${re
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const electronDir = dirname(createRequire(import.meta.url).resolve("electron/package.json"));
 const { version: electronVersion } = JSON.parse(readFileSync(join(electronDir, "package.json"), "utf8"));
+// Installing the npm package doesn't download Electron itself; this does, once.
+execFileSync(process.execPath, [join(electronDir, "install.js")], { stdio: "inherit" });
 
 const stage = mkdtempSync(join(tmpdir(), "filemark-pack-"));
 try {

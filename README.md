@@ -14,6 +14,7 @@ This is the file reader Chrome should have shipped with.
 - [What you can open](#what-you-can-open)
 - [Features that other viewers can't touch](#features-that-other-viewers-cant-touch)
 - [Install](#install)
+- [Desktop app (macOS)](#desktop-app-macos)
 - [AI skill — teach your coding agent filemark syntax](#ai-skill--teach-your-coding-agent-filemark-syntax)
 - [Usage](#usage)
 - [Custom components in markdown](#custom-components-in-markdown)
@@ -144,6 +145,67 @@ To make Filemark take over when you navigate straight to a local file:
 > **Symptom if it's off:** a local `.md` opens but shows only bare content — no toolbar, sidebar, or tabs — and the console logs `Unsafe attempt to load URL file://… 'file:' URLs are treated as unique security origins`. Enabling **Allow access to file URLs** fixes it.
 >
 > After updating Filemark from the store, fully **quit and reopen** the browser so the new version actually runs — the version number can update before the running bundle does.
+
+## Desktop app (macOS)
+
+Filemark also runs as a Mac app, built from the same viewer as the extension. A browser hides where a file lives and asks for folder access again and again. The app works with your real folders, so it can keep each project in its own window and show every change as it happens.
+
+![The Filemark desktop app showing a plan, with two folders in the sidebar and three open tabs](./docs/screenshots/desktop-window.png)
+
+- **One window per project.** A project is a name and any number of folders. Its tabs come back when you open it again.
+- **Live files.** When a file changes on disk, the page updates by itself. New and deleted files show up in the sidebar.
+- **A command for everything.** Press `⇧⌘P` and type what you want to do.
+- **A `filemark` command** for the terminal, for scripts and for coding agents.
+- **It only reads.** Filemark never writes to your project folders, and everything stays on your Mac.
+
+### Build and install it
+
+There is no ready-made download yet, so you build the app yourself. You need a Mac with Apple Silicon, Node 22.12+, pnpm 9+, [Task](https://taskfile.dev) and `rsvg-convert`, which draws the app's icon (`brew install go-task librsvg`).
+
+```bash
+git clone https://github.com/thesatellite-ai/filemark.git
+cd filemark
+pnpm install
+task desktop:install
+```
+
+This builds the app, copies it to `/Applications` and links the `filemark` command into `~/.local/bin`. Make sure that folder is in your `PATH`. To update later, pull the new code, quit Filemark and run `task desktop:install` again.
+
+Without Task, run `pnpm -r --filter "./packages/*" build`, then `pnpm package` inside `apps/desktop`, and drag `apps/desktop/release/mac-arm64/Filemark.app` to your Applications folder.
+
+### Use it
+
+Press `⌘N`, give the project a name and drop your folders in. Folders are optional: you can add them later. Dropping a folder on the first window makes a project from it.
+
+![The command palette of the desktop app, listing project commands with their shortcuts](./docs/screenshots/desktop-commands.png)
+
+| Action | Shortcut |
+|---|---|
+| Command palette | `⇧⌘P` |
+| Search in this project | `⌘K` |
+| New project | `⌘N` |
+| Open a folder as a project | `⌘O` |
+| Switch project | `⌘P` |
+| Show all projects | `⇧⌘O` |
+| Close tab / reopen it | `⌘W` / `⇧⌘T` |
+| Close the project window | `⇧⌘W` |
+| Tasks panel | `⌘T` |
+| Reload the window | `⌘R` |
+| Settings | `⌘,` |
+| Help, with every shortcut | `⌘/` |
+
+### The `filemark` command
+
+```bash
+filemark project add ~/code/garden ~/notes/garden --name "Garden planner"
+filemark open docs/plan.md:40                      # open a file at a line
+filemark open docs/plan.md --heading "Still to do" # or at a heading
+filemark search "last frost" --project "Garden planner"
+filemark folder add ~/photos/garden --project "Garden planner"
+filemark project list
+```
+
+The command starts the app when it isn't running. Add `--background` to leave your current window in front, and `--json` to get output a program can read. It ends with `0` when it worked, `1` when it failed and `2` when the command was typed wrong. `filemark --help` lists everything, and `filemark open --help` explains one command.
 
 ## AI skill — teach your coding agent filemark syntax
 
@@ -516,6 +578,7 @@ Absolutely — install it from source, unpack the build, distribute the `dist/` 
 
 ### Shipped
 
+- **Desktop app for macOS** — one window per project, live files and a `filemark` command. See [Desktop app](#desktop-app-macos). (You build it yourself for now.)
 - **VS Code extension** — the same renderers inside a VS Code webview: live preview, open-to-the-side, two-way editor↔preview scroll sync, double-click-to-source, interactive task checkboxes that write back to the file, a GitHub-preview toggle, and a workspace task tree. See [`apps/vscode`](./apps/vscode/README.md). (Not yet on the Marketplace.)
 
 ---

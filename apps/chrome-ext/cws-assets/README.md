@@ -23,7 +23,7 @@ pnpm --filter chrome-ext build
 
 # then from this dir:
 cd apps/chrome-ext/cws-assets/scripts
-ELECTRON=../../../desktop/node_modules/.bin/electron   # any electron in the workspace
+ELECTRON=../../../desktop/node_modules/.bin/electron   # the Electron that apps/desktop installs
 
 # 5 screenshots
 $ELECTRON shot.cjs --doc=1-hero.md
