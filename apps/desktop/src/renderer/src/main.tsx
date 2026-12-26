@@ -1,31 +1,104 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { ThemeProvider } from "@filemark/core";
+import { setHost } from "@/app/host";
+import { useSettings } from "@/app/settings";
+import { Shell } from "@/app/shell/Shell";
+import { useLibrary } from "@/app/store";
+import "@filemark/mdx/styles.css";
 import "./styles.css";
-import { App } from "./App";
+import "../../../../../examples/themes/neon.css";
+import "../../../../../examples/themes/solarized.css";
+import "katex/dist/katex.min.css";
+import type { WindowEvent } from "../../shared/contract";
+import { bridge } from "./bridge";
+import { rememberClosedTabs } from "./closedTabs";
+import { commandById, runCommand } from "./commands";
+import { createHost, settingChanged } from "./host";
+import { listenForKeys, loadKeyLabels } from "./keys";
+import { applySnapshots, collapseNewFolders, fileId, keepSessionSaved, prepareLibrary } from "./library";
+import { handleLinks } from "./links";
+import { Overlays } from "./Overlays";
+import { Notice } from "./Notice";
+import { StartWindow } from "./StartWindow";
+import { useWindow } from "./windowState";
 
-// Renderer crashes otherwise = blank window. Show the error instead.
-function showOverlay(msg: string): void {
-  const el = document.createElement("pre");
-  el.style.cssText =
-    "position:fixed;inset:0;margin:0;padding:24px;z-index:99999;" +
-    "background:#1a1a1a;color:#ff8585;font:13px/1.5 monospace;" +
-    "white-space:pre-wrap;overflow:auto";
-  el.textContent = "Renderer error:\n\n" + msg;
-  document.body.appendChild(el);
+function onEvent(event: WindowEvent): void {
+  const library = useLibrary.getState();
+  switch (event.type) {
+    case "files-changed":
+      applySnapshots(event.folders, { all: false, changes: event.changes });
+      break;
+    case "project-changed":
+      useWindow.setState({ project: event.project });
+      applySnapshots(event.folders, { all: true });
+      break;
+    case "open-file":
+      void library.openLocation(fileId(event.file), event.target);
+      break;
+    case "close-tab":
+      void library.closeTab(fileId(event.file));
+      break;
+    case "run-command": {
+      const command = commandById(event.id);
+      if (command) runCommand(command);
+      break;
+    }
+    case "projects-changed":
+      useWindow.setState((s) => ({ projectsRev: s.projectsRev + 1 }));
+      break;
+    case "settings-changed":
+      if (event.key === "theme") void library.hydrateTheme();
+      else settingChanged(event.key);
+      break;
+  }
 }
-window.addEventListener("error", (e) =>
-  showOverlay(String(e.error?.stack ?? e.message)),
-);
-window.addEventListener("unhandledrejection", (e) =>
-  showOverlay("Unhandled promise rejection:\n" + String(e.reason)),
-);
 
-try {
+function Root() {
+  const theme = useLibrary((s) => s.theme);
+  const setTheme = useLibrary((s) => s.setTheme);
+  const inProject = useWindow((s) => s.project !== null);
+  return (
+    <ThemeProvider value={theme} onChange={(t) => void setTheme(t)}>
+      {inProject ? <Shell /> : <StartWindow />}
+      <Overlays />
+      <Notice />
+    </ThemeProvider>
+  );
+}
+
+async function start(): Promise<void> {
+  const { project, folders, session, version } = await bridge.boot();
+  setHost(createHost(version, project !== null));
+  useWindow.setState({ project });
+
+  // Settings first: they decide which formats the library shows.
+  await useSettings.getState().hydrate();
+  if (project) {
+    await prepareLibrary(folders, session);
+    await useLibrary.getState().hydrate({ guardRestore: true });
+    collapseNewFolders(useLibrary.getState().files);
+    keepSessionSaved();
+    rememberClosedTabs();
+    useSettings.subscribe((now, before) => {
+      if (now.settings.formats !== before.settings.formats) applySnapshots([], { all: false });
+    });
+  } else {
+    await useLibrary.getState().hydrateTheme();
+  }
+  handleLinks();
+  await loadKeyLabels();
+  listenForKeys();
+  // Events wait in the main process until someone listens.
+  bridge.onEvent(onEvent);
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <App />
+      <Root />
     </StrictMode>,
   );
-} catch (err) {
-  showOverlay(String((err as Error)?.stack ?? err));
 }
+
+start().catch((err: unknown) => {
+  console.error("Filemark could not start", err);
+  document.body.textContent = `Filemark could not start. ${err instanceof Error ? err.message : String(err)}`;
+});

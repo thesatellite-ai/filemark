@@ -54,7 +54,7 @@ interface ThemeOption {
   description?: string;
 }
 
-const THEMES: ThemeOption[] = [
+export const THEMES: ThemeOption[] = [
   {
     id: "light",
     label: "Light",
@@ -87,7 +87,13 @@ const THEMES: ThemeOption[] = [
   },
 ];
 
-const FONTS = ["sans", "serif", "mono"] as const;
+export const FONTS = ["sans", "serif", "mono"] as const;
+
+export const THEME_RANGES = {
+  fontSize: { min: 12, max: 22, step: 1 },
+  lineHeight: { min: 1.3, max: 2, step: 0.05 },
+  width: { min: 560, max: 2400, step: 40 },
+};
 
 export function ThemePopover({ children }: { children: ReactNode }) {
   const theme = useLibrary((s) => s.theme);
@@ -143,9 +149,7 @@ export function ThemePopover({ children }: { children: ReactNode }) {
                 label="Size"
                 value={theme.fontSize}
                 unit="px"
-                min={12}
-                max={22}
-                step={1}
+                {...THEME_RANGES.fontSize}
                 onChange={(v) => setTheme({ fontSize: v })}
                 onReset={
                   theme.fontSize !== DEFAULT_THEME.fontSize
@@ -156,9 +160,7 @@ export function ThemePopover({ children }: { children: ReactNode }) {
               <SliderRow
                 label="Line height"
                 value={theme.lineHeight}
-                min={1.3}
-                max={2}
-                step={0.05}
+                {...THEME_RANGES.lineHeight}
                 formatter={(v) => v.toFixed(2)}
                 onChange={(v) => setTheme({ lineHeight: v })}
                 onReset={
@@ -181,9 +183,7 @@ export function ThemePopover({ children }: { children: ReactNode }) {
             label="Width"
             value={isGithub ? theme.githubWidth : theme.contentWidth}
             unit="px"
-            min={560}
-            max={2400}
-            step={40}
+            {...THEME_RANGES.width}
             onChange={(v) =>
               setTheme(isGithub ? { githubWidth: v } : { contentWidth: v })
             }

@@ -1,11 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "composite": false,
-    "types": ["node"],
-    "jsx": "react-jsx",
-    "moduleResolution": "bundler",
-    "noEmit": true
+    "noEmit": true,
+    "paths": { "@/*": ["../chrome-ext/src/*"] },
+    "types": ["node", "chrome", "vite/client"]
   },
-  "include": ["src", "electron.vite.config.ts"]
+  "include": ["src", "test"]
 }

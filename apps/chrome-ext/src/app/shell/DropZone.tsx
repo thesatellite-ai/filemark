@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Upload } from "lucide-react";
+import { getHost } from "../host";
 import { useLibrary, type LibraryFile, type LibraryFolder } from "../store";
 import { useSettings, isFormatEnabled } from "../settings";
 import { folderFromHandle, readDroppedFile, isNoiseDir } from "../fs";
@@ -39,6 +40,13 @@ export function DropZone() {
       depth = 0;
       setDragging(false);
       if (!e.dataTransfer) return;
+
+      const { onDrop: hostDrop } = getHost();
+      if (hostDrop) {
+        const dropped = Array.from(e.dataTransfer.files);
+        if (dropped.length > 0) hostDrop(dropped);
+        return;
+      }
 
       const uriList = readUriList(e.dataTransfer);
 
@@ -217,7 +225,7 @@ export function DropZone() {
     <div className="pointer-events-none fixed inset-0 z-[1000] grid place-items-center bg-black/40 backdrop-blur-sm">
       <div className="bg-popover text-popover-foreground border-primary/60 flex flex-col items-center gap-2 rounded-lg border-2 border-dashed px-10 py-8 shadow-xl">
         <Upload className="text-primary size-8" />
-        <div className="text-lg font-semibold">Drop to open</div>
+        <div className="text-lg font-semibold">{getHost().text.drop}</div>
         <div className="text-muted-foreground text-xs">
           Files or folders · {SUPPORTED_EXTS.join(" · ")}
         </div>

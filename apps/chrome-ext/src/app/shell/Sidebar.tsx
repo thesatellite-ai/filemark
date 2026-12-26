@@ -5,7 +5,9 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   ClipboardCopy,
+  FileCode2,
   FileText,
+  FolderOpen,
   Globe,
   MoreHorizontal,
   Pencil,
@@ -18,6 +20,8 @@ import {
 } from "lucide-react";
 import { useWebRecents, removeWebRecent, clearWebRecents, type WebRecent } from "../webRecents";
 import { useSettings } from "../settings";
+import { useShellUi } from "../shellUi";
+import { getHost } from "../host";
 import { isInjectMode } from "../urlSync";
 import {
   useLibrary,
@@ -82,7 +86,6 @@ export function Sidebar() {
   const recent = useLibrary((s) => s.recentIds);
   const sessionRev = useLibrary((s) => s.sessionRev);
   const removeFile = useLibrary((s) => s.removeFile);
-  const removeFolder = useLibrary((s) => s.removeFolder);
   const rescanFolder = useLibrary((s) => s.rescanFolder);
   const setFolderLabel = useLibrary((s) => s.setFolderLabel);
   const requestScopedSearch = useLibrary((s) => s.requestScopedSearch);
@@ -93,7 +96,6 @@ export function Sidebar() {
   const setTreeCollapsed = useLibrary((s) => s.setSidebarTreeCollapsed);
   const sectionOpen = useLibrary((s) => s.sidebarSections);
   const setSectionOpen = useLibrary((s) => s.setSidebarSection);
-  const setSidebarCollapseState = useLibrary((s) => s.setSidebarCollapseState);
   const webRecents = useWebRecents();
   const revealRequest = useLibrary((s) => s.revealRequest);
   const [needsPermission, setNeedsPermission] = useState<Record<string, boolean>>({});
@@ -103,8 +105,36 @@ export function Sidebar() {
   // Revealed via the sliders icon in the folder header.
   const [folderTools, setFolderTools] = useState<Record<string, boolean>>({});
 
+  // A command asked for a folder's filter: open its section and tools strip.
+  const folderFilter = useShellUi((s) => s.folderFilter);
+  useEffect(() => {
+    if (!folderFilter) return;
+    const { folderId } = folderFilter;
+    setSectionOpen(`folder:${folderId}`, true);
+    setFolderTools((t) => ({ ...t, [folderId]: true }));
+    const frame = requestAnimationFrame(() => {
+      document.querySelector<HTMLInputElement>(`[data-folder-filter="${CSS.escape(folderId)}"]`)?.focus();
+      // Not before: a change of this value cancels the frame.
+      useShellUi.setState({ folderFilter: null });
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folderFilter?.rev]);
+
+  const { caps, text } = getHost();
+  // A single file can't leave a folder the host manages: it would be back on
+  // the next change on disk.
+  const onRemoveFile = caps.managedLibrary
+    ? undefined
+    : (id: string) => void removeFile(id);
+
   const starred = useMemo(
     () => Object.values(files).filter((f) => f.starred),
+    [files]
+  );
+
+  const fileCount = useMemo(
+    () => Object.values(files).filter((f) => !f.missing).length,
     [files]
   );
 
@@ -113,7 +143,7 @@ export function Sidebar() {
   const folderTrees = useMemo(() => {
     return Object.values(folders).map((folder) => {
       const folderFiles = Object.values(files).filter(
-        (f) => f.folderId === folder.id
+        (f) => f.folderId === folder.id && !f.missing
       );
       return {
         folder,
@@ -243,51 +273,6 @@ export function Sidebar() {
 
   const getSectionOpen = (key: string) => sectionOpen[key] ?? true;
 
-  const collapseAll = () => {
-    const nextSection: Record<string, boolean> = { ...sectionOpen };
-    if (starred.length) nextSection["starred"] = false;
-    if (recent.length) nextSection["recent"] = false;
-    for (const { folder } of folderTrees)
-      nextSection[`folder:${folder.id}`] = false;
-    if (orphanFiles.length) nextSection["orphans"] = false;
-
-    // Also collapse every nested folder node inside every folder tree.
-    const nextCollapsed: Record<string, boolean> = { ...collapsed };
-    const walk = (nodes: TreeNode[]) => {
-      for (const n of nodes) {
-        if (n.kind === "folder") {
-          nextCollapsed[n.path] = true;
-          walk(n.children);
-        }
-      }
-    };
-    for (const t of folderTrees) walk(t.tree);
-
-    setSidebarCollapseState(nextSection, nextCollapsed);
-  };
-
-  const expandAll = () => {
-    const nextSection: Record<string, boolean> = { ...sectionOpen };
-    if (starred.length) nextSection["starred"] = true;
-    if (recent.length) nextSection["recent"] = true;
-    for (const { folder } of folderTrees)
-      nextSection[`folder:${folder.id}`] = true;
-    if (orphanFiles.length) nextSection["orphans"] = true;
-
-    const nextCollapsed: Record<string, boolean> = { ...collapsed };
-    const walk = (nodes: TreeNode[]) => {
-      for (const n of nodes) {
-        if (n.kind === "folder") {
-          nextCollapsed[n.path] = false;
-          walk(n.children);
-        }
-      }
-    };
-    for (const t of folderTrees) walk(t.tree);
-
-    setSidebarCollapseState(nextSection, nextCollapsed);
-  };
-
   const sidebarWidth = useLibrary((s) => s.sidebarWidth);
 
   return (
@@ -300,7 +285,13 @@ export function Sidebar() {
           className="flex w-full min-w-0 flex-col gap-0.5 py-2"
           style={{ maxWidth: sidebarWidth }}
         >
-          {isEmpty && (
+          {isEmpty && caps.managedLibrary && (
+            <div className="text-muted-foreground px-3 py-4 text-xs leading-relaxed">
+              <div className="text-sidebar-foreground mb-1 text-[13px] font-medium">No folders yet</div>
+              Drop a folder here, or click <b>{text.openFolder}</b>.
+            </div>
+          )}
+          {isEmpty && !caps.managedLibrary && (
             <div className="text-muted-foreground px-3 py-4 text-xs leading-relaxed">
               <div className="text-sidebar-foreground mb-1 text-[13px] font-medium">
                 No files yet
@@ -313,7 +304,7 @@ export function Sidebar() {
               <code className="bg-muted rounded px-1 py-0.5 text-[11px]">
                 .mdx
               </code>{" "}
-              file, or click <b>Open Folder</b>.
+              file, or click <b>{text.openFolder}</b>.
             </div>
           )}
 
@@ -329,7 +320,7 @@ export function Sidebar() {
                   file={f}
                   active={f.id === activeId}
                   onClick={() => setActive(f.id)}
-                  onRemove={() => removeFile(f.id)}
+                  onRemove={onRemoveFile && (() => onRemoveFile(f.id))}
                   subtitle={fileSubtitleFor(f)}
                 />
               ))}
@@ -354,7 +345,7 @@ export function Sidebar() {
                     file={f}
                     active={f.id === activeId}
                     onClick={() => setActive(f.id)}
-                    onRemove={() => removeFile(f.id)}
+                    onRemove={onRemoveFile && (() => onRemoveFile(f.id))}
                     subtitle={fileSubtitleFor(f)}
                   />
                 ))}
@@ -421,16 +412,20 @@ export function Sidebar() {
                   [folder.id]: !(t[folder.id] ?? false),
                 }))
               }
-              extrasLabel="Show / hide root path + filter"
-              onRemove={() => {
-                if (
-                  confirm(
-                    `Remove folder "${displayName}" from the library?\n\n${count} file${count === 1 ? "" : "s"} will be removed. The files on disk are not touched.`
-                  )
-                )
-                  removeFolder(folder.id);
-              }}
+              extrasLabel={
+                caps.realPaths ? "Show / hide filter" : "Show / hide root path + filter"
+              }
+              onRemove={() => removeFolderAfterAsking(folder.id, displayName)}
             >
+              {folder.missing && (
+                <div className="text-muted-foreground px-3 pb-1.5 text-[11px] leading-snug">
+                  This folder is not on disk right now:{" "}
+                  <span className="text-sidebar-foreground break-all">
+                    {folder.rootPath}
+                  </span>
+                  . Its files show up here again when it is back.
+                </div>
+              )}
               {needsPermission[folder.id] && (
                 <div className="px-2 pb-1">
                   <Button
@@ -450,8 +445,9 @@ export function Sidebar() {
               {(folderTools[folder.id] ||
                 (folderQuery[folder.id] ?? "").length > 0) && (
                 <>
-                  <FolderRootPath folder={folder} />
+                  {!caps.realPaths && <FolderRootPath folder={folder} />}
                   <FolderQuickFilter
+                    folderId={folder.id}
                     value={folderQuery[folder.id] ?? ""}
                     onChange={(v) =>
                       setFolderQuery((q) => ({ ...q, [folder.id]: v }))
@@ -472,7 +468,7 @@ export function Sidebar() {
                       collapsed={collapsed}
                       onToggle={(p) => setTreeCollapsed(p, !collapsed[p])}
                       onClick={(id) => setActive(id)}
-                      onRemove={(id) => removeFile(id)}
+                      onRemove={onRemoveFile}
                     />
                   ));
                 }
@@ -495,7 +491,7 @@ export function Sidebar() {
                     file={f}
                     active={f.id === activeId}
                     onClick={() => setActive(f.id)}
-                    onRemove={() => removeFile(f.id)}
+                    onRemove={onRemoveFile && (() => onRemoveFile(f.id))}
                     subtitle={pathContext(f.path)}
                   />
                 ));
@@ -526,7 +522,7 @@ export function Sidebar() {
                   file={f}
                   active={f.id === activeId}
                   onClick={() => setActive(f.id)}
-                  onRemove={() => removeFile(f.id)}
+                  onRemove={onRemoveFile && (() => onRemoveFile(f.id))}
                   subtitle={fileSubtitleFor(f)}
                 />
               ))}
@@ -537,13 +533,13 @@ export function Sidebar() {
       <Separator />
       <div className="flex items-center justify-between gap-1 px-2 py-1">
         <span className="text-muted-foreground px-1 text-[10px] tabular-nums">
-          {Object.keys(files).length} file{Object.keys(files).length === 1 ? "" : "s"}
+          {fileCount} file{fileCount === 1 ? "" : "s"}
         </span>
         <div className="flex items-center gap-0.5">
           {!isEmpty && (
             <button
               className="text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent flex size-6 items-center justify-center rounded-sm transition-colors"
-              onClick={expandAll}
+              onClick={() => setAllOpen(true)}
               title="Expand all sections and nested folders"
               aria-label="Expand all"
             >
@@ -553,14 +549,14 @@ export function Sidebar() {
           {!isEmpty && (
             <button
               className="text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent flex size-6 items-center justify-center rounded-sm transition-colors"
-              onClick={collapseAll}
+              onClick={() => setAllOpen(false)}
               title="Collapse all sections and nested folders"
               aria-label="Collapse all"
             >
               <ChevronsDownUp className="size-3.5" />
             </button>
           )}
-          {!isEmpty && (
+          {!isEmpty && !caps.managedLibrary && (
             <button
               className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 flex size-6 items-center justify-center rounded-sm transition-colors"
               onClick={() => {
@@ -581,6 +577,38 @@ export function Sidebar() {
       </div>
     </aside>
   );
+}
+
+/** Opens or closes every section and nested folder. */
+export function setAllOpen(open: boolean): void {
+  const s = useLibrary.getState();
+  const files = Object.values(s.files);
+  const sections = { ...s.sidebarSections };
+  if (files.some((f) => f.starred)) sections["starred"] = open;
+  if (s.recentIds.length) sections["recent"] = open;
+  for (const id of Object.keys(s.folders)) sections[`folder:${id}`] = open;
+  if (files.some((f) => !f.folderId)) sections["orphans"] = open;
+
+  const collapsed = { ...s.sidebarTreeCollapsed };
+  for (const f of files) {
+    if (!f.folderId || f.missing) continue;
+    for (let at = f.path.indexOf("/"); at !== -1; at = f.path.indexOf("/", at + 1)) {
+      collapsed[f.path.slice(0, at)] = !open;
+    }
+  }
+  s.setSidebarCollapseState(sections, collapsed);
+}
+
+export function removeFolderAfterAsking(folderId: string, name: string): void {
+  const { files, removeFolder } = useLibrary.getState();
+  const { text, removeFolder: hostRemoveFolder } = getHost();
+  const count = Object.values(files).filter((f) => f.folderId === folderId && !f.missing).length;
+  if (
+    confirm(
+      `Remove folder "${name}" from the ${text.library}?\n\n${count} file${count === 1 ? "" : "s"} will be removed. The files on disk are not touched.`
+    )
+  )
+    void (hostRemoveFolder ?? removeFolder)(folderId);
 }
 
 function RescanButton({
@@ -809,7 +837,7 @@ function Section({
               onRemove();
             }}
             aria-label={removeLabel ?? `Remove ${title}`}
-            title={removeLabel ?? `Remove ${title} from library`}
+            title={removeLabel ?? `Remove ${title} from ${getHost().text.library}`}
           >
             <Trash2 className="size-3" />
           </button>
@@ -903,6 +931,7 @@ function FileRow({
     file.folderId ? s.folders[file.folderId] : null
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  const hostActions = getHost().fileActions;
   const fullTitle =
     file.path && file.path !== file.name
       ? `${file.name}\n${file.path}`
@@ -1003,6 +1032,29 @@ function FileRow({
               />
             );
           })()}
+          {hostActions && (
+            <>
+              <Separator className="my-1" />
+              <MenuRow
+                icon={<FileCode2 className="size-3.5" />}
+                onClick={() => {
+                  setMenuOpen(false);
+                  void hostActions.openInEditor(file);
+                }}
+              >
+                Open in editor
+              </MenuRow>
+              <MenuRow
+                icon={<FolderOpen className="size-3.5" />}
+                onClick={() => {
+                  setMenuOpen(false);
+                  void hostActions.reveal(file);
+                }}
+              >
+                Show in Finder
+              </MenuRow>
+            </>
+          )}
           {onRemove && (
             <>
               <Separator className="my-1" />
@@ -1041,6 +1093,27 @@ function resolveAbsolutePath(
     return `${trimmed}/${file.path}`;
   }
   return null;
+}
+
+function MenuRow({
+  icon,
+  onClick,
+  children,
+}: {
+  icon: React.ReactNode;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="hover:bg-accent hover:text-accent-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] outline-none transition-colors"
+    >
+      {icon}
+      <span className="flex-1 truncate">{children}</span>
+    </button>
+  );
 }
 
 function CopyRow({
@@ -1158,10 +1231,12 @@ function TreeRow({
 }
 
 function FolderQuickFilter({
+  folderId,
   value,
   onChange,
   total,
 }: {
+  folderId: string;
   value: string;
   onChange: (v: string) => void;
   total: number;
@@ -1172,6 +1247,7 @@ function FolderQuickFilter({
     <div className="relative mx-2 mb-1">
       <Search className="text-muted-foreground pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2" />
       <input
+        data-folder-filter={folderId}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {

@@ -17,6 +17,8 @@
 // Keys: library file ids in the viewer app (`intercept:<url>`, folder file ids),
 // `inject:<url>` for documents rendered inside the file's own tab.
 
+import { getHost } from "./host";
+
 /** Each guarded document gets its own storage key (prefix + document key), so
  *  arming one document and settling another can never race on a shared map. */
 const KEY_PREFIX = "fv:renderGuard:";
@@ -33,18 +35,12 @@ export interface GuardEntry {
   at: number;
 }
 
-function storage(): chrome.storage.StorageArea | null {
-  return typeof chrome !== "undefined" && chrome.storage?.local
-    ? chrome.storage.local
-    : null;
-}
 
 async function read(key: string): Promise<GuardEntry | null> {
-  const area = storage();
+  const area = getHost().guard();
   if (!area) return null;
   try {
-    const bag = await area.get(KEY_PREFIX + key);
-    const entry = bag[KEY_PREFIX + key] as GuardEntry | undefined;
+    const entry = (await area.get(KEY_PREFIX + key)) as GuardEntry | undefined;
     return entry && typeof entry.name === "string" ? entry : null;
   } catch {
     return null;
@@ -53,7 +49,7 @@ async function read(key: string): Promise<GuardEntry | null> {
 
 async function remove(key: string): Promise<void> {
   try {
-    await storage()?.remove(KEY_PREFIX + key);
+    await getHost().guard()?.remove(KEY_PREFIX + key);
   } catch {
     /* storage unavailable — guard degrades to a no-op */
   }
@@ -63,7 +59,7 @@ async function remove(key: string): Promise<void> {
 export async function arm(key: string, name: string): Promise<void> {
   const entry: GuardEntry = { name, at: Date.now() };
   try {
-    await storage()?.set({ [KEY_PREFIX + key]: entry });
+    await getHost().guard()?.set(KEY_PREFIX + key, entry);
   } catch {
     /* storage unavailable — guard degrades to a no-op */
   }

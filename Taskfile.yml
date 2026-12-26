@@ -12,6 +12,7 @@ dotenv: [".env"]
 
 vars:
   DIST: apps/chrome-ext/dist
+  DESKTOP: apps/desktop
   ZIP: filemark.zip
   MANIFEST: apps/chrome-ext/public/manifest.json
 
@@ -71,6 +72,55 @@ tasks:
     desc: Type-check every package + the extension
     cmds:
       - pnpm -r typecheck
+
+  # ── desktop app (macOS) ─────────────────────────────────────────────────
+
+  desktop:build:
+    desc: Build the desktop app's code (no Filemark.app yet)
+    deps: [build:packages]
+    dir: "{{.DESKTOP}}"
+    cmds:
+      - pnpm build
+
+  desktop:test:
+    desc: Type-check the desktop app and run its tests
+    deps: [build:packages]
+    dir: "{{.DESKTOP}}"
+    cmds:
+      - pnpm typecheck
+      - pnpm test
+
+  desktop:package:
+    desc: Build Filemark.app into apps/desktop/release/mac-arm64
+    deps: [build:packages]
+    dir: "{{.DESKTOP}}"
+    preconditions:
+      - sh: command -v rsvg-convert
+        msg: "rsvg-convert draws the app's icon. Install it with: brew install librsvg"
+    cmds:
+      - pnpm package
+
+  desktop:install:
+    desc: Build Filemark.app, copy it to /Applications and link the filemark command into ~/.local/bin
+    platforms: [darwin]
+    vars:
+      APP: /Applications/Filemark.app
+      BIN: "{{.HOME}}/.local/bin"
+    preconditions:
+      # Replacing a running app breaks it: its files change underneath it.
+      - sh: '! pgrep -f "^{{.APP}}/Contents/MacOS/Filemark" >/dev/null'
+        msg: "Filemark is running. Quit it first, then run this again."
+      # Never replace a real file of the same name, only a link.
+      - sh: '[ -L "{{.BIN}}/filemark" ] || [ ! -e "{{.BIN}}/filemark" ]'
+        msg: "{{.BIN}}/filemark exists and is not a link. Move it away first."
+    cmds:
+      - task: desktop:package
+      - rm -rf "{{.APP}}"
+      # ditto keeps the links and the signature inside the app intact.
+      - ditto "{{.DESKTOP}}/release/mac-arm64/Filemark.app" "{{.APP}}"
+      - mkdir -p "{{.BIN}}"
+      - ln -sfn "{{.APP}}/Contents/Resources/bin/filemark" "{{.BIN}}/filemark"
+      - 'echo "✓ installed {{.APP}} and {{.BIN}}/filemark"'
 
   # ── smoke checks ────────────────────────────────────────────────────────
 

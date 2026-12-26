@@ -1,0 +1,30 @@
+{
+  "_hlc": "2026-12-26T03:14:14.435Z/0000/act_7b6e2727126b7bbb9f3a5a9cefc0022f",
+  "_o": {
+    "cmd": "decision add",
+    "git": {
+      "branch": "desktop-v2",
+      "commit": "4ab12b8988736802818e5dfe6d70f4ffe081236b",
+      "state": "branch"
+    },
+    "project": "prj_019e402e2ce87e82b3747da4e5597b66",
+    "store": "repo"
+  },
+  "_table": "decisions",
+  "_v": 2,
+  "_w": {
+    "v": "0.1.113"
+  },
+  "body": "Owner 2026-12-26. The first apps/desktop was deleted and rebuilt. Each project has its own window, saved tabs and one or more folders. Reader only: no code path writes in a project folder. The window runs the Chrome extension's real shell through a host seam (apps/chrome-ext/src/app/host), never copied components. State is plain JSON files, no database and no native modules; main, preload and CLI are fully bundled, so packaging has no node_modules. Full CLI over a local socket. Mac only for now; folders on another machine come later (each folder stores a source field). Tests run with FILEMARK_HEADLESS=1 so no window appears on the owner's screen.",
+  "created_at": "2026-12-26T03:14:14.435000000Z",
+  "created_by": "act_7b6e2727126b7bbb9f3a5a9cefc0022f",
+  "created_by_actor_id": "act_7b6e2727126b7bbb9f3a5a9cefc0022f",
+  "id": "dec_01a2b057811f75899085739526e73b98",
+  "project_id": "prj_019e402e2ce87e82b3747da4e5597b66",
+  "source_kind": "manual",
+  "status": "accepted",
+  "title": "Desktop v2: one window per project, reader only, shared extension shell, JSON state",
+  "trust_score": 0.5,
+  "updated_at": "2026-12-26T03:14:14.435000000Z",
+  "updated_by": "act_7b6e2727126b7bbb9f3a5a9cefc0022f"
+}

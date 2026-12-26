@@ -1,0 +1,55 @@
+import { FolderPlus } from "lucide-react";
+import { useLibrary } from "@/app/store";
+import { useSettings } from "@/app/settings";
+import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
+import { attempt, bridge } from "./bridge";
+import { commandById, titleOf } from "./commands";
+import { keysOf } from "./keys";
+import { useWindow } from "./windowState";
+
+const SHOWN = ["palette", "search", "switch-project", "sidebar", "tasks", "help"];
+
+/** Shown when the project has no open tab. */
+export function EmptyProject() {
+  const empty = useLibrary((s) => Object.keys(s.folders).length === 0);
+  const name = useWindow((s) => s.project?.name);
+  // The keys and titles below follow the settings and the open panels.
+  useSettings((s) => s.settings);
+  useLibrary((s) => `${s.sidebarOpen}${s.tasksOpen}`);
+  return (
+    <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-4 p-8 text-[13px]">
+      {empty ? (
+        <>
+          <div className="text-center">
+            <h1 className="text-foreground text-[15px] font-semibold break-words">{name}</h1>
+            <p className="mt-1">Drop folders here</p>
+          </div>
+          <Button size="sm" className="h-7 text-xs" onClick={() => void attempt(bridge.pickFolder())}>
+            <FolderPlus className="size-3.5" />
+            Add folder
+          </Button>
+        </>
+      ) : (
+        <>
+          <p>Pick a file in the sidebar to read it.</p>
+          <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-xs">
+            {SHOWN.map((id) => {
+              const command = commandById(id)!;
+              const [key] = keysOf(command);
+              if (!key) return null;
+              return (
+                <div key={id} className="contents">
+                  <dt>
+                    <Kbd>{key}</Kbd>
+                  </dt>
+                  <dd>{titleOf(command).replace("…", "")}</dd>
+                </div>
+              );
+            })}
+          </dl>
+        </>
+      )}
+    </div>
+  );
+}

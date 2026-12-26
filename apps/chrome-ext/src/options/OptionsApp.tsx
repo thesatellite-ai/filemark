@@ -21,6 +21,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ThemeProvider } from "@filemark/core";
+import { getHost } from "../app/host";
 import { useLibrary } from "../app/store";
 import {
   useSettings,
@@ -45,6 +46,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
+import { LINKS } from "@/lib/links";
 import { cn } from "@/lib/utils";
 
 const FORMAT_META: Record<FormatId, { label: string; icon: typeof FileText; description: string }> = {
@@ -60,9 +62,9 @@ const FORMAT_META: Record<FormatId, { label: string; icon: typeof FileText; desc
 };
 
 // Options is a left-nav settings shell: one section visible at a time (the page
-// got too long as a single scroll). NAV drives both the sidebar links and which
+// got too long as a single scroll). SETTINGS_SECTIONS drives both the sidebar links and which
 // section component renders on the right.
-type SectionId =
+export type SectionId =
   | "formats"
   | "sidebar"
   | "remote"
@@ -73,7 +75,7 @@ type SectionId =
   | "recovery"
   | "reset";
 
-const NAV: { id: SectionId; label: string; icon: typeof FileText }[] = [
+export const SETTINGS_SECTIONS: { id: SectionId; label: string; icon: typeof FileText }[] = [
   { id: "formats", label: "File formats", icon: FileCode2 },
   { id: "sidebar", label: "Sidebar", icon: PanelLeft },
   { id: "remote", label: "Remote URLs", icon: Globe },
@@ -85,15 +87,6 @@ const NAV: { id: SectionId; label: string; icon: typeof FileText }[] = [
   { id: "reset", label: "Reset", icon: RotateCcw },
 ];
 
-// External destinations for the Help section. Single source so the section +
-// any future surface stay in sync.
-const HELP_LINKS = {
-  docs: "https://khanakia.com/apps/filemark/docs",
-  website: "https://khanakia.com/apps/filemark/",
-  github: "https://github.com/thesatellite-ai/filemark",
-  issues: "https://github.com/thesatellite-ai/filemark/issues",
-} as const;
-
 export function OptionsApp() {
   const hydrateLib = useLibrary((s) => s.hydrate);
   const theme = useLibrary((s) => s.theme);
@@ -101,7 +94,6 @@ export function OptionsApp() {
 
   const hydrateSettings = useSettings((s) => s.hydrate);
   const hydrated = useSettings((s) => s.hydrated);
-  const [active, setActive] = useState<SectionId>("formats");
 
   useEffect(() => {
     Promise.all([hydrateLib(), hydrateSettings()]);
@@ -120,60 +112,78 @@ export function OptionsApp() {
   return (
     <ThemeProvider value={theme} onChange={setTheme}>
       <div className="bg-background text-foreground min-h-screen">
-        <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 md:flex-row md:gap-8 md:py-10">
-          {/* Left nav — full-width horizontal scroll strip on mobile, vertical
-              rail on md+. */}
-          <nav className="w-full shrink-0 md:w-52">
-            <div className="mb-5 flex items-center gap-2 px-2">
-              <SettingsIcon className="text-muted-foreground size-5 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-foreground text-sm font-semibold leading-tight">
-                  Filemark
-                </div>
-                <div className="text-muted-foreground text-[11px]">
-                  Options · syncs across profiles
-                </div>
-              </div>
-            </div>
-            <div className="-mx-1 flex gap-1 overflow-x-auto px-1 [scrollbar-width:none] md:mx-0 md:block md:space-y-0.5 md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden">
-              {NAV.map((s) => {
-                const Icon = s.icon;
-                const isActive = active === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setActive(s.id)}
-                    className={cn(
-                      "flex w-auto shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[13px] transition-colors md:w-full md:shrink",
-                      isActive
-                        ? "bg-primary/10 text-primary font-medium"
-                        : "text-foreground/80 hover:bg-muted/60",
-                    )}
-                  >
-                    <Icon className="size-4 shrink-0" />
-                    {s.label}
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
-
-          {/* Content */}
-          <main className="min-w-0 flex-1">
-            {active === "formats" && <FormatsSection />}
-            {active === "sidebar" && <SidebarSection />}
-            {active === "remote" && <RemoteUrlsSection />}
-            {active === "siterules" && <SiteRulesSection />}
-            {active === "json" && <JsonSection />}
-            {active === "shortcuts" && <ShortcutsSection />}
-            {active === "help" && <HelpSection />}
-            {active === "recovery" && <RecoverySection />}
-            {active === "reset" && <DangerZone />}
-          </main>
-        </div>
+        <OptionsPanel />
       </div>
     </ThemeProvider>
+  );
+}
+
+/**
+ * The settings themselves: section list + the chosen section. The extension
+ * shows it as its options page; another host can put it in a dialog and leave
+ * out the sections that only make sense in a browser.
+ */
+export function OptionsPanel({
+  hidden = [],
+  initial = "formats",
+}: {
+  hidden?: SectionId[];
+  initial?: SectionId;
+}) {
+  const [active, setActive] = useState<SectionId>(initial);
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 md:flex-row md:gap-8 md:py-10">
+      {/* Left nav — full-width horizontal scroll strip on mobile, vertical
+          rail on md+. */}
+      <nav className="w-full shrink-0 md:w-52">
+        <div className="mb-5 flex items-center gap-2 px-2">
+          <SettingsIcon className="text-muted-foreground size-5 shrink-0" />
+          <div className="min-w-0">
+            <div className="text-foreground text-sm font-semibold leading-tight">
+              Filemark
+            </div>
+            <div className="text-muted-foreground text-[11px]">
+              {getHost().text.settingsSubtitle}
+            </div>
+          </div>
+        </div>
+        <div className="-mx-1 flex gap-1 overflow-x-auto px-1 [scrollbar-width:none] md:mx-0 md:block md:space-y-0.5 md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden">
+          {SETTINGS_SECTIONS.filter((s) => !hidden.includes(s.id)).map((s) => {
+            const Icon = s.icon;
+            const isActive = active === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setActive(s.id)}
+                className={cn(
+                  "flex w-auto shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[13px] transition-colors md:w-full md:shrink",
+                  isActive
+                    ? "bg-primary/10 text-primary font-medium"
+                    : "text-foreground/80 hover:bg-muted/60",
+                )}
+              >
+                <Icon className="size-4 shrink-0" />
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Content */}
+      <main className="min-w-0 flex-1">
+        {active === "formats" && <FormatsSection />}
+        {active === "sidebar" && <SidebarSection />}
+        {active === "remote" && <RemoteUrlsSection />}
+        {active === "siterules" && <SiteRulesSection />}
+        {active === "json" && <JsonSection />}
+        {active === "shortcuts" && <ShortcutsSection />}
+        {active === "help" && <HelpSection />}
+        {active === "recovery" && <RecoverySection />}
+        {active === "reset" && <DangerZone />}
+      </main>
+    </div>
   );
 }
 
@@ -260,7 +270,7 @@ function FormatsSection() {
       <SectionHeading
         icon={FileCode2}
         title="File formats"
-        subtitle="Which extensions the viewer intercepts on file:// and accepts on drop. Disabled formats fall back to Chrome's default handling."
+        subtitle={getHost().text.formats}
       />
       <div className="space-y-0.5">
         {ALL_FORMATS.map((id) => {
@@ -809,7 +819,7 @@ function ShortcutsSection() {
           <div>
             <div className="text-foreground font-medium">Disable all shortcuts</div>
             <div className="text-muted-foreground text-xs">
-              Useful while the extension fights with another app for the same keys.
+              Useful while Filemark fights with another app for the same keys.
             </div>
           </div>
           <Toggle
@@ -847,7 +857,7 @@ function ShortcutsSection() {
               <div className="min-w-0 flex-1">
                 <div className="text-foreground font-medium">{s.label}</div>
                 <div className="text-muted-foreground text-xs">
-                  {s.description}
+                  {getHost().text.shortcuts?.[s.id] ?? s.description}
                 </div>
                 {conflicts.length > 0 && (
                   <div className="mt-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
@@ -920,25 +930,25 @@ const HELP_ROWS: {
   description: string;
 }[] = [
   {
-    href: HELP_LINKS.docs,
+    href: LINKS.docs,
     icon: BookOpen,
     title: "Documentation",
     description: "How every feature works — viewers, revision mode, AI notes, and more.",
   },
   {
-    href: HELP_LINKS.website,
+    href: LINKS.website,
     icon: Globe,
     title: "Website",
     description: "Filemark home — features, demo, and downloads.",
   },
   {
-    href: HELP_LINKS.github,
+    href: LINKS.github,
     icon: FileCode2,
     title: "GitHub",
     description: "Source code, releases, and the changelog.",
   },
   {
-    href: HELP_LINKS.issues,
+    href: LINKS.issues,
     icon: Bug,
     title: "Report an issue",
     description: "Hit a bug or have a feature request? Open an issue.",

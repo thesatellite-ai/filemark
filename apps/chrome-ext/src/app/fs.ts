@@ -7,7 +7,7 @@ import type { LibraryFile, LibraryFolder } from "./store";
 const HANDLE_KEY = (id: string) => `fsa:handle:${id}`;
 const LOOSE_KEY = (fileId: string) => `fsa:loose:${fileId}`;
 
-function fileExt(name: string): string {
+export function fileExt(name: string): string {
   const i = name.lastIndexOf(".");
   return i >= 0 ? name.slice(i + 1).toLowerCase() : "";
 }

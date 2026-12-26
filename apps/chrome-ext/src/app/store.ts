@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { idbStorage } from "./adapters/idbStorage";
+import { getHost, hostStorage } from "./host";
 import { FSA_CACHE_MAX_BYTES } from "./fsaCache";
 import * as renderGuard from "./renderGuard";
 import type { ThemeSettings } from "@filemark/core";
@@ -18,6 +18,9 @@ export interface LibraryFile {
   content?: string;
   /** Absolute URL when the file originated from a file:// interception. */
   sourceUrl?: string;
+  /** The file is gone from disk but still has a tab. Set by hosts that watch
+   *  folders; the tab recovers when the file comes back. */
+  missing?: boolean;
 }
 
 export interface LibraryFolder {
@@ -48,7 +51,15 @@ export interface LibraryFolder {
    * read into memory and persisted; no handle, no reconnect dance.
    */
   kind?: "fsa" | "drop";
+  /** The folder is not on disk right now. Set by hosts that watch folders. */
+  missing?: boolean;
 }
+
+/** Where to scroll in the active file: a task row, or any source position. */
+export type ScrollTarget = { fileId: string; rev: number } & (
+  | { kind: "task"; line: number }
+  | { kind: "source"; line?: number; heading?: string }
+);
 
 export interface LibraryState {
   files: Record<string, LibraryFile>;
@@ -115,7 +126,10 @@ export interface LibraryState {
    *  panel row is clicked. Viewer watches this + scrolls into view when
    *  the active file matches. Bumped to null after the scroll fires so
    *  the same target can be re-triggered later. */
-  scrollTarget: { fileId: string; line: number; rev: number } | null;
+  scrollTarget: ScrollTarget | null;
+  /** Bumped per file when the host reports new bytes on disk. The Viewer
+   *  re-reads that file only, keeping its scroll position. */
+  fileRevs: Record<string, number>;
   /** Counter bumped whenever the user asks "reveal active file in
    *  sidebar" (toolbar button or shortcut). Sidebar listens for changes
    *  → expands every parent folder along the path, scrolls the row into
@@ -187,6 +201,11 @@ export interface LibraryState {
   /** Trigger a scroll-to-line inside the Viewer. Sets `scrollTarget`
    *  with a fresh `rev` so repeated clicks on the same row re-trigger. */
   openTaskLocation(fileId: string, line: number): Promise<void>;
+  /** Open a file and scroll to a source line or a heading (slug or text). */
+  openLocation(
+    fileId: string,
+    at: { line?: number; heading?: string },
+  ): Promise<void>;
   setSidebarSection(key: string, open: boolean): void;
   setSidebarTreeCollapsed(path: string, collapsed: boolean): void;
   /** Bulk-update both maps — used by the sidebar's "Collapse all" button. */
@@ -216,60 +235,15 @@ export interface LibraryState {
   dismissSkipped(): void;
 }
 
-const KEYS = {
+/** Storage keys of the library. A host may serve some of them itself. */
+export const KEYS = {
   files: "lib:files",
   folders: "lib:folders",
   recent: "lib:recent",
-  theme: "lib:theme",
   active: "lib:active",
   tabs: "lib:tabs",
   ui: "lib:ui",
 };
-
-/**
- * Theme (mode, font, content width) is persisted in `chrome.storage.local`
- * rather than IndexedDB. IDB in a content script is partitioned by the host
- * page's origin (every `file://` doc, every `https://` site, and the
- * chrome-extension app page get a *different* database) and is denied
- * outright on sandboxed pages — so an IDB-backed theme silently fails to
- * survive a reload of an injected viewer. `chrome.storage.local` is
- * extension-global and works in content scripts regardless of page CSP, so
- * the theme set on any page sticks everywhere. Falls back to IDB only when
- * `chrome.storage` is unavailable (e.g. unit tests). See `content/main.tsx`,
- * which seeds store state directly and calls `hydrateTheme()` instead of the
- * full IDB `hydrate()`.
- */
-async function loadTheme(): Promise<ThemeSettings | null> {
-  try {
-    if (typeof chrome !== "undefined" && chrome.storage?.local) {
-      const bag = await chrome.storage.local.get(KEYS.theme);
-      if (bag[KEYS.theme]) return bag[KEYS.theme] as ThemeSettings;
-      // One-time migration: lift a pre-existing IDB theme into storage.local
-      // so users who set a theme before this change keep it.
-      const legacy = await idbStorage.get<ThemeSettings>(KEYS.theme);
-      if (legacy) {
-        await chrome.storage.local.set({ [KEYS.theme]: legacy });
-        return legacy;
-      }
-      return null;
-    }
-  } catch {
-    /* fall through to IDB */
-  }
-  return idbStorage.get<ThemeSettings>(KEYS.theme);
-}
-
-async function saveTheme(theme: ThemeSettings): Promise<void> {
-  try {
-    if (typeof chrome !== "undefined" && chrome.storage?.local) {
-      await chrome.storage.local.set({ [KEYS.theme]: theme });
-      return;
-    }
-  } catch {
-    /* fall through to IDB */
-  }
-  await idbStorage.set(KEYS.theme, theme);
-}
 
 interface UIPrefs {
   sidebarOpen: boolean;
@@ -298,7 +272,7 @@ function persistUI(s: {
   tasksOpen: boolean;
   viewMode: "rendered" | "raw" | "github";
 }) {
-  idbStorage
+  hostStorage
     .set(KEYS.ui, {
       sidebarOpen: s.sidebarOpen,
       sidebarWidth: s.sidebarWidth,
@@ -351,6 +325,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   liveSource: "",
   liveSourceId: null,
   scrollTarget: null,
+  fileRevs: {},
   revealRequest: 0,
   scopedSearchRequest: null,
 
@@ -369,13 +344,13 @@ export const useLibrary = create<LibraryState>((set, get) => ({
 
   async hydrate(opts) {
     const [files, folders, recent, theme, active, tabs, ui] = await Promise.all([
-      idbStorage.get<Record<string, LibraryFile>>(KEYS.files),
-      idbStorage.get<Record<string, LibraryFolder>>(KEYS.folders),
-      idbStorage.get<string[]>(KEYS.recent),
-      loadTheme(),
-      idbStorage.get<string>(KEYS.active),
-      idbStorage.get<string[]>(KEYS.tabs),
-      idbStorage.get<UIPrefs>(KEYS.ui),
+      hostStorage.get<Record<string, LibraryFile>>(KEYS.files),
+      hostStorage.get<Record<string, LibraryFolder>>(KEYS.folders),
+      hostStorage.get<string[]>(KEYS.recent),
+      getHost().theme.get(),
+      hostStorage.get<string>(KEYS.active),
+      hostStorage.get<string[]>(KEYS.tabs),
+      hostStorage.get<UIPrefs>(KEYS.ui),
     ]);
     // Filter saved tabs to those whose file still exists.
     const allFiles = files ?? {};
@@ -389,7 +364,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
         skippedFile = { id: savedActive, name: allFiles[savedActive].name };
         if (!savedTabs.includes(savedActive)) savedTabs.unshift(savedActive);
         savedActive = null;
-        await idbStorage.set(KEYS.active, null);
+        await hostStorage.set(KEYS.active, null);
       } else {
         await renderGuard.arm(savedActive, allFiles[savedActive].name);
       }
@@ -438,7 +413,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     // freezes the tab is skipped on the next load (see renderGuard.ts).
     const target = id ? get().files[id] : undefined;
     if (id && target) await renderGuard.arm(id, target.name);
-    await idbStorage.set(KEYS.active, id);
+    await hostStorage.set(KEYS.active, id);
     if (!id) return;
     const state = get();
 
@@ -448,7 +423,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     let openTabs = state.openTabs;
     if (!openTabs.includes(id)) {
       openTabs = [...openTabs, id];
-      await idbStorage.set(KEYS.tabs, openTabs);
+      await hostStorage.set(KEYS.tabs, openTabs);
     }
 
     // Recent is a stable list — a file keeps its slot once added. Only brand
@@ -456,7 +431,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     let recent = state.recentIds;
     if (!recent.includes(id)) {
       recent = [id, ...recent].slice(0, 20);
-      await idbStorage.set(KEYS.recent, recent);
+      await hostStorage.set(KEYS.recent, recent);
     }
 
     const file = state.files[id];
@@ -466,7 +441,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
         [id]: { ...file, lastOpenedAt: Date.now() },
       };
       set({ files: updated, recentIds: recent, openTabs });
-      await idbStorage.set(KEYS.files, updated);
+      await hostStorage.set(KEYS.files, updated);
     } else {
       set({ recentIds: recent, openTabs });
     }
@@ -483,8 +458,8 @@ export const useLibrary = create<LibraryState>((set, get) => ({
       nextActive = nextTabs[idx] ?? nextTabs[idx - 1] ?? null;
     }
     set({ openTabs: nextTabs, activeFileId: nextActive });
-    await idbStorage.set(KEYS.tabs, nextTabs);
-    await idbStorage.set(KEYS.active, nextActive);
+    await hostStorage.set(KEYS.tabs, nextTabs);
+    await hostStorage.set(KEYS.active, nextActive);
   },
 
   nextTab() {
@@ -516,7 +491,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const insertAt = placement === "after" ? newToIdx + 1 : newToIdx;
     next.splice(insertAt, 0, moved);
     set({ openTabs: next });
-    idbStorage.set(KEYS.tabs, next).catch(() => {});
+    hostStorage.set(KEYS.tabs, next).catch(() => {});
   },
 
   async addFiles(incoming) {
@@ -524,7 +499,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const next = { ...state.files };
     for (const f of incoming) next[f.id] = { ...next[f.id], ...f };
     set({ files: next });
-    await idbStorage.set(KEYS.files, next);
+    await hostStorage.set(KEYS.files, next);
   },
 
   async addFolder(folder, files) {
@@ -569,8 +544,8 @@ export const useLibrary = create<LibraryState>((set, get) => ({
         kind: fo.kind,
       };
     }
-    await idbStorage.set(KEYS.folders, persisted);
-    await idbStorage.set(KEYS.files, nextFiles);
+    await hostStorage.set(KEYS.folders, persisted);
+    await hostStorage.set(KEYS.files, nextFiles);
   },
 
   async rescanFolder(folderId) {
@@ -675,12 +650,12 @@ export const useLibrary = create<LibraryState>((set, get) => ({
       activeFileId: nextActive,
       recentIds: nextRecent,
     });
-    await idbStorage.set(KEYS.recent, nextRecent);
+    await hostStorage.set(KEYS.recent, nextRecent);
 
     sessionHandles.register(folderId, dir, newFileHandles);
     useLibrary.setState((s) => ({ sessionRev: s.sessionRev + 1 }));
 
-    await idbStorage.set(KEYS.files, nextFiles);
+    await hostStorage.set(KEYS.files, nextFiles);
 
     // Backfill offline cache for the newly-discovered files so they survive
     // the next reload without a re-grant. Fire-and-forget — the added/removed
@@ -699,7 +674,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     if (content.length > FSA_CACHE_MAX_BYTES) return;
     const nextFiles = { ...state.files, [fileId]: { ...f, content } };
     set({ files: nextFiles });
-    void idbStorage.set(KEYS.files, nextFiles);
+    void hostStorage.set(KEYS.files, nextFiles);
   },
 
   async cacheFolderContent(folderId) {
@@ -730,7 +705,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     }
     if (!changed) return;
     set({ files: nextFiles });
-    await idbStorage.set(KEYS.files, nextFiles);
+    await hostStorage.set(KEYS.files, nextFiles);
   },
 
   async setFolderLabel(folderId, label) {
@@ -756,7 +731,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
         rootPath: fo.rootPath,
       };
     }
-    await idbStorage.set(KEYS.folders, persisted);
+    await hostStorage.set(KEYS.folders, persisted);
   },
 
   async setFolderRootPath(folderId, rootPath) {
@@ -781,7 +756,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
         rootPath: fo.rootPath,
       };
     }
-    await idbStorage.set(KEYS.folders, persisted);
+    await hostStorage.set(KEYS.folders, persisted);
   },
 
   async toggleStar(id) {
@@ -790,7 +765,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     if (!f) return;
     const updated = { ...files, [id]: { ...f, starred: !f.starred } };
     set({ files: updated });
-    await idbStorage.set(KEYS.files, updated);
+    await hostStorage.set(KEYS.files, updated);
   },
 
   async setTags(id, tags) {
@@ -799,7 +774,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     if (!f) return;
     const updated = { ...files, [id]: { ...f, tags } };
     set({ files: updated });
-    await idbStorage.set(KEYS.files, updated);
+    await hostStorage.set(KEYS.files, updated);
   },
 
   setSearchQuery(q) {
@@ -813,24 +788,24 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   async setTheme(patch) {
     const next = { ...get().theme, ...patch };
     set({ theme: next });
-    await saveTheme(next);
+    await getHost().theme.set(next);
   },
 
   async resetTheme() {
     set({ theme: { ...DEFAULT_THEME } });
-    await saveTheme(DEFAULT_THEME);
+    await getHost().theme.set(DEFAULT_THEME);
   },
 
   // Restore just the persisted theme without touching files/tabs/UI. The
   // injected content-script viewer seeds its own state and skips the full
   // IDB hydrate(), so it calls this to recover the saved theme on reload.
   async hydrateTheme() {
-    const stored = await loadTheme();
+    const stored = await getHost().theme.get();
     if (stored) set({ theme: { ...DEFAULT_THEME, ...stored } });
   },
 
   async hydrateViewMode() {
-    const ui = await idbStorage.get<UIPrefs>(KEYS.ui).catch(() => null);
+    const ui = await hostStorage.get<UIPrefs>(KEYS.ui).catch(() => null);
     if (ui?.viewMode) set({ viewMode: ui.viewMode });
   },
 
@@ -907,7 +882,14 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     // clicks on the same row re-trigger the scroll even when fileId+line
     // are unchanged. Viewer watches rev as a dep.
     const rev = (get().scrollTarget?.rev ?? 0) + 1;
-    set({ scrollTarget: { fileId, line, rev } });
+    set({ scrollTarget: { kind: "task", fileId, line, rev } });
+  },
+
+  async openLocation(fileId, at) {
+    if (get().activeFileId !== fileId) await get().setActive(fileId);
+    if (at.line === undefined && !at.heading) return;
+    const rev = (get().scrollTarget?.rev ?? 0) + 1;
+    set({ scrollTarget: { kind: "source", fileId, ...at, rev } });
   },
 
   setSidebarSection(key, open) {
@@ -978,11 +960,11 @@ export const useLibrary = create<LibraryState>((set, get) => ({
         ? openTabs[0] ?? null
         : state.activeFileId;
     set({ folders, files, openTabs, recentIds, activeFileId });
-    await idbStorage.set(KEYS.folders, folders);
-    await idbStorage.set(KEYS.files, files);
-    await idbStorage.set(KEYS.tabs, openTabs);
-    await idbStorage.set(KEYS.recent, recentIds);
-    await idbStorage.set(KEYS.active, activeFileId);
+    await hostStorage.set(KEYS.folders, folders);
+    await hostStorage.set(KEYS.files, files);
+    await hostStorage.set(KEYS.tabs, openTabs);
+    await hostStorage.set(KEYS.recent, recentIds);
+    await hostStorage.set(KEYS.active, activeFileId);
   },
 
   async removeFile(fileId) {
@@ -993,10 +975,10 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const activeFileId =
       state.activeFileId === fileId ? openTabs[0] ?? null : state.activeFileId;
     set({ files, openTabs, recentIds, activeFileId });
-    await idbStorage.set(KEYS.files, files);
-    await idbStorage.set(KEYS.tabs, openTabs);
-    await idbStorage.set(KEYS.recent, recentIds);
-    await idbStorage.set(KEYS.active, activeFileId);
+    await hostStorage.set(KEYS.files, files);
+    await hostStorage.set(KEYS.tabs, openTabs);
+    await hostStorage.set(KEYS.recent, recentIds);
+    await hostStorage.set(KEYS.active, activeFileId);
   },
 
   async clearAll() {
@@ -1008,23 +990,23 @@ export const useLibrary = create<LibraryState>((set, get) => ({
       activeFileId: null,
     });
     await Promise.all([
-      idbStorage.set(KEYS.files, {}),
-      idbStorage.set(KEYS.folders, {}),
-      idbStorage.set(KEYS.recent, []),
-      idbStorage.set(KEYS.tabs, []),
-      idbStorage.set(KEYS.active, null),
+      hostStorage.set(KEYS.files, {}),
+      hostStorage.set(KEYS.folders, {}),
+      hostStorage.set(KEYS.recent, []),
+      hostStorage.set(KEYS.tabs, []),
+      hostStorage.set(KEYS.active, null),
     ]);
   },
 
   async closeAllTabs() {
     set({ openTabs: [], activeFileId: null });
-    await idbStorage.set(KEYS.tabs, []);
-    await idbStorage.set(KEYS.active, null);
+    await hostStorage.set(KEYS.tabs, []);
+    await hostStorage.set(KEYS.active, null);
   },
 
   async clearRecent() {
     set({ recentIds: [] });
-    await idbStorage.set(KEYS.recent, []);
+    await hostStorage.set(KEYS.recent, []);
   },
 
   async clearDropped() {
@@ -1044,11 +1026,11 @@ export const useLibrary = create<LibraryState>((set, get) => ({
       ? openTabs[0] ?? null
       : state.activeFileId;
     set({ files, recentIds, activeFileId, openTabs });
-    await idbStorage.set(KEYS.files, files);
-    await idbStorage.set(KEYS.recent, recentIds);
-    await idbStorage.set(KEYS.tabs, openTabs);
+    await hostStorage.set(KEYS.files, files);
+    await hostStorage.set(KEYS.recent, recentIds);
+    await hostStorage.set(KEYS.tabs, openTabs);
     if (activeFileId !== state.activeFileId) {
-      await idbStorage.set(KEYS.active, activeFileId);
+      await hostStorage.set(KEYS.active, activeFileId);
     }
   },
 }));

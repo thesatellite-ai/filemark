@@ -3,6 +3,8 @@
 // breaks, this page looks wrong. Keep it current with shipped features.
 // (The version is surfaced in the toolbar brand, not here — see TopBar.)
 
+import { BASICS } from "./markdownExamples";
+
 export const WELCOME_DOC = `---
 title: Welcome to Filemark
 description: A local-first viewer that renders markdown, JSON, CSV, and SQL/Prisma/DBML schemas in Chrome. Drop a file or open a folder to replace this page.
@@ -48,68 +50,27 @@ To open local files by double-clicking them in Finder/Explorer, visit \`chrome:/
 
 ## Code
 
-~~~typescript
-interface ViewerProps {
-  content: string;
-  file: FileRef;
-  storage?: StorageAdapter;
-  assets?: AssetResolver;
-}
-
-export function MDXViewer(props: ViewerProps) {
-  return <article className="fv-mdx-body">{/* … */}</article>;
-}
-~~~
+${BASICS.code}
 
 ## Math
 
-Inline: $E = mc^2$. Block:
-
-$$
-\\int_{-\\infty}^{\\infty} e^{-x^2} \\, dx = \\sqrt{\\pi}
-$$
+${BASICS.math}
 
 ## A datagrid from CSV
 
-\`\`\`csv type:status=status type:owner=avatar title="Try sorting / filtering"
-name,status,owner,score
-Parser,done,Ada,5
-Viewer,wip,Grace,4
-Docs,todo,Linus,3
-\`\`\`
+${BASICS.datagrid}
 
 ## Task list — try clicking these
 
-- [x] Ship the markdown viewer
-- [x] Ship JSON / CSV / schema viewers
-- [x] Per-site activation rules
-- [x] Emoji + math rendering
-- [ ] Your turn — drop a file to replace this page
+${BASICS.tasks}
 
 ## Callouts
 
-<callout type="note">
-
-A plain note. Use these to highlight important context.
-
-</callout>
-
-<callout type="danger">
-
-Danger styling for things users shouldn't miss.
-
-</callout>
+${BASICS.callouts}
 
 ## Collapsible details
 
-<details summary="Click to expand">
-
-Hidden content goes here. Markdown inside works **with blank lines**.
-
-- Bullet one
-- Bullet two
-
-</details>
+${BASICS.details}
 
 ## Keyboard shortcuts
 

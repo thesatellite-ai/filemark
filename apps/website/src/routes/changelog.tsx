@@ -224,7 +224,7 @@ const RELEASES: Release[] = [
       "Public site at khanakia.com/apps/filemark/",
       "Chrome Web Store listing in review",
       "Schema viewer falls back to highlighted source when a file can't be parsed",
-      "Desktop companion app (Electron) lands in apps/desktop on the repo",
+      "First experiment with a desktop app in the repo (since replaced by a new one, which you build from source)",
     ],
   },
   {
