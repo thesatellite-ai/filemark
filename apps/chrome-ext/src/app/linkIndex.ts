@@ -17,6 +17,10 @@
 //   [[Target|Display text]] → same, with custom anchor text
 //   [[some/path/Target]]    → not yet supported; treated as plain "Target"
 //
+// A host that resolves links itself (the desktop app) sets a `resolver`.
+// Then every kind of link counts, and each one is matched by the file it
+// really reaches instead of by name.
+//
 // Match strategy when answering backlinksFor:
 //
 //   1. By exact filename (case-insensitive, with or without .md / .mdx ext)
@@ -26,6 +30,17 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 import { create } from "zustand";
+import { extractLinks, type FoundLink } from "@filemark/mdx";
+
+/** One link of a document that reaches a file, by the host's rules. */
+export interface ResolvedLink {
+  fileId: string;
+  line: number;
+  display: string | null;
+}
+
+/** Gives the files a document's links reach. */
+export type LinkResolver = (fromFileId: string, links: FoundLink[]) => ResolvedLink[];
 
 interface OutboundLink {
   /** Raw target as written between [[ and ]] (text portion only). */
@@ -36,16 +51,27 @@ interface OutboundLink {
   line: number;
 }
 
-interface CacheCell {
+/** What the index keeps of one document. */
+export interface LinkCell {
   hash: string;
   links: OutboundLink[];
+  /** With a resolver: every link of the document, and the files they reach. */
+  found?: FoundLink[];
+  reaches?: ResolvedLink[];
   fileName: string;
   filePath: string;
   parsedAt: number;
 }
 
 interface LinkIndexState {
-  index: Record<string, CacheCell>;
+  index: Record<string, LinkCell>;
+  resolver: LinkResolver | null;
+  /** Turns on resolved links; null goes back to matching `[[Name]]` by name. */
+  setResolver(resolver: LinkResolver | null): void;
+  /** Resolves every document again, as when files came or went. */
+  reresolve(): void;
+  /** Many documents at once, in one update. Cells come from `linkCell`. */
+  indexFiles(cells: Map<string, LinkCell>, removed: Iterable<string>): void;
   indexFile(
     fileId: string,
     content: string,
@@ -74,18 +100,38 @@ interface LinkIndexState {
 
 export const useLinkIndex = create<LinkIndexState>((set, get) => ({
   index: {},
+  resolver: null,
+
+  setResolver(resolver) {
+    set({ resolver, index: {} });
+  },
+
+  reresolve() {
+    const { resolver, index } = get();
+    if (!resolver) return;
+    const next: Record<string, LinkCell> = {};
+    for (const id in index) {
+      const cell = index[id];
+      next[id] = { ...cell, reaches: resolver(id, cell.found ?? []) };
+    }
+    set({ index: next });
+  },
+
+  indexFiles(cells, removed) {
+    const { index } = get();
+    let next: Record<string, LinkCell> | null = null;
+    for (const [id, cell] of cells) {
+      if (index[id]?.hash !== cell.hash) (next ??= { ...index })[id] = cell;
+    }
+    for (const id of removed) {
+      if (id in (next ?? index)) delete (next ??= { ...index })[id];
+    }
+    if (next) set({ index: next });
+  },
 
   indexFile(fileId, content, fileName, filePath) {
-    const hash = fnv1a(content);
-    const prev = get().index[fileId];
-    if (prev && prev.hash === hash) return;
-    const links = parseWikilinks(content);
-    set((s) => ({
-      index: {
-        ...s.index,
-        [fileId]: { hash, links, fileName, filePath, parsedAt: Date.now() },
-      },
-    }));
+    const cell = makeCell(get().index[fileId], fileId, content, fileName, filePath, get().resolver);
+    if (cell) set((s) => ({ index: { ...s.index, [fileId]: cell } }));
   },
 
   removeFile(fileId) {
@@ -115,6 +161,19 @@ export const useLinkIndex = create<LinkIndexState>((set, get) => ({
     for (const fromFileId in index) {
       if (fromFileId === targetFileId) continue;
       const cell = index[fromFileId];
+      if (cell.reaches) {
+        const link = cell.reaches.find((l) => l.fileId === targetFileId);
+        if (link) {
+          out.push({
+            fromFileId,
+            fromFileName: cell.fileName,
+            fromFilePath: cell.filePath,
+            line: link.line,
+            display: link.display,
+          });
+        }
+        continue;
+      }
       for (const link of cell.links) {
         const t = link.target.trim();
         const tNorm = stripExt(t).toLowerCase();
@@ -133,6 +192,29 @@ export const useLinkIndex = create<LinkIndexState>((set, get) => ({
     return out;
   },
 }));
+
+/** A document's cell, made with the present resolver. Apart from the store,
+ *  so a host reading many files can make each one as it arrives. */
+export function linkCell(fileId: string, content: string, fileName: string, filePath: string): LinkCell {
+  return makeCell(undefined, fileId, content, fileName, filePath, useLinkIndex.getState().resolver)!;
+}
+
+/** A new cell, or null when the text is the same as before. */
+function makeCell(
+  prev: LinkCell | undefined,
+  fileId: string,
+  content: string,
+  fileName: string,
+  filePath: string,
+  resolver: LinkResolver | null
+): LinkCell | null {
+  const hash = fnv1a(content);
+  if (prev && prev.hash === hash) return null;
+  const base = { hash, fileName, filePath, parsedAt: Date.now() };
+  if (!resolver) return { ...base, links: parseWikilinks(content) };
+  const found = extractLinks(content);
+  return { ...base, links: [], found, reaches: resolver(fileId, found) };
+}
 
 // ─────────────────────────────────────────────────────────────────────────
 // Wikilink parser — fast forward scan, ignores fenced code blocks so a

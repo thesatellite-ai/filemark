@@ -30,6 +30,7 @@ import {
   ALL_FORMATS,
   JSON_THEMES,
   getShortcutCode,
+  shortcutCodeOf,
   type FormatId,
   type ShortcutId,
   type JsonThemeId,
@@ -126,9 +127,12 @@ export function OptionsApp() {
 export function OptionsPanel({
   hidden = [],
   initial = "formats",
+  capture,
 }: {
   hidden?: SectionId[];
   initial?: SectionId;
+  /** A shortcut to show ready for its new key, as when Help sends a click on it. */
+  capture?: ShortcutId;
 }) {
   const [active, setActive] = useState<SectionId>(initial);
   return (
@@ -178,7 +182,7 @@ export function OptionsPanel({
         {active === "remote" && <RemoteUrlsSection />}
         {active === "siterules" && <SiteRulesSection />}
         {active === "json" && <JsonSection />}
-        {active === "shortcuts" && <ShortcutsSection />}
+        {active === "shortcuts" && <ShortcutsSection capture={capture} />}
         {active === "help" && <HelpSection />}
         {active === "recovery" && <RecoverySection />}
         {active === "reset" && <DangerZone />}
@@ -250,10 +254,37 @@ function SidebarSection() {
         <Row label="Folders on top" hint="Group folders before files (like macOS Finder). Off: folders and files are mixed, sorted by name.">
           <Toggle
             checked={s.foldersFirst}
-            onChange={(v) => void patch({ sidebar: { foldersFirst: v } })}
+            onChange={(v) => void patch({ sidebar: { ...s, foldersFirst: v } })}
             label={s.foldersFirst ? "On" : "Off"}
           />
         </Row>
+        {getHost().sidebar && (
+          <>
+            <Row label="Preview tab" hint="One click on a file shows it in a tab with slanted text, which the next click reuses. A double click keeps it. Off: every click opens a tab.">
+              <Toggle
+                checked={s.previewTabs}
+                onChange={(v) => void patch({ sidebar: { ...s, previewTabs: v } })}
+                label={s.previewTabs ? "On" : "Off"}
+              />
+            </Row>
+            <Row label="Follow the shown file" hint="The tree opens to the file that is shown and scrolls to it.">
+              <Toggle
+                checked={s.followFile}
+                onChange={(v) => void patch({ sidebar: { ...s, followFile: v } })}
+                label={s.followFile ? "On" : "Off"}
+              />
+            </Row>
+          </>
+        )}
+        {getHost().DocumentBar && (
+          <Row label="Breadcrumbs" hint="The line above the document: folder › directory › file › heading. Each part opens a list of its neighbours.">
+            <Toggle
+              checked={settings.breadcrumbs}
+              onChange={(v) => void patch({ breadcrumbs: v })}
+              label={settings.breadcrumbs ? "On" : "Off"}
+            />
+          </Row>
+        )}
       </div>
     </section>
   );
@@ -293,6 +324,7 @@ function FormatsSection() {
                 checked={enabled}
                 onChange={(v) => setFormat(id, v)}
                 label={enabled ? "Enabled" : "Disabled"}
+                title={`${meta.label} files are ${enabled ? "on" : "off"}. Click to turn them ${enabled ? "off" : "on"}.`}
               />
             </label>
           );
@@ -616,7 +648,7 @@ function JsonSection() {
         subtitle="Customize how @uiw/react-json-view renders your JSON / JSONC files."
       />
       <div className="space-y-5">
-        <Row label="Theme" hint="'Auto' tracks the app's light/dark mode.">
+        <Row label="Theme" hint="'Same as the app' follows the app's light or dark theme.">
           <NativeSelect
             value={j.theme}
             onChange={(e) => patchJson({ theme: e.target.value as JsonThemeId })}
@@ -624,7 +656,7 @@ function JsonSection() {
           >
             {JSON_THEMES.map((t) => (
               <option key={t} value={t}>
-                {t}
+                {t === "auto" ? "Same as the app" : t}
               </option>
             ))}
           </NativeSelect>
@@ -740,13 +772,28 @@ function JsonSection() {
 
 /* ─── Shortcuts ────────────────────────────────────────────────────────── */
 
-function ShortcutsSection() {
+function ShortcutsSection({ capture }: { capture?: ShortcutId }) {
   const settings = useSettings((s) => s.settings);
   const setShortcut = useSettings((s) => s.setShortcut);
   const setShortcutBinding = useSettings((s) => s.setShortcutBinding);
   const setAll = useSettings((s) => s.setAllShortcutsDisabled);
   const [labels, setLabels] = useState<KeyboardLabels | null>(null);
-  const [capturingId, setCapturingId] = useState<ShortcutId | null>(null);
+  // A shortcut handed in starts out waiting for its new key, when it can take one.
+  const [capturingId, setCapturingId] = useState<ShortcutId | null>(() =>
+    capture &&
+    !settings.allShortcutsDisabled &&
+    ALL_SHORTCUTS.some((s) => s.id === capture && s.defaultCode !== null)
+      ? capture
+      : null,
+  );
+
+  // ...and is scrolled into view.
+  useEffect(() => {
+    if (!capture) return;
+    document
+      .querySelector(`[data-shortcut="${capture}"]`)
+      ?.scrollIntoView({ block: "center" });
+  }, [capture]);
 
   useEffect(() => {
     let cancelled = false;
@@ -765,7 +812,9 @@ function ShortcutsSection() {
     const onKey = (e: KeyboardEvent) => {
       // Cancel keys
       if (e.key === "Escape") {
+        // Only the capture ends; the page around it stays open.
         e.preventDefault();
+        e.stopPropagation();
         setCapturingId(null);
         return;
       }
@@ -785,11 +834,8 @@ function ShortcutsSection() {
       }
       e.preventDefault();
       e.stopPropagation();
-      const usesMod = e.metaKey || e.ctrlKey;
-      const usesShift = e.shiftKey;
-      const next =
-        (usesMod ? "Mod+" : "") + (usesShift ? "Shift+" : "") + e.code;
-      void setShortcutBinding(capturingId, next);
+      // ⌘/Ctrl, ⌥ Option and Shift all count, by key position.
+      void setShortcutBinding(capturingId, shortcutCodeOf(e));
       setCapturingId(null);
     };
     window.addEventListener("keydown", onKey, true);
@@ -849,9 +895,12 @@ function ShortcutsSection() {
             : (code ?? s.chord);
           // jumpToTab is range-bound, not single-key — disable rebind for it.
           const rebindable = s.defaultCode !== null;
+          // A fixed key of the host (the desktop app's menu) on the same key.
+          const hostClash = code && enabled ? getHost().text.keyClash?.(code) : undefined;
           return (
             <div
               key={s.id}
+              data-shortcut={s.id}
               className={`hover:bg-muted/50 flex items-center gap-3 rounded-md px-3 py-2 text-sm ${effective ? "" : "opacity-50"}`}
             >
               <div className="min-w-0 flex-1">
@@ -862,6 +911,11 @@ function ShortcutsSection() {
                 {conflicts.length > 0 && (
                   <div className="mt-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
                     Conflicts with: {conflicts.join(", ")}
+                  </div>
+                )}
+                {hostClash && (
+                  <div className="mt-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                    {hostClash}
                   </div>
                 )}
               </div>
@@ -1248,12 +1302,15 @@ function Toggle({
   checked,
   onChange,
   label,
+  title,
   disabled,
   invert,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
+  /** What the switch does, on hover; the label when left out. */
+  title?: string;
   disabled?: boolean;
   invert?: boolean;
 }) {
@@ -1272,7 +1329,7 @@ function Toggle({
         "relative inline-flex h-4 w-7 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 " +
         (on ? "bg-primary" : "bg-muted border")
       }
-      title={label}
+      title={title ?? label}
     >
       <span
         className={

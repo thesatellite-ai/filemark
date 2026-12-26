@@ -9,12 +9,28 @@ declare global {
 
 export const bridge = window.filemarkDesktop;
 
+/** What `attempt` started and which errors it showed while the command line
+ *  runs a palette entry, so it can wait for the work and report how it went. */
+export interface AttemptWatch {
+  pending: Set<Promise<unknown>>;
+  errors: string[];
+}
+
+let watch: AttemptWatch | null = null;
+
+export function watchAttempts(next: AttemptWatch | null): void {
+  watch = next;
+}
+
 /** Runs a bridge call and shows its error to the user. */
-export async function attempt<T>(work: Promise<T>): Promise<T | undefined> {
-  try {
-    return await work;
-  } catch (err) {
-    useWindow.getState().notify(err instanceof Error ? err.message : String(err));
+export function attempt<T>(work: Promise<T>): Promise<T | undefined> {
+  const seen = watch;
+  const done = work.catch((err: unknown) => {
+    const text = err instanceof Error ? err.message : String(err);
+    seen?.errors.push(text);
+    useWindow.getState().notify(text);
     return undefined;
-  }
+  });
+  seen?.pending.add(done);
+  return done;
 }

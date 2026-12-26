@@ -4,10 +4,13 @@ import { codesOf } from "@/app/shellCommands";
 import { useLibrary } from "@/app/store";
 import { MENU_COMMANDS } from "../../src/shared/menuCommands";
 import type { Project } from "../../src/shared/contract";
+import type { WindowView } from "../../src/shared/requests/content";
 import { bridge } from "../../src/renderer/src/bridge";
 import { allCommands, commandById, commandsPage, GROUPS, runCommand, titleOf } from "../../src/renderer/src/commands";
 import { keysOf, listenForKeys } from "../../src/renderer/src/keys";
+import type { ListPage } from "../../src/renderer/src/palette";
 import { useWindow } from "../../src/renderer/src/windowState";
+import { contentRequests } from "../../src/renderer/src/requests/content";
 
 const project: Project = { id: "p1", name: "Field notes", folders: [], addedAt: 0, lastOpenedAt: null };
 const repeated = (values: string[]): string[] => values.filter((v, i) => values.indexOf(v) !== i);
@@ -114,5 +117,75 @@ describe("keys", () => {
     expect(useWindow.getState().overlay).toBeNull();
     expect(keysOf(commandById("sidebar")!)).toHaveLength(1);
     expect(keysOf(commandById("new-project")!)).toEqual([]);
+  });
+});
+
+describe("keys for files and projects", () => {
+  const withFiles = (): void => {
+    const file = (id: string, path: string) => ({ id, name: path, ext: "md", path, folderId: "f1", size: 1 });
+    useLibrary.setState({ files: { a: file("a", "plan.md"), b: file("b", "notes.md") }, folders: { f1: { id: "f1", name: "docs", handleId: "f1", addedAt: 0 } }, openTabs: ["a"], activeFileId: "a", recentIds: [] });
+  };
+  const shownPage = (): ListPage => {
+    const overlay = useWindow.getState().overlay;
+    if (overlay?.kind !== "palette" || !overlay.page || "prompt" in overlay.page) throw new Error("no list is shown");
+    return overlay.page;
+  };
+
+  it("⌘P goes to a file, ⌃R switches projects, and plain R is still its own key", () => {
+    withFiles();
+    press("KeyP", { metaKey: true });
+    expect(shownPage().placeholder).toBe("Go to file…");
+    useWindow.setState({ overlay: null });
+    press("KeyR", { ctrlKey: true });
+    expect(shownPage().placeholder).toBe("Switch to project…");
+    // Without the keyboard's own labels a key shows as its code.
+    expect(keysOf(commandById("switch-project")!)).toEqual(["⌃KeyR"]);
+    expect(keysOf(commandById("go-to-file")!)).toEqual(["⌘KeyP"]);
+  });
+
+  it("⌃R is no other command's key, fixed or from the settings", () => {
+    const ctrlR = allCommands().filter((c) => codesOf(c, DEFAULT_SETTINGS).some((code) => sameOrder(code) === sameOrder("Ctrl+KeyR")));
+    expect(ctrlR.map((c) => c.id)).toEqual(["switch-project"]);
+  });
+
+  it("Go to file takes :line, name:line, @heading and >command", async () => {
+    withFiles();
+    const page = commandById("go-to-file")!.page!() as ListPage;
+    expect(page.route?.("plan")).toBeUndefined();
+    expect(page.route?.(">reload")?.query).toBe("reload");
+    expect(page.route?.(">x")?.page).toBe(commandsPage);
+    expect(page.route?.("@build")?.page.placeholder).toBe("Go to heading…");
+    const line = page.route?.(":120")!;
+    const openLocation = vi.fn(async () => undefined);
+    useLibrary.setState({ openLocation });
+    const [goToLine] = await line.page.load();
+    await goToLine!.run!();
+    expect(openLocation).toHaveBeenCalledWith("a", { line: 120 });
+    const named = page.route?.("notes:7")!;
+    expect(named.query).toBe("notes");
+    const rows = await named.page.load();
+    await rows.find((r) => r.id === "b")!.run!();
+    expect(openLocation).toHaveBeenCalledWith("b", { line: 7 });
+  });
+});
+
+describe("the sidebar in reading mode", () => {
+  beforeEach(() => useLibrary.setState({ sidebarOpen: true, readingMode: true }));
+
+  it("⌘J and the top bar button leave reading mode and show it", () => {
+    expect(titleOf(commandById("sidebar")!)).toBe("Show sidebar");
+    runCommand(commandById("sidebar")!);
+    expect(useLibrary.getState()).toMatchObject({ readingMode: false, sidebarOpen: true });
+    expect(titleOf(commandById("sidebar")!)).toBe("Hide sidebar");
+    runCommand(commandById("sidebar")!);
+    expect(useLibrary.getState()).toMatchObject({ readingMode: false, sidebarOpen: false });
+  });
+
+  it("the command line agrees with the window", async () => {
+    const shown = async (): Promise<boolean> => ((await contentRequests["view.show"]({ ask: "view.show" } as never)) as WindowView).sidebar;
+    expect(await shown()).toBe(false);
+    await contentRequests["view.set"]({ ask: "view.set", name: "sidebar", value: "on" } as never);
+    expect(useLibrary.getState()).toMatchObject({ readingMode: false, sidebarOpen: true });
+    expect(await shown()).toBe(true);
   });
 });

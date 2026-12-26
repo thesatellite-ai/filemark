@@ -1,5 +1,7 @@
 export interface Heading {
   line: number;
+  /** 1 for "#", up to 6. */
+  level: number;
   text: string;
 }
 
@@ -23,10 +25,10 @@ export function findHeadings(text: string): Heading[] {
       continue;
     }
     if (fence !== null) continue;
-    const atx = /^ {0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/.exec(line);
-    if (atx) out.push({ line: i + 1, text: plain(atx[1]!) });
+    const atx = /^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/.exec(line);
+    if (atx) out.push({ line: i + 1, level: atx[1]!.length, text: plain(atx[2]!) });
     else if (i > start && /^ {0,3}(=+|-{2,})\s*$/.test(line) && /^\s{0,3}[^\s>|#*-]/.test(lines[i - 1]!)) {
-      out.push({ line: i, text: plain(lines[i - 1]!) });
+      out.push({ line: i, level: line.trim()[0] === "=" ? 1 : 2, text: plain(lines[i - 1]!) });
     }
   }
   return out;

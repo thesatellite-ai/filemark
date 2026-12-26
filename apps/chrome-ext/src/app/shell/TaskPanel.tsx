@@ -60,17 +60,8 @@ import { TaskDetailSheet } from "@filemark/mdx";
 import { getHost } from "../host";
 import { useLibrary } from "../store";
 import { useTaskIndex } from "../taskIndex";
+import { FILTER_TABS, TASK_SORT } from "../taskViews";
 import { cn } from "@/lib/utils";
-
-/** Smart filter tab → predicate expression. */
-const FILTER_TABS: Array<{ id: string; label: string; filter: string }> = [
-  { id: "all", label: "All", filter: "" },
-  { id: "open", label: "Open", filter: "is:open" },
-  { id: "today", label: "Today", filter: "is:today" },
-  { id: "week", label: "This week", filter: "is:today OR is:tomorrow OR is:upcoming" },
-  { id: "overdue", label: "Overdue", filter: "is:overdue" },
-  { id: "blocked", label: "Blocked", filter: "is:blocked" },
-];
 
 const GROUP_OPTIONS: Array<{ id: GroupBy | ""; label: string }> = [
   { id: "", label: "(flat)" },
@@ -106,7 +97,7 @@ export function TaskPanel() {
       for (const t of tasks) sources.set(t, { fileId, path, line: (t.line ?? 0) + lineOffset });
     }
     // Sorted once here. Filters and groups keep the order.
-    return { sources, sorted: sortTasks([...sources.keys()], "priority:asc,due:asc,text:asc") };
+    return { sources, sorted: sortTasks([...sources.keys()], TASK_SORT) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, fileCount]);
 
@@ -259,7 +250,7 @@ export function TaskPanel() {
           {items.length === 0 ? (
             <div className="text-muted-foreground mx-auto mt-8 max-w-[220px] text-center text-xs italic">
               {sorted.length > 0
-                ? "No tasks match the current filter."
+                ? "No tasks match. Click All, or clear the search box."
                 : progress
                   ? "Looking for tasks…"
                   : getHost().text.noTasks}

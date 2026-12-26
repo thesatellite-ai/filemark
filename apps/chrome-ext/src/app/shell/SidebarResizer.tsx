@@ -9,19 +9,31 @@ import { useLibrary } from "../store";
  * Double-click → resets to the default 256px width.
  *
  * The handle is full-height + has an extended invisible hit area on the
- * right edge so the user doesn't have to pixel-hunt. While dragging we
- * lock the document cursor + disable text selection, then restore on
- * pointerup.
+ * right edge so the user doesn't have to pixel-hunt. While dragging, a
+ * see-through layer over the whole window shows the resize cursor and keeps
+ * text from being selected; it is removed on pointerup.
  */
+
+/** The layer over the window during a drag. A style on `body` would do the
+ *  same, but setting it restyles the whole shown document, which takes a
+ *  noticeable pause with a long one. */
+function dragLayer(): HTMLDivElement {
+  const layer = document.createElement("div");
+  layer.style.cssText = "position:fixed;inset:0;z-index:2147483647;cursor:col-resize;user-select:none";
+  return document.body.appendChild(layer);
+}
 export function SidebarResizer() {
   const sidebarWidth = useLibrary((s) => s.sidebarWidth);
   const setSidebarWidth = useLibrary((s) => s.setSidebarWidth);
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+  const layerRef = useRef<HTMLDivElement | null>(null);
 
   const onPointerMove = useCallback(
     (e: PointerEvent) => {
       const drag = dragRef.current;
       if (!drag) return;
+      // Only once it moves: a click or double-click stays on the handle.
+      layerRef.current ??= dragLayer();
       const dx = e.clientX - drag.startX;
       setSidebarWidth(drag.startWidth + dx);
     },
@@ -30,8 +42,8 @@ export function SidebarResizer() {
 
   const stopDragging = useCallback(() => {
     dragRef.current = null;
-    document.body.style.cursor = "";
-    document.body.style.userSelect = "";
+    layerRef.current?.remove();
+    layerRef.current = null;
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", stopDragging);
   }, [onPointerMove]);
@@ -43,8 +55,6 @@ export function SidebarResizer() {
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     dragRef.current = { startX: e.clientX, startWidth: sidebarWidth };
-    document.body.style.cursor = "col-resize";
-    document.body.style.userSelect = "none";
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", stopDragging);
   };

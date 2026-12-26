@@ -4,7 +4,18 @@ export type Page = ListPage | PromptPage;
 export interface ListPage {
   placeholder: string;
   empty?: string;
+  /** One quiet line under the input. */
+  note?(): string | undefined;
   load(): Choice[] | Promise<Choice[]>;
+  /** Hands what is typed to another list, by its first letters (">" for
+   *  commands). Undefined: this list filters it. */
+  route?(query: string): Routed | undefined;
+}
+
+/** Another list, and what is left of the typed text for it. */
+export interface Routed {
+  page: ListPage;
+  query: string;
 }
 
 export interface PromptPage {
@@ -25,6 +36,8 @@ export interface Choice {
   /** Short note at the right, such as "open". */
   mark?: string;
   keys?: string[];
+  /** One line under the list about the marked entry. */
+  explain?: string;
   /** Selected when the list opens. */
   preselect?: boolean;
   /** Stays at the end of the list whatever is typed. */

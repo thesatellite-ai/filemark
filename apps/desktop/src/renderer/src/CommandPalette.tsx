@@ -75,10 +75,15 @@ function List({ page, onBack, onPick }: { page: ListPage; onBack?: () => void; o
   const [selected, setSelected] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   const projectsRev = useWindow((s) => s.projectsRev);
+  const [note] = useState(() => page.note?.());
+  // ">", "@" or ":120" may hand the typed text to another list.
+  const routed = useMemo(() => page.route?.(query), [page, query]);
+  const shown = routed?.page ?? page;
+  const shownQuery = routed?.query ?? query;
 
   useEffect(() => {
     let stale = false;
-    void Promise.resolve(page.load()).then((loaded) => {
+    void Promise.resolve(shown.load()).then((loaded) => {
       if (stale) return;
       setChoices(loaded);
       setSelected((now) => (loaded.some((c) => c.id === now) ? now : ((loaded.find((c) => c.preselect) ?? loaded[0])?.id ?? "")));
@@ -86,10 +91,15 @@ function List({ page, onBack, onPick }: { page: ListPage; onBack?: () => void; o
     return () => {
       stale = true;
     };
-  }, [page, projectsRev]);
+  }, [shown, projectsRev]);
 
-  const rows = useMemo(() => rank(choices ?? [], query), [choices, query]);
-  const typed = query.trim() !== "";
+  const rows = useMemo(() => rank(choices ?? [], shownQuery), [choices, shownQuery]);
+  const typed = shownQuery.trim() !== "";
+  const explain = rows.find((r) => r.id === selected)?.explain;
+  // While typing, the best match is selected.
+  useEffect(() => {
+    if (typed) setSelected(rows[0]?.id ?? "");
+  }, [rows, typed]);
 
   // Groups are only for browsing. While typing, the best match comes first.
   const groups = useMemo(() => {
@@ -113,7 +123,6 @@ function List({ page, onBack, onPick }: { page: ListPage; onBack?: () => void; o
           className="h-9 py-0 text-[13px]"
           onValueChange={(next) => {
             setQuery(next);
-            setSelected(rank(choices ?? [], next)[0]?.id ?? "");
             listRef.current?.scrollTo({ top: 0 });
           }}
           onKeyDown={(e) => {
@@ -123,9 +132,10 @@ function List({ page, onBack, onPick }: { page: ListPage; onBack?: () => void; o
           }}
         />
       </div>
+      {note && !typed && <p className="text-muted-foreground border-b px-3 py-1.5 text-[11px]">{note}</p>}
       <CommandList ref={listRef} className="max-h-[min(60vh,420px)] scroll-py-7 p-1">
-        {choices && rows.every((r) => r.always) && typed && (
-          <p className="text-muted-foreground px-2 py-3 text-xs">{page.empty ?? "Nothing found."}</p>
+        {choices && rows.every((r) => r.always) && (typed || routed) && (
+          <p className="text-muted-foreground px-2 py-3 text-xs">{shown.empty ?? "Nothing found."}</p>
         )}
         {groups.map(({ name, rows: inGroup }) => (
           <CommandGroup key={name || "all"} heading={name || undefined} className="p-0 [&_[cmdk-group-heading]]:text-[11px]">
@@ -135,6 +145,7 @@ function List({ page, onBack, onPick }: { page: ListPage; onBack?: () => void; o
           </CommandGroup>
         ))}
       </CommandList>
+      {explain && <p className="text-muted-foreground truncate border-t px-3 py-1.5 text-[11px]">{explain}</p>}
     </Command>
   );
 }

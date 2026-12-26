@@ -124,13 +124,15 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
         host.topBarClassName,
       )}
     >
-      <div className="flex shrink-0 items-center gap-1">
+      {/* A host start (the project switcher) can shorten its name, so that
+          group may shrink; the plain brand keeps its width. */}
+      <div className={cn("flex items-center gap-1", TopBarStart ? "min-w-0" : "shrink-0")}>
         {/* Library/multi-file controls (sidebar toggle, Open Folder, reveal-in-
             sidebar) are hidden in the injected file:// viewer: it shows a single
             file with the sidebar collapsed, so they have nothing to act on. */}
         {!isInjectMode() && (
           <IconBtn
-            onClick={toggleSidebar}
+            onClick={host.toggleSidebar ?? toggleSidebar}
             title="Toggle sidebar (⌘B)"
             aria-label="Toggle sidebar"
           >
@@ -161,7 +163,9 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
         )}
       </div>
 
-      <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
+      {/* Room for the star and file actions, so they never slide under the
+          buttons beside them when the bar is narrow. */}
+      <div className={cn("flex flex-1 items-center justify-center gap-1.5", activeFile ? "min-w-16" : "min-w-0")}>
         {activeFile && (
           <>
             <span
@@ -202,6 +206,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
           }
           aria-label="Revision mode"
           aria-pressed={revisionTracked}
+          fold="wide"
           className={cn(revisionTracked && "bg-accent text-accent-foreground")}
         >
           <History
@@ -212,6 +217,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
           onClick={toggleNotesPanel}
           title="AI notes — highlight text to add review notes"
           aria-label="Notes panel"
+          fold="narrow"
           className={cn(notesOpen && "bg-accent text-accent-foreground")}
         >
           <StickyNote className="size-4" />
@@ -283,6 +289,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
               }
               aria-label="GitHub preview"
               aria-pressed={viewMode === "github"}
+              fold="wide"
               className={cn(
                 viewMode === "github" && "bg-accent text-accent-foreground",
               )}
@@ -303,6 +310,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
             onClick={toggleReadingMode}
             title={readingMode ? "Exit reading mode (⇧F)" : "Reading mode (⇧F)"}
             aria-label="Reading mode"
+            fold="wide"
             className={cn(readingMode && "bg-accent text-accent-foreground")}
           >
             <BookOpen className="size-4" />
@@ -322,7 +330,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
         )}
 
         {/* Divider between per-file actions and app-level controls. */}
-        <span className="bg-border mx-1 h-5 w-px" aria-hidden />
+        <span className="bg-border mx-1 h-5 w-px" aria-hidden data-fold="narrow" />
 
         {/* ── GLOBAL / app controls: act on the library or the whole app, not the
             active document. ── */}
@@ -372,6 +380,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
         <IconBtn
           onClick={host.openHelp ?? (() => host.openExternal(LINKS.issues))}
           title={host.openHelp ? "Help" : "Report an issue / get support"}
+          fold="wide"
           aria-label={
             host.openHelp ? "Help" : "Report an issue or get support on GitHub"
           }
@@ -411,34 +420,44 @@ function IconBtn({
   title,
   "aria-label": ariaLabel,
   className,
+  fold,
 }: {
   children: React.ReactNode;
   onClick?: () => void;
   title?: string;
   "aria-label"?: string;
   className?: string;
+  /**
+   * Marks a button a host may hide when its bar is narrow ("wide" goes
+   * first, "narrow" later). Only a host that can still reach it another way
+   * (a command palette) hides it; the mark alone changes nothing.
+   */
+  fold?: "wide" | "narrow";
 }) {
+  // The host may run another key than the one written in the title.
+  const shown = (title && getHost().buttonTitle?.(ariaLabel ?? title, title)) || title;
   const button = (
     <Button
       variant="ghost"
       size="sm"
       className={cn("size-7 p-0", className)}
       onClick={onClick}
+      data-fold={shown ? undefined : fold}
       // Native `title=` kept too for screen-reader / right-click-info
       // discoverability; the Base UI Tooltip provides the visible UX.
-      title={title}
+      title={shown}
       aria-label={ariaLabel ?? title}
     >
       {children}
     </Button>
   );
-  if (!title) return button;
+  if (!shown) return button;
   // Prefer children over `render={…}` for the trigger — see CLAUDE.md
   // base-ui quirks (render with a nested component throws #31).
   return (
     <Tooltip>
-      <TooltipTrigger>{button}</TooltipTrigger>
-      <TooltipContent>{title}</TooltipContent>
+      <TooltipTrigger data-fold={fold}>{button}</TooltipTrigger>
+      <TooltipContent>{shown}</TooltipContent>
     </Tooltip>
   );
 }

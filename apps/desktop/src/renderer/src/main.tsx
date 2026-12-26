@@ -13,30 +13,48 @@ import "katex/dist/katex.min.css";
 import type { WindowEvent } from "../../shared/contract";
 import { bridge } from "./bridge";
 import { rememberClosedTabs } from "./closedTabs";
+import { keepPanesFilled, keepSideViews, openBeside } from "./split";
+import { trackTabUse } from "./TabSwitcher";
+import { watchUnread } from "./unread";
 import { commandById, runCommand } from "./commands";
+import { groupsChanged } from "./groups";
 import { createHost, settingChanged } from "./host";
 import { listenForKeys, loadKeyLabels } from "./keys";
 import { applySnapshots, collapseNewFolders, fileId, keepSessionSaved, prepareLibrary } from "./library";
+import { keepButtonTitles } from "./helpTips";
+import { tellWhatIsNew } from "./whatsNew";
 import { handleLinks } from "./links";
+import { jumpOnItsWay } from "./jumps";
+import { filesChanged, searchResults } from "./find/panel";
 import { Overlays } from "./Overlays";
 import { Notice } from "./Notice";
 import { StartWindow } from "./StartWindow";
 import { keepTasksIndexed } from "./projectTasks";
+import { answerRequest } from "./requests";
 import { useWindow } from "./windowState";
+import { startReading } from "./reading";
 
 function onEvent(event: WindowEvent): void {
   const library = useLibrary.getState();
   switch (event.type) {
     case "files-changed":
       applySnapshots(event.folders, { all: false, changes: event.changes });
+      filesChanged(event.changes);
+      break;
+    case "search-results":
+      searchResults(event.batch);
       break;
     case "project-changed":
       useWindow.setState({ project: event.project });
       applySnapshots(event.folders, { all: true });
       break;
-    case "open-file":
-      void library.openLocation(fileId(event.file), event.target);
+    case "open-file": {
+      const { beside, ...target } = event.target;
+      if (target.line !== undefined || target.heading !== undefined) jumpOnItsWay();
+      if (beside) void openBeside(fileId(event.file), target, event.file);
+      else void library.openLocation(fileId(event.file), target);
       break;
+    }
     case "close-tab":
       void library.closeTab(fileId(event.file));
       break;
@@ -48,9 +66,15 @@ function onEvent(event: WindowEvent): void {
     case "projects-changed":
       useWindow.setState((s) => ({ projectsRev: s.projectsRev + 1 }));
       break;
+    case "groups-changed":
+      groupsChanged(event.session, event.switched);
+      break;
     case "settings-changed":
       if (event.key === "theme") void library.hydrateTheme();
       else settingChanged(event.key);
+      break;
+    case "request":
+      void answerRequest(event.id, event.request);
       break;
   }
 }
@@ -81,7 +105,12 @@ async function start(): Promise<void> {
     collapseNewFolders(useLibrary.getState().files);
     keepSessionSaved();
     rememberClosedTabs();
+    keepPanesFilled();
+    keepSideViews();
+    trackTabUse();
+    void watchUnread();
     keepTasksIndexed();
+    startReading();
     useSettings.subscribe((now, before) => {
       if (now.settings.formats !== before.settings.formats) applySnapshots([], { all: false });
     });
@@ -91,6 +120,8 @@ async function start(): Promise<void> {
   handleLinks();
   await loadKeyLabels();
   listenForKeys();
+  keepButtonTitles();
+  void tellWhatIsNew(version);
   // Events wait in the main process until someone listens.
   bridge.onEvent(onEvent);
   createRoot(document.getElementById("root")!).render(

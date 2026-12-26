@@ -1,117 +1,72 @@
-export interface CommandHelp {
+import type { CommandSpec } from "./spec";
+
+/** Options every command takes. */
+export const COMMON_OPTIONS = {
+  json: "Print {\"ok\":true,\"data\":…} or {\"ok\":false,\"error\":{\"code\",\"message\"}}.",
+  help: "Help and examples for a command (also -h).",
+} as const;
+
+/** A command as plain data: what `help --json`, the app's Help page and the
+ *  skill's reference read. */
+export interface CommandData {
+  name: string;
+  /** "Project", "Group"… : what the Help page and the reference group it under. */
+  area: string;
   usage: string;
   summary: string;
-  details?: string[];
+  args: { name: string; summary: string; optional: boolean; many: boolean }[];
+  options: { name: string; value: string | null; summary: string; many: boolean }[];
+  details: string[];
+  output: string;
+  errors: string[];
   examples: string[];
 }
 
-const PROJECT_NOTE = "PROJECT is a name, an id, or a path inside the project (./docs). Left out, it is the project you are in.";
-const BACKGROUND = "--background   Don't bring the window to the front.";
+/** Commands of one word come first under "Basics"; the rest by their first word. */
+export function areaOf(name: string): string {
+  const [first, second] = name.split(" ");
+  return second ? first![0]!.toUpperCase() + first!.slice(1) : "Basics";
+}
 
-export const HELP: Record<string, CommandHelp> = {
-  status: {
-    usage: "filemark status",
-    summary: "Is the app running, and which projects are open",
-    details: ["Never starts the app."],
-    examples: ["filemark status", "filemark status --json"],
-  },
-  open: {
-    usage: "filemark open FILE[:LINE] [--heading TEXT] [--background]",
-    summary: "Show a file in its project's window",
-    details: [
-      "--heading TEXT Scroll to a heading, by its text or link name.",
-      BACKGROUND,
-      "Given a folder, opens it as a project and adds it if it is new.",
-    ],
-    examples: ["filemark open docs/PLAN.md", "filemark open docs/PLAN.md:120", 'filemark open docs/PLAN.md --heading "Build order"', "filemark open ."],
-  },
-  search: {
-    usage: "filemark search TEXT [--project PROJECT] [--limit N]",
-    summary: "Find text in a project's files and file names",
-    details: ["--limit N      Stop after N results (default 50).", PROJECT_NOTE],
-    examples: ['filemark search "build order"', "filemark search TODO --project site --limit 10 --json"],
-  },
-  files: {
-    usage: "filemark files [PROJECT]",
-    summary: "List the files Filemark can show in a project",
-    details: [PROJECT_NOTE],
-    examples: ["filemark files", "filemark files site --json"],
-  },
-  "project list": {
-    usage: "filemark project list",
-    summary: "List all projects",
-    examples: ["filemark project list", "filemark project list --json"],
-  },
-  "project add": {
-    usage: "filemark project add [FOLDER...] [--name NAME] [--no-open] [--background]",
-    summary: "Make a project and open it; it can have several folders, or none yet",
-    details: [
-      "--name NAME    Name to show (default: the first folder's name).",
-      "--no-open      Only add it.",
-      BACKGROUND,
-      "Needs a folder or a name. Folders can be added later: filemark folder add",
-      "Adding the same folders again gives back the project that has them.",
-    ],
-    examples: ["filemark project add .", "filemark project add ~/work/site ~/notes/site --name Site", 'filemark project add --name "Client work"'],
-  },
-  "project open": {
-    usage: "filemark project open [PROJECT] [--background]",
-    summary: "Open a project's window",
-    details: [BACKGROUND, PROJECT_NOTE],
-    examples: ["filemark project open site", "filemark project open ./docs"],
-  },
-  "project close": {
-    usage: "filemark project close [PROJECT]",
-    summary: "Close a project's window; its tabs are kept",
-    details: [PROJECT_NOTE],
-    examples: ["filemark project close site"],
-  },
-  "project rename": {
-    usage: "filemark project rename PROJECT NAME",
-    summary: "Change a project's name",
-    examples: ['filemark project rename site "Site docs"'],
-  },
-  "project remove": {
-    usage: "filemark project remove PROJECT",
-    summary: "Make Filemark forget a project; its folders are not touched",
-    details: ["Its saved tabs and settings are deleted."],
-    examples: ["filemark project remove site"],
-  },
-  "folder add": {
-    usage: "filemark folder add FOLDER [--project PROJECT]",
-    summary: "Add a folder to a project",
-    details: [PROJECT_NOTE],
-    examples: ["filemark folder add ~/notes/site --project site"],
-  },
-  "folder remove": {
-    usage: "filemark folder remove FOLDER [--project PROJECT]",
-    summary: "Take a folder out of a project; the folder is not touched",
-    details: ["A project keeps its name when its last folder is taken out.", PROJECT_NOTE],
-    examples: ["filemark folder remove ~/notes/site --project site"],
-  },
-  "tab list": {
-    usage: "filemark tab list [PROJECT]",
-    summary: "List a project's tabs",
-    details: [PROJECT_NOTE],
-    examples: ["filemark tab list", "filemark tab list site --json"],
-  },
-  "tab close": {
-    usage: "filemark tab close FILE",
-    summary: "Close a file's tab",
-    examples: ["filemark tab close docs/PLAN.md"],
-  },
+export function usageOf(spec: CommandSpec): string {
+  const args = (spec.args ?? []).map((a) => {
+    const word = a.many ? `${a.name}...` : a.name;
+    return a.optional ? `[${word}]` : word;
+  });
+  const opts = Object.entries(spec.options ?? {}).map(([name, o]) => `[--${name}${o.value ? ` ${o.value}` : ""}${o.many ? " ..." : ""}]`);
+  return ["filemark", spec.name, ...args, ...opts].join(" ");
+}
+
+export function commandData(spec: CommandSpec): CommandData {
+  return {
+    name: spec.name,
+    area: areaOf(spec.name),
+    usage: usageOf(spec),
+    summary: spec.summary,
+    args: (spec.args ?? []).map((a) => ({ name: a.name, summary: a.summary, optional: a.optional ?? false, many: a.many ?? false })),
+    options: Object.entries(spec.options ?? {}).map(([name, o]) => ({ name, value: o.value ?? null, summary: o.summary, many: o.many ?? false })),
+    details: spec.details ?? [],
+    output: spec.output,
+    errors: spec.errors ?? [],
+    examples: spec.examples,
+  };
+}
+
+const table = (rows: [string, string][]): string[] => {
+  const width = Math.max(...rows.map(([left]) => left.length)) + 2;
+  return rows.map(([left, right]) => `  ${left.padEnd(width)}${right}`);
 };
 
-export function overview(): string {
-  const width = Math.max(...Object.keys(HELP).map((k) => k.length)) + 2;
+export function overview(specs: readonly CommandSpec[]): string {
+  const areas = new Map<string, CommandSpec[]>();
+  for (const spec of specs) areas.set(areaOf(spec.name), [...(areas.get(areaOf(spec.name)) ?? []), spec]);
+  const width = Math.max(...specs.map((s) => s.name.length)) + 2;
   return [
     "Filemark: read your projects' documents.",
     "",
     "Usage: filemark COMMAND [options]",
     "",
-    "Commands:",
-    ...Object.entries(HELP).map(([name, h]) => `  ${name.padEnd(width)}${h.summary}`),
-    "",
+    ...[...areas].flatMap(([area, list]) => [`${area}:`, ...list.map((s) => `  ${s.name.padEnd(width)}${s.summary}`), ""]),
     "Options for every command:",
     "  --json      Print {\"ok\":true,\"data\":…} or {\"ok\":false,\"error\":…}",
     "  -h, --help  Help and examples for a command",
@@ -120,21 +75,32 @@ export function overview(): string {
     "  filemark project add .",
     "  filemark open docs/PLAN.md:120",
     "  filemark search \"build order\" --json",
+    "  filemark help --json",
     "",
     "Exit codes: 0 done, 1 failed, 2 wrong usage.",
   ].join("\n");
 }
 
-export function commandHelp(name: string): string {
-  const h = HELP[name]!;
+export function commandHelp(spec: CommandSpec): string {
+  const d = commandData(spec);
+  const args = d.args.map((a): [string, string] => [a.name, a.summary]);
+  const opts = d.options.map((o): [string, string] => [`--${o.name}${o.value ? ` ${o.value}` : ""}`, o.summary]);
+  opts.push(["--json", "Print the result as JSON."]);
   return [
-    `Usage: ${h.usage}`,
+    `Usage: ${d.usage}`,
     "",
-    `${h.summary}.`,
-    ...(h.details ? ["", ...h.details.map((d) => `  ${d}`)] : []),
-    "  --json         Print the result as JSON.",
+    `${d.summary}.`,
+    ...(args.length ? ["", "Arguments:", ...table(args)] : []),
+    "",
+    "Options:",
+    ...table(opts),
+    ...(d.details.length ? ["", ...d.details.map((line) => `  ${line}`)] : []),
+    "",
+    "Prints:",
+    `  ${d.output}`,
+    ...(d.errors.length ? ["", "Can go wrong:", ...d.errors.map((e) => `  ${e}`)] : []),
     "",
     "Examples:",
-    ...h.examples.map((e) => `  ${e}`),
+    ...d.examples.map((e) => `  ${e}`),
   ].join("\n");
 }

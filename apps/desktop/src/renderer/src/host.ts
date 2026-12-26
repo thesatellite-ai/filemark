@@ -3,12 +3,27 @@ import { getHost, type Host, type ValueStore } from "@/app/host";
 import type { RevisionStorageAdapter } from "@/app/revision";
 import type { Settings } from "@/app/settings";
 import type { StorageScope } from "../../shared/contract";
+import { fixedKeysOn, fixedKeyText } from "../../shared/features/keys";
+import { DESKTOP_SHORTCUT_TEXT } from "../../shared/shortcutText";
 import { attempt, bridge } from "./bridge";
 import { EmptyProject } from "./EmptyProject";
+import { groupTabBar } from "./GroupBar";
+import { openFile } from "./tabActions";
+import { markRead, useUnread } from "./unread";
+import { buttonTitle } from "./helpTips";
 import { addressOf, projectStorage, savedScroll } from "./library";
+import { StartWithHistory } from "./history";
+import { assetsFor, fileLinks } from "./links";
+import { projectTheme } from "./appearance";
 import { addToDraft } from "./projectDraft";
 import { PaletteButton, ProjectSwitcher } from "./ProjectSwitcher";
 import { useWindow } from "./windowState";
+import { FindBar } from "./find/FindBar";
+import { Breadcrumbs } from "./breadcrumbs/Breadcrumbs";
+import { SearchPanel } from "./find/SearchPanel";
+import { closePanel, openFolderSearch } from "./find/panel";
+import { toggleSidebar } from "./sidebar";
+import { splitParts } from "./split";
 
 const settingListeners = new Map<string, () => void>();
 
@@ -64,7 +79,8 @@ export function createHost(version: string, inProject: boolean): Host {
     },
     version: () => version,
     storage: projectStorage,
-    theme: globalValue<ThemeSettings>("theme"),
+    // A project can keep its own text size and widths.
+    theme: inProject ? projectTheme(globalValue<ThemeSettings>("theme")) : globalValue<ThemeSettings>("theme"),
     settings: globalValue<Settings>("settings"),
     revisions: projectValues,
     guard: () => projectValues,
@@ -72,6 +88,7 @@ export function createHost(version: string, inProject: boolean): Host {
     openSettings: () => useWindow.getState().show({ kind: "settings" }),
     openHelp: () => useWindow.getState().show({ kind: "help" }),
     ownsShortcuts: true,
+    buttonTitle,
     canPickFolder: () => true,
     async pickFolder() {
       await attempt(bridge.pickFolder());
@@ -88,6 +105,9 @@ export function createHost(version: string, inProject: boolean): Host {
       reveal: async (file) => void (await attempt(bridge.revealInFinder(addressOf(file)))),
       openInEditor: async (file) => void (await attempt(bridge.openInEditor(addressOf(file)))),
     },
+    fileLinks,
+    backlinksShown: 100,
+    assets: assetsFor,
     scroll: savedScroll,
     text: {
       openFolder: inProject ? "Add folder" : "Open folder",
@@ -98,16 +118,30 @@ export function createHost(version: string, inProject: boolean): Host {
       library: "project",
       formats: "Which kinds of files show up in your projects. The files themselves are not touched.",
       noTasks: "No tasks in this project yet. Any markdown line like “- [ ] Write the notes” is one.",
+      noMatches: "Nothing has that. Try fewer letters, or type @ to search one folder.",
+      keyClash: (code: string) => fixedKeysOn(code).map(fixedKeyText).join(" ") || undefined,
       settingsSubtitle: "Settings · shared by all windows",
-      shortcuts: {
-        nextTab: "Activate the next tab.",
-        closeTab: "Close the active tab. ⌘W does the same.",
-        jumpToTab: "Activate the tab at that position.",
-      },
+      shortcuts: DESKTOP_SHORTCUT_TEXT,
     },
-    topBarClassName: `[-webkit-app-region:drag] [&_button]:[-webkit-app-region:no-drag] ${insetTitleBar ? "pl-20" : ""}`,
-    TopBarStart: ProjectSwitcher,
+    // A narrow window hides the title bar buttons marked to fold; each one
+    // is still in the command palette.
+    topBarClassName: `[-webkit-app-region:drag] [&_button]:[-webkit-app-region:no-drag] max-[900px]:[&_[data-fold=wide]]:hidden max-sm:[&_[data-fold=narrow]]:hidden ${insetTitleBar ? "pl-20" : ""}`,
+    TopBarStart: inProject ? StartWithHistory : ProjectSwitcher,
+    toggleSidebar,
     TopBarActions: PaletteButton,
     EmptyView: EmptyProject,
+    ViewerOverlay: FindBar,
+    SidePanel: SearchPanel,
+    sidePanelPart: { name: "The search panel", close: closePanel },
+    DocumentBar: Breadcrumbs,
+    ...(inProject && { tabBar: groupTabBar, sidebar: projectSidebar, split: splitParts }),
   };
 }
+
+/** The tree's keys, preview tabs and unread dots in a project window. */
+const projectSidebar: NonNullable<Host["sidebar"]> = {
+  open: (id, how) => void openFile(id, how),
+  useUnread: () => useUnread((s) => s.ids),
+  markAllRead: () => void markRead(null),
+  searchFolder: openFolderSearch,
+};

@@ -1,21 +1,29 @@
-import { app, clipboard, ipcMain } from "electron";
+import { app, ipcMain } from "electron";
 import { basename } from "node:path";
-import type { DesktopBridge, FileAddress, Project, ProjectSession } from "../shared/contract";
-import { CALL_PREFIX, LISTENING_CHANNEL } from "./channels";
-import { type Commands, isFolder } from "./commands";
+import type { CliResponse, DesktopBridge, FileAddress, Project, ProjectSession } from "../shared/contract";
+import { allCommands } from "../cli/commands";
+import { commandData } from "../cli/help";
+import { ANSWER_CHANNEL, CALL_PREFIX, LISTENING_CHANNEL } from "./channels";
+import { addFolders, addProject, type Commands, isFolder, openPath, projectWith, removeFolder, removeProject, renameProject } from "./commands";
 import { UserError } from "./errors";
 import { isRenderable } from "./fileRules";
 import { readProjectFile, resolveInFolder } from "./files";
 import { isWebUrl } from "./navigation";
 import { APP_URL } from "./rendererProtocol";
-import { chooseFolders, openOutside, openWithDefaultApp, showInFinder } from "./screen";
+import { chooseFolders, copyText, openOutside, openWithDefaultApp, showInFinder } from "./screen";
+import { linkCall } from "./links";
+import { searchCall } from "./commands/find";
+import { STORED_KEYS } from "./settings";
 import type { AppState } from "./state";
+import { emptySession, knownSplit, recordShown } from "./tabGroups";
+import { appearanceChanged } from "./zoom";
+import { APPEARANCE_KEY } from "../shared/appearance";
 import type { AppWindow, WindowManager } from "./windows";
 
 const PICK_FOLDERS: Electron.OpenDialogOptions["properties"] = ["openDirectory", "multiSelections"];
 const OPEN_AS_PROJECT = "Open as project";
 
-type Calls = Omit<DesktopBridge, "pathForDrop" | "onEvent">;
+type Calls = Omit<DesktopBridge, "pathForDrop" | "onEvent" | "answerRequest">;
 type Handlers = { [K in keyof Calls]: (win: AppWindow, ...args: Parameters<Calls[K]>) => ReturnType<Calls[K]> };
 
 export function registerIpc(state: AppState, windows: WindowManager, commands: Commands): void {
@@ -47,15 +55,19 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
     const shelf = shelfOf(win, scope, key);
     change(shelf.value);
     shelf.save();
+    // Settings go to the file at once: `filemark shortcuts` reads them there.
+    if (scope === "global" && (Object.values(STORED_KEYS) as string[]).includes(key)) shelf.flush();
+    // A project's own text size changes the zoom of its window.
+    if (scope === "project" && key === APPEARANCE_KEY) appearanceChanged(state, win);
     if (scope === "global") windows.broadcast({ type: "settings-changed", key }, win);
   };
 
   /** Folders from a drop or the picker. Files are opened when a project has them. */
   const take = async (win: AppWindow, paths: string[]): Promise<void> => {
     const folders = paths.filter(isFolder);
-    if (win.projectId && folders.length) await commands.addFolders(projectOf(win), folders);
-    else for (const path of folders) await commands.openPath(path, true);
-    for (const path of paths) if (!folders.includes(path)) await commands.openPath(path, true);
+    if (win.projectId && folders.length) await addFolders(commands, projectOf(win), folders);
+    else for (const path of folders) await openPath(commands, path, true);
+    for (const path of paths) if (!folders.includes(path)) await openPath(commands, path, true);
   };
 
   const handlers: Handlers = {
@@ -65,7 +77,7 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
       const folders = project ? await win.snapshots(project) : [];
       const session: ProjectSession = project
         ? state.session(project.id).value
-        : { tabs: [], active: null, scroll: {}, bounds: null };
+        : emptySession();
       return { project, folders, session, version: app.getVersion() };
     },
     readFile: async (win, file) => readProjectFile(pathOf(win, file)),
@@ -78,14 +90,14 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
     chooseFolders: (win) => chooseFolders({ properties: PICK_FOLDERS, buttonLabel: "Choose" }, win.browser),
     async checkFolders(_win, paths) {
       const folders = paths.filter(isFolder);
-      return { folders: folders.map((path) => ({ path, name: basename(path) || path })), existing: commands.projectWith(folders) ?? null };
+      return { folders: folders.map((path) => ({ path, name: basename(path) || path })), existing: projectWith(commands, folders) ?? null };
     },
     async createProject(_win, paths, name) {
-      windows.openProject(commands.addProject(paths, name).project, { raise: true });
+      windows.openProject(addProject(commands, paths, name).project, { raise: true });
     },
     async openFolderAsProject(win) {
       const paths = await chooseFolders({ properties: PICK_FOLDERS, buttonLabel: OPEN_AS_PROJECT }, win.browser);
-      for (const path of paths) await commands.openPath(path, true);
+      for (const path of paths) await openPath(commands, path, true);
     },
     async openStartWindow() {
       windows.openStart({ raise: true });
@@ -93,11 +105,11 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
     async openProject(_win, id) {
       windows.openProject(byId(id), { raise: true });
     },
-    renameProject: (_win, id, name) => commands.renameProject(byId(id), String(name)),
+    renameProject: (_win, id, name) => renameProject(commands, byId(id), String(name)),
     async removeProject(_win, id) {
-      commands.removeProject(byId(id));
+      removeProject(commands, byId(id));
     },
-    removeFolder: (_win, id, folderId) => commands.removeFolder(byId(id), folderId),
+    removeFolder: (_win, id, folderId) => removeFolder(commands, byId(id), folderId),
     async windowAction(win, action) {
       // After the answer, because the page may be gone by then.
       setImmediate(() => win.act(action));
@@ -115,15 +127,26 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
       const project = projectOf(win);
       const file = state.session(project.id);
       const known = (a: FileAddress): boolean => project.folders.some((f) => f.id === a.folderId);
-      file.value = {
+      const shown = {
         tabs: session.tabs.filter(known),
         active: session.active && known(session.active) ? session.active : null,
+        pinned: Array.isArray(session.pinned) ? session.pinned.filter(known) : [],
+        preview: session.preview && known(session.preview) ? session.preview : null,
         scroll: session.scroll,
-        bounds: file.value.bounds,
+        split: knownSplit(session.split, known),
       };
+      if (!recordShown(file.value, String(session.group), shown)) return;
       file.save();
       windows.updateTitle(project);
     },
+    links: (win, call) => linkCall(commands, projectOf(win), call),
+    search: (win, call) => searchCall(commands, win, projectOf(win), call),
+    async groups(win, request) {
+      if (!/^(group|tab)\./.test(String(request?.cmd))) throw new UserError("invalid", "Not a group or tab change.");
+      // Always this window's project, whatever the page asked for.
+      return commands.run({ ...request, project: projectOf(win).id });
+    },
+    commandHelp: async () => allCommands.map(commandData),
     storageGet: async (win, scope, key) => shelfOf(win, scope, key).value[key] ?? null,
     async storageSet(win, scope, key, value) {
       store(win, scope, key, (values) => (values[key] = value));
@@ -132,7 +155,10 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
       store(win, scope, key, (values) => delete values[key]);
     },
     async copyPath(win, file) {
-      clipboard.writeText(pathOf(win, file));
+      copyText(pathOf(win, file));
+    },
+    async copyText(_win, text) {
+      copyText(text);
     },
     async revealInFinder(win, file) {
       showInFinder(pathOf(win, file));
@@ -166,4 +192,5 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
     });
   }
   ipcMain.on(LISTENING_CHANNEL, (event) => senderWindow(event).markListening());
+  ipcMain.on(ANSWER_CHANNEL, (event, id: unknown, response: CliResponse) => senderWindow(event).requests.answer(id, response));
 }

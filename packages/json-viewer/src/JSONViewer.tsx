@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import JsonView from "@uiw/react-json-view";
 import { githubDarkTheme } from "@uiw/react-json-view/githubDark";
 import { githubLightTheme } from "@uiw/react-json-view/githubLight";
@@ -9,7 +9,7 @@ import { darkTheme } from "@uiw/react-json-view/dark";
 import { lightTheme } from "@uiw/react-json-view/light";
 import { monokaiTheme } from "@uiw/react-json-view/monokai";
 import { gruvboxTheme } from "@uiw/react-json-view/gruvbox";
-import { useThemeOptional, type ViewerProps } from "@filemark/core";
+import { FIND_OPEN_ATTR, FIND_OPEN_EVENT, useThemeOptional, type ViewerProps } from "@filemark/core";
 import { parseJSON } from "./parse";
 import { JSONErrorBoundary } from "./ErrorBoundary";
 
@@ -97,6 +97,23 @@ export interface JSONViewerOptions {
 }
 
 /**
+ * The colours to draw with. "auto" (or nothing chosen) follows the app's
+ * theme, and changes with it: a dark theme gets GitHub's dark colours,
+ * every other theme (light, sepia …) the classic look. A theme the user
+ * picked is used as is.
+ */
+export function jsonViewTheme(
+  theme: JsonThemeId | "auto" | undefined,
+  appMode: string | undefined
+): JsonThemeId {
+  if (theme && theme !== "auto") return theme;
+  return appMode && DARK_MODES.has(appMode) ? "githubDark" : "classic";
+}
+
+/** App themes with a dark page: the dark theme and the neon example theme. */
+const DARK_MODES = new Set(["dark", "neon"]);
+
+/**
  * JSON / JSONC viewer.
  *
  * Parsing: `jsonc-parser` — tolerant of comments + trailing commas.
@@ -130,6 +147,20 @@ export function JSONViewer(
 
   const size = content.length;
   const tooLarge = size > LARGE_FILE_THRESHOLD;
+
+  // A host's find in page opens every node and long text, so what it finds
+  // is in the page. A very large file stays folded, for speed.
+  const [tree, setTree] = useState<HTMLDivElement | null>(null);
+  const [opened, setOpened] = useState(false);
+  useEffect(() => {
+    if (!tree || tooLarge) return;
+    const open = () => {
+      setCollapsed(false);
+      setOpened(true);
+    };
+    tree.addEventListener(FIND_OPEN_EVENT, open);
+    return () => tree.removeEventListener(FIND_OPEN_EVENT, open);
+  }, [tree, tooLarge]);
 
   const copyAll = async () => {
     try {
@@ -180,12 +211,7 @@ export function JSONViewer(
     doDownload(csvStr, `${baseName}.csv`, "text/csv");
   };
 
-  const pickedTheme: JsonThemeId =
-    options?.theme && options.theme !== "auto"
-      ? options.theme
-      : appTheme?.mode === "light"
-        ? "githubLight"
-        : "githubDark";
+  const pickedTheme = jsonViewTheme(options?.theme, appTheme?.mode);
   const viewTheme = THEMES[pickedTheme];
   // The JSON tree paints its own theme background (e.g. githubDark #0d1117)
   // only on its own box. The content wrapper below must match that color or
@@ -311,6 +337,8 @@ export function JSONViewer(
         // (no light frame around a dark tree). Inline style overrides the
         // bg-card class fallback when a theme background is present.
         style={themeBg ? { backgroundColor: themeBg } : undefined}
+        ref={setTree}
+        {...{ [FIND_OPEN_ATTR]: "" }}
       >
         {renderJsonTree({
           value: parsed.value,
@@ -318,7 +346,7 @@ export function JSONViewer(
           viewTheme,
           collapsed,
           tooLarge,
-          options,
+          options: opened ? { ...options, shortenTextAfterLength: 0 } : options,
         })}
       </div>
     </div>

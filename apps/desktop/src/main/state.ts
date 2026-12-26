@@ -1,15 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Project, ProjectFolder, ProjectSession } from "../shared/contract";
 import { realPath } from "./match";
 import { StateFile } from "./stateFile";
+import { dropFolder, emptySession, readSession, writeSession } from "./tabGroups";
 
 interface ProjectsFile {
   version: 1;
   projects: Project[];
   /** Windows to bring back at the next launch. */
   open: string[];
+  /** Entries this version can't read, written back as they were so the
+   *  version that made them still finds them. */
+  unread: unknown[];
 }
 
 type Shelf = Record<string, unknown>;
@@ -24,12 +28,23 @@ const isFolder = (f: unknown): f is ProjectFolder =>
 const isProject = (p: unknown): p is Project =>
   isObject(p) && typeof p.id === "string" && typeof p.name === "string" && Array.isArray(p.folders) && p.folders.every(isFolder);
 
-const isProjectsFile = (raw: unknown): raw is ProjectsFile =>
-  isObject(raw) && Array.isArray(raw.projects) && Array.isArray(raw.open) && raw.projects.every(isProject);
+/** One project this version can't read is left out, not the whole list. */
+function readProjects(raw: unknown, skip: (what: string) => void): ProjectsFile | null {
+  if (!isObject(raw) || !Array.isArray(raw.projects) || !Array.isArray(raw.open)) return null;
+  const projects: Project[] = [];
+  const unread: unknown[] = [];
+  for (const p of raw.projects) {
+    if (isProject(p)) projects.push(p);
+    else {
+      unread.push(p);
+      skip(isObject(p) && typeof p.name === "string" ? `the project "${p.name}"` : "a project");
+    }
+  }
+  // Everything else, a later version number too, stays as it was.
+  return { ...(raw as unknown as ProjectsFile), projects, open: raw.open.filter((id): id is string => typeof id === "string"), unread };
+}
 
-const isSession = (raw: unknown): raw is ProjectSession => isObject(raw) && Array.isArray(raw.tabs) && isObject(raw.scroll);
-
-const emptySession = (): ProjectSession => ({ tabs: [], active: null, scroll: {}, bounds: null });
+const writeProjects = ({ unread, ...file }: ProjectsFile): unknown => ({ ...file, projects: [...file.projects, ...unread] });
 
 // No prototype, so a key such as "__proto__" is just a key.
 const parseShelf = (raw: unknown): Shelf | null => (isObject(raw) ? Object.assign(Object.create(null) as Shelf, raw) : null);
@@ -42,9 +57,13 @@ export class AppState {
   /** Called when projects or their folders are added, renamed or removed. */
   onProjectsChanged: () => void = () => {};
 
+  /** No projects file yet: Filemark was never used with this home. */
+  readonly isNew: boolean;
+
   constructor(readonly home: string) {
     mkdirSync(home, { recursive: true, mode: 0o700 });
-    this.projectsFile = new StateFile(join(home, "projects.json"), { version: 1, projects: [], open: [] }, (raw) => (isProjectsFile(raw) ? raw : null));
+    this.isNew = !existsSync(join(home, "projects.json"));
+    this.projectsFile = new StateFile<ProjectsFile>(join(home, "projects.json"), { version: 1, projects: [], open: [], unread: [] }, readProjects, writeProjects);
   }
 
   get projects(): Project[] {
@@ -102,10 +121,7 @@ export class AppState {
     project.folders = project.folders.filter((f) => f.id !== folderId);
     this.projectsFile.saveNow();
     const file = this.session(project.id);
-    const s = file.value;
-    s.tabs = s.tabs.filter((t) => t.folderId !== folderId);
-    if (s.active?.folderId === folderId) s.active = s.tabs[0] ?? null;
-    for (const key of Object.keys(s.scroll)) if (key.startsWith(`${folderId}:`)) delete s.scroll[key];
+    dropFolder(file.value, folderId);
     file.save();
     this.onProjectsChanged();
   }
@@ -124,7 +140,7 @@ export class AppState {
   session(projectId: string): StateFile<ProjectSession> {
     let file = this.sessions.get(projectId);
     if (!file) {
-      file = new StateFile(join(this.home, "sessions", `${projectId}.json`), emptySession(), (raw) => (isSession(raw) ? raw : null));
+      file = new StateFile(join(this.home, "sessions", `${projectId}.json`), emptySession(), readSession, writeSession);
       this.sessions.set(projectId, file);
     }
     return file;

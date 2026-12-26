@@ -7,8 +7,9 @@ import { isNoiseDir, isRenderable } from "../src/main/fileRules";
 import { resolveInFolder, walkFolder } from "../src/main/files";
 import { findHeadings, matchHeading } from "../src/main/headings";
 import { foldersContaining, matchProject } from "../src/main/match";
-import { StateFile } from "../src/main/stateFile";
+import { StateFile, stateNotes } from "../src/main/stateFile";
 import { AppState } from "../src/main/state";
+import { guardTestBuild, TEST_BUILD_FILE, TEST_REAL_HOME_ENV } from "../src/shared/testBuild";
 import type { Project, ProjectFolder } from "../src/shared/contract";
 
 const scratch = (): string => realpathSync(mkdtempSync(join(tmpdir(), "filemark-test-")));
@@ -72,6 +73,7 @@ test("state survives a restart; a broken file is kept aside", () => {
   const emptied = first.addProject(["/work/b"], "Emptied");
   first.removeFolder(emptied, emptied.folders[0]!.id);
   const second = new AppState(home);
+  assert.ok(first.isNew && !second.isNew, "only a home never used is new");
   assert.deepEqual(second.projects, [added, bare, emptied]);
   assert.deepEqual(second.projects.map((p) => p.folders.length), [1, 0, 0]);
   assert.equal(second.shelf(added.id).value["__proto__x"], 1);
@@ -144,8 +146,56 @@ test("a state file of the wrong shape is kept aside; unknown fields are fine", (
   };
   const p = { id: "1", name: "P", folders: [{ id: "f", path: "/work", label: "work", later: true }] };
   assert.deepEqual(load({ projects: [p], open: [], later: 1 }), { names: ["P"], aside: false });
-  for (const bad of [{ projects: [p] }, { projects: [{ id: "1", name: "P" }], open: [] }, { projects: [{ ...p, folders: [{ id: "f" }] }], open: [] }]) {
+  for (const bad of [{ projects: [p] }, { projects: {}, open: [] }, [p]]) {
     assert.deepEqual(load(bad), { names: [], aside: true });
+  }
+});
+
+test("one project this version can't read is left out, kept in the file and named once", () => {
+  const home = scratch();
+  const path = join(home, "projects.json");
+  const good = (id: string, name: string) => ({ id, name, folders: [{ id: `f${id}`, path: `/work/${id}`, label: id, color: "red" }], later: { x: 1 } });
+  const newer = { id: "2", name: "Remote one", folders: [{ id: "f2", remote: "host:/x", label: "x" }] };
+  const original = JSON.stringify({ version: 2, projects: [good("1", "A"), newer, good("3", "C")], open: ["1", "2"], later: "kept" });
+  writeFileSync(path, original);
+  const notesBefore = stateNotes.length;
+
+  const state = new AppState(home);
+  assert.deepEqual(state.projects.map((p) => p.name), ["A", "C"]);
+  assert.deepEqual(state.openIds, ["1"]);
+  const copies = readdirSync(home).filter((f) => f.startsWith("projects.json.skipped-"));
+  assert.equal(copies.length, 1);
+  assert.equal(readFileSync(join(home, copies[0]!), "utf8"), original, "the copy is the file as it was");
+  assert.ok(!readdirSync(home).some((f) => f.includes(".corrupt-")));
+  assert.equal(stateNotes.length, notesBefore + 1);
+  assert.match(stateNotes.at(-1)!, /the project "Remote one"/);
+
+  // A save writes the skipped entry and every unknown field back.
+  state.addProject([], "D");
+  const written = JSON.parse(readFileSync(path, "utf8")) as { version: number; later: string; projects: Record<string, unknown>[] };
+  assert.equal(written.version, 2);
+  assert.equal(written.later, "kept");
+  assert.deepEqual(written.projects.map((p) => p.name), ["A", "C", "D", "Remote one"]);
+  assert.deepEqual(written.projects[3], newer);
+  assert.deepEqual(written.projects[0]!.later, { x: 1 });
+  assert.equal((written.projects[0]!.folders as Record<string, unknown>[])[0]!.color, "red");
+
+  // The next start leaves it out again without a new copy or note.
+  assert.deepEqual(new AppState(home).projects.map((p) => p.name), ["A", "C", "D"]);
+  assert.equal(readdirSync(home).filter((f) => f.startsWith("projects.json.skipped-")).length, 1);
+  assert.equal(stateNotes.length, notesBefore + 1);
+});
+
+test("a half-written or empty state file is kept aside and named", () => {
+  for (const text of ['{"version": 1, "projects": [{"id": "1", "na', ""]) {
+    const home = scratch();
+    writeFileSync(join(home, "projects.json"), text);
+    const notesBefore = stateNotes.length;
+    assert.deepEqual(new AppState(home).projects, []);
+    const aside = readdirSync(home).find((f) => f.startsWith("projects.json.corrupt-"));
+    assert.equal(readFileSync(join(home, aside!), "utf8"), text);
+    assert.equal(stateNotes.length, notesBefore + 1);
+    assert.match(stateNotes.at(-1)!, new RegExp(`kept as .*${aside}`));
   }
 });
 
@@ -155,7 +205,54 @@ test("an unreadable state file is an error, not a fresh start", () => {
 
 test("headings match by text and link name, not in code", () => {
   const h = findHeadings("---\ntitle: x\n---\n# One\n```sh\n# not\n```\nTwo *b*\n---\n## Build order ##\n");
-  assert.deepEqual(h, [{ line: 4, text: "One" }, { line: 8, text: "Two b" }, { line: 10, text: "Build order" }]);
+  assert.deepEqual(h, [{ line: 4, level: 1, text: "One" }, { line: 8, level: 2, text: "Two b" }, { line: 10, level: 2, text: "Build order" }]);
   assert.equal(matchHeading(h, "build-order")?.line, 10);
   assert.equal(matchHeading(h, "not"), undefined);
+});
+
+// The guard of a test build, with a made-up "real" folder: never the real one.
+test("a test build runs only with a test home, and always headless", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "fm-guard-")));
+  const realHome = join(root, "real");
+  mkdirSync(join(realHome, "sub"), { recursive: true });
+  symlinkSync(realHome, join(root, "link"));
+  const testCode = join(root, "test-code");
+  mkdirSync(testCode);
+  writeFileSync(join(testCode, TEST_BUILD_FILE), "");
+  const normalCode = join(root, "normal-code");
+  mkdirSync(normalCode);
+
+  // What the guard did: the stop message, or null when it let the start go on.
+  const run = (codeDir: string, env: NodeJS.ProcessEnv): string | null => {
+    try {
+      guardTestBuild(codeDir, env, realHome, (message) => { throw new Error(message); });
+      return null;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+
+  // Refused: no home (a bare start, any argument), the real folder, inside it, through a link.
+  assert.match(run(testCode, {}) ?? "", /test build.*FILEMARK_HOME/);
+  for (const home of [realHome, join(realHome, "sub"), join(realHome, "not-made-yet"), join(root, "link"), join(root, "link", "sub")]) {
+    assert.match(run(testCode, { FILEMARK_HOME: home }) ?? "", /real Filemark folder/, home);
+  }
+  // The stand-in folder adds a refusal, it never lifts the real one.
+  const other = join(root, "other");
+  assert.match(run(testCode, { FILEMARK_HOME: join(other, "x"), [TEST_REAL_HOME_ENV]: other }) ?? "", /real Filemark folder/);
+  assert.match(run(testCode, { FILEMARK_HOME: realHome, [TEST_REAL_HOME_ENV]: other }) ?? "", /real Filemark folder/);
+
+  // Allowed: a test home, and headless is turned on by itself.
+  const env: NodeJS.ProcessEnv = { FILEMARK_HOME: join(root, "test-home") };
+  assert.equal(run(testCode, env), null);
+  assert.equal(env.FILEMARK_HEADLESS, "1");
+  // A folder next to the real one whose name starts the same is not inside it.
+  assert.equal(run(testCode, { FILEMARK_HOME: `${realHome}-test` }), null);
+
+  // The normal build is not changed at all: no home, the real home, nothing set.
+  for (const start of [{}, { FILEMARK_HOME: realHome }]) {
+    const normal: NodeJS.ProcessEnv = { ...start };
+    assert.equal(run(normalCode, normal), null);
+    assert.deepEqual(normal, start);
+  }
 });

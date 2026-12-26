@@ -20,6 +20,13 @@ export interface AssetResolver {
   resolve(relativePath: string): Promise<string | null>;
 }
 
+/** A host that follows links between files itself. */
+export interface FileLinks {
+  /** The href a `[[Name]]` link gets. `target` is the text between the
+   *  brackets without its `|label`, such as "docs/Guide#Setup". */
+  wikilinkHref(target: string): string;
+}
+
 export interface ViewerProps {
   content: string;
   file: FileRef;
@@ -27,6 +34,9 @@ export interface ViewerProps {
   assets?: AssetResolver;
   onNavigate?: (href: string) => void;
   trust?: "full" | "safe";
+  /** Turns on `[[Name]]` links and keeps `file://` links. Left out, both
+   *  render as they always did. */
+  fileLinks?: FileLinks;
 }
 
 export type Renderer = ComponentType<ViewerProps>;

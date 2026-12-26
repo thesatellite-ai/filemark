@@ -1,6 +1,6 @@
 {
   "name": "@filemark/desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Filemark Desktop: a reading app for your projects.",
@@ -8,7 +8,7 @@
   "main": "out/main/index.cjs",
   "scripts": {
     "build:main": "node scripts/build.mjs",
-    "build:renderer": "vite build --config vite.renderer.config.ts",
+    "build:renderer": "pnpm -w build:packages && vite build --config vite.renderer.config.ts",
     "build": "pnpm build:renderer && pnpm build:main",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/build.mjs --test && node --test out/test/*.test.cjs && vitest run",

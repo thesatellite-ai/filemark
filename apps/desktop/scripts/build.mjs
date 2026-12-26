@@ -2,7 +2,7 @@
 // nothing left to load from node_modules at run time. `--test` bundles the tests.
 import { build } from "esbuild";
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -27,6 +27,24 @@ const stubExtensionPackages = {
   },
 };
 
+// "./guide.md?raw" is the file's text, as Vite reads it in the window's code.
+// The skill's guides are bundled into the command line this way.
+const rawText = {
+  name: "raw-text",
+  setup(b) {
+    b.onResolve({ filter: /\?raw$/ }, (args) => ({ path: resolve(args.resolveDir, args.path.slice(0, -"?raw".length)), namespace: "raw" }));
+    b.onLoad({ filter: /.*/, namespace: "raw" }, (args) => ({ contents: readFileSync(args.path, "utf8"), loader: "text", watchFiles: [args.path] }));
+  },
+};
+
+// The same stand-in for electron in the test bundle.
+const stubElectron = {
+  name: "stub-electron",
+  setup(b) {
+    b.onResolve({ filter: /^electron$/ }, (args) => ({ path: args.path, namespace: "stub", sideEffects: false }));
+  },
+};
+
 const shared = {
   absWorkingDir: root,
   bundle: true,
@@ -35,17 +53,30 @@ const shared = {
   target: "node24",
   external: ["electron"],
   define: { __VERSION__: JSON.stringify(version) },
-  plugins: [stubExtensionPackages],
+  plugins: [stubExtensionPackages, rawText],
   logLevel: "warning",
 };
 
 if (process.argv.includes("--test")) {
   const tests = readdirSync(join(root, "test")).filter((f) => f.endsWith(".test.ts"));
-  await build({ ...shared, entryPoints: tests.map((t) => `test/${t}`), outdir: "out/test", outExtension: { ".js": ".cjs" } });
+  await Promise.all([
+    build({
+      ...shared,
+      entryPoints: tests.map((t) => `test/${t}`),
+      outdir: "out/test",
+      outExtension: { ".js": ".cjs" },
+      // Tests run in plain Node, where require("electron") only fetches the binary
+      // on first use, and two test files fetching it at once break each other.
+      plugins: [...shared.plugins, stubElectron],
+    }),
+    // The project search runs in this worker, next to the code that starts it.
+    build({ ...shared, entryPoints: ["src/main/searchWorker.ts"], outfile: "out/test/searchWorker.cjs" }),
+  ]);
 } else {
   await Promise.all([
     build({ ...shared, entryPoints: ["src/main/index.ts"], outfile: "out/main/index.cjs", sourcemap: "inline" }),
     build({ ...shared, entryPoints: ["src/preload/index.ts"], outfile: "out/preload/index.cjs" }),
     build({ ...shared, entryPoints: ["src/cli/index.ts"], outfile: "out/cli/cli.cjs" }),
+    build({ ...shared, entryPoints: ["src/main/searchWorker.ts"], outfile: "out/main/searchWorker.cjs" }),
   ]);
 }

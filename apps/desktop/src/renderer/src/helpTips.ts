@@ -1,17 +1,98 @@
-/** Things that are easy to miss. Each one is something the app really does. */
-export const TIPS: { title: string; text: string }[] = [
-  { title: "Keys without ⌘", text: "Keys such as R, F, ] and X work when you are not typing in a field. You can change them or turn them off in Settings, Shortcuts." },
-  { title: "Drop a folder or a file", text: "On a project window, a folder is added to that project. On the start window or the Dock icon, it becomes a project of its own. A file opens in the project that has its folder." },
-  { title: "Several folders in one project", text: "A project can hold folders from different places. Point at a folder's name in the sidebar for buttons to search in it, filter it, rename it or remove it. Nothing changes on disk." },
-  { title: "A project without folders", text: "A new project needs only a name. Drop folders on its window later. A project also stays when you remove its last folder." },
-  { title: "Tabs", text: "Drag a tab to move it. Click it with the middle button to close it. Closed tabs can be reopened, last one first." },
-  { title: "Right-click a file in the sidebar", text: "Copy its name or path, open it in your editor, or show it in Finder." },
-  { title: "Live reload", text: "When a file changes on disk, the page updates by itself and stays where you were reading. New and deleted files show up in the sidebar. If an open file is deleted, its tab waits and comes back with the file." },
-  { title: "Search in one folder", text: "In the search field, type @ and pick a folder." },
-  { title: "Open at a line or heading", text: "From the terminal: filemark open notes.md:120, or filemark open notes.md --heading \"Build order\"." },
-  { title: "Links between files", text: "A link to another file in the project opens it in a tab. Add #heading to the link to land on that heading." },
-  { title: "Tick a task", text: "The tick is kept by Filemark. Your file is not changed." },
-  { title: "Notes", text: "Select text in a document to add a note to it. Copy all notes at once from the notes panel. Notes are gone when you leave the file, so copy them first." },
-  { title: "Revision mode", text: "Filemark keeps the last 5 versions of the file while it changes, so you can see what is different." },
-  { title: "Every project has its own window", text: "Close a window and open the project again later: its tabs and your place in each file are still there." },
-];
+import { allCommands, commandById, titleOf, type Command } from "./commands";
+import { keysOf } from "./keys";
+
+/**
+ * Every button of the window shows its name and its key on hover. The shell's
+ * buttons come from the extension, whose titles name the extension's keys, so
+ * the key here is always read from the window's own commands: a key changed
+ * in Settings shows changed.
+ */
+
+/** Buttons whose name is not their command's title, by aria-label or title. */
+const BUTTON_COMMANDS: Record<string, string> = {
+  "Toggle sidebar": "sidebar",
+  "Close sidebar": "sidebar",
+  Star: "star",
+  Unstar: "star",
+  "Revision mode": "revision-mode",
+  "Notes panel": "notes",
+  TOC: "contents",
+  "Reveal in sidebar": "show-in-sidebar",
+  "GitHub preview": "github",
+  "Reading mode": "reading-mode",
+  "Add folder": "add-folder",
+  "Open folder": "open-folder",
+  Search: "search",
+  "Tasks panel": "tasks",
+  "Close tasks panel": "tasks",
+  Help: "help",
+  Appearance: "theme",
+  Options: "settings",
+  "Clear recent list": "clear-recent",
+  "Expand all": "expand-all",
+  "Collapse all": "collapse-all",
+  // The corner button over the document; viewers have other "Fullscreen" buttons.
+  "Fullscreen (F)": "fullscreen",
+};
+
+/** "Search (⌘K)" -> "search", "Go to file…" -> "go to file". */
+const plain = (text: string): string =>
+  text
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .replace(/…$/, "")
+    .trim()
+    .toLowerCase();
+
+function commandFor(name: string, title: string): Command | undefined {
+  const id = BUTTON_COMMANDS[title] ?? BUTTON_COMMANDS[name] ?? (/^Close .+/.test(name) && /⌘W|\(X\)/.test(title) ? "close-tab" : undefined);
+  if (id) return commandById(id);
+  const wanted = plain(name);
+  return allCommands().find((c) => plain(titleOf(c)) === wanted);
+}
+
+/** The name and key of a button as the window runs it, or null when it has no name. */
+export function buttonTitle(name: string, title = name): string | null {
+  const shown = (title || name).trim();
+  if (!shown) return null;
+  const command = commandFor(name.trim(), title.trim());
+  const key = command ? keysOf(command)[0] : undefined;
+  // The extension's own key in brackets is dropped; it may not be the key here.
+  const base = command && /\([^)]*\)\s*$/.test(shown) ? shown.replace(/\s*\([^)]*\)\s*$/, "") : shown;
+  return key ? `${base} (${key})` : base;
+}
+
+/** "New project (⌘N)" for a button with a key, else nothing: its text already names it. */
+function keyedTitle(text: string): string {
+  const title = text ? buttonTitle(text) : null;
+  return title && title !== text ? title : "";
+}
+
+const BUTTONS = 'button, [role="button"], [role="tab"], [role="menuitem"]';
+/** The shown document, where the viewers draw. */
+const DOCUMENT = "[data-fv-file]";
+/** The title as the page wrote it, and the one put there on the last hover:
+ *  when the page changed it since ("Star" became "Unstar"), the page's wins. */
+const OWN_TITLE = "data-own-title";
+const SHOWN_TITLE = "data-shown-title";
+
+/** Sets the title of a button when the pointer comes onto it. */
+export function keepButtonTitles(): void {
+  document.addEventListener(
+    "pointerover",
+    (e) => {
+      const el = (e.target as Element | null)?.closest?.(BUTTONS);
+      if (!(el instanceof HTMLElement) || el.querySelector(BUTTONS)) return;
+      // A viewer's own buttons ("Zoom in" on a diagram) are not the window's commands.
+      if (el.closest(DOCUMENT)) return;
+      if (el.getAttribute(SHOWN_TITLE) !== el.title) el.setAttribute(OWN_TITLE, el.title);
+      const own = el.getAttribute(OWN_TITLE) ?? "";
+      const name = el.getAttribute("aria-label") ?? "";
+      const text = (el.textContent ?? "").trim();
+      // A button named only by its visible text gets a title just for its key.
+      const title = name || own ? (buttonTitle(name || own, own || name) ?? "") : keyedTitle(text);
+      el.title = title;
+      el.setAttribute(SHOWN_TITLE, title);
+    },
+    true,
+  );
+}

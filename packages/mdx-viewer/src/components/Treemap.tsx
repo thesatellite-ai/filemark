@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { AssetResolver } from "@filemark/core";
 import { collectText } from "../collectText";
+import { explainError, loadText } from "../DataBlock";
 
 /**
  * Treemap — nested rectangles sized by value.
@@ -18,34 +20,64 @@ import { collectText } from "../collectText";
  * tiles smaller than ~30px hide their text.
  */
 export function Treemap(
-  props: Record<string, unknown> & { children?: ReactNode }
+  props: Record<string, unknown> & { children?: ReactNode; assets?: AssetResolver }
 ) {
   const src = asString(props.src);
   const heightProp = asString(props.height);
   const height = heightProp ? Number(heightProp) || 320 : 320;
+  const [loaded, setLoaded] = useState<Row[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Rows written inside the tag are read right away, so the first draw
+  // already shows them. Blank lines between rows are fine.
   const inline = collectText(props.children).trim();
-  const [csv, setCsv] = useState<string>("");
-  const fetchedRef = useRef(false);
+  const inlineRows = useMemo(() => parseCsv(inline), [inline]);
 
+  // `src=` is read after the first draw, relative to the document's folder.
   useEffect(() => {
-    if (inline) {
-      setCsv(inline);
-      return;
-    }
-    if (!src || fetchedRef.current) return;
-    fetchedRef.current = true;
-    void fetch(src)
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then(setCsv)
-      .catch(() => {});
-  }, [src, inline]);
+    if (inline || !src) return;
+    let cancelled = false;
+    loadText(src, props.assets)
+      .then((text) => {
+        if (!cancelled) setLoaded(parseCsv(text));
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(explainError(e, src));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [src, inline, props.assets]);
 
-  const rows = parseCsv(csv);
+  const rows = inline ? inlineRows : (loaded ?? []);
+  if (error) {
+    return (
+      <div className="bg-muted/30 my-4 rounded-md border p-4 text-sm text-rose-600">
+        <strong>Treemap</strong> — {error}
+      </div>
+    );
+  }
+  if (!inline && src && !loaded) {
+    return (
+      <div className="bg-muted/30 my-4 rounded-md border p-4 text-sm italic">
+        <strong>Treemap</strong> — loading {src}…
+      </div>
+    );
+  }
   if (rows.length === 0) {
+    // There is text, but no row in it could be read: say what a row is.
+    const hasText = Boolean(inline) || loaded !== null;
     return (
       <div className="bg-muted/30 my-4 rounded-md border p-4 text-sm">
-        <strong>Treemap</strong> — no rows; pass inline `name,value` data
-        or `src=` to a CSV.
+        <strong>Treemap</strong> —{" "}
+        {hasText ? (
+          <>
+            no rows found. Write one row per line under the header, a name
+            and a number, like <code>Alpha,40</code>.
+          </>
+        ) : (
+          "no rows; pass inline `name,value` data or `src=` to a CSV."
+        )}
       </div>
     );
   }

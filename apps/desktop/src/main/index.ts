@@ -1,16 +1,21 @@
+// First: a test build stops here unless it has a test home.
+import "./testGuard";
 import { app, session } from "electron";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "node:net";
-import { BACKGROUND_FLAG, SOCKET_NAME, stateHome } from "../shared/paths";
+import { BACKGROUND_FLAG, LOG_NAME, SOCKET_NAME, stateHome } from "../shared/paths";
+import { MOVED_KEY } from "../shared/shelfKeys";
 import { startCliServer } from "./cliServer";
-import { Commands } from "./commands";
+import { Commands, openPath } from "./commands";
 import { UserError } from "./errors";
 import { registerIpc } from "./ipc";
 import { log, setLogPath } from "./log";
 import { buildMenu } from "./menu";
 import { registerScheme, serveRenderer } from "./rendererProtocol";
-import { hideAppIfHeadless, showError } from "./screen";
+import { answerPageDialogs, headless, hideAppIfHeadless, showError, showNotice } from "./screen";
+import { guardScreen } from "./screenGuard";
+import { stateNotes } from "./stateFile";
 import { AppState } from "./state";
 import { WindowManager } from "./windows";
 
@@ -25,6 +30,7 @@ app.setName("Filemark");
 app.setPath("userData", join(home, "browser"));
 registerScheme();
 hideAppIfHeadless();
+answerPageDialogs();
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else run();
@@ -42,7 +48,15 @@ function run(): void {
 
   void app.whenReady().then(async () => {
     const state = new AppState(home);
-    setLogPath(join(home, "filemark.log"));
+    setLogPath(join(home, LOG_NAME));
+    // A first line, so the log file is there to look at even when all goes well.
+    log("info", `Filemark ${app.getVersion()} started (pid ${process.pid})`);
+    // Before any window: a hidden app quits if one of its windows shows.
+    guardScreen();
+    if (state.isNew) {
+      state.shelf(null).value[MOVED_KEY] = true;
+      state.shelf(null).save();
+    }
     const windows = new WindowManager(state);
     const commands = new Commands(state, windows);
 
@@ -68,7 +82,9 @@ function run(): void {
     };
     if (early.length === 0) showSomething(!inBackground);
     else for (const id of state.openIds) windows.openProject(state.project(id)!, { raise: false });
-    openFromSystem = (path) => attempt(() => commands.openPath(path, true));
+    // After the windows, so the files they read are in it too.
+    if (stateNotes.length) showNotice("Some saved Filemark data could not be read", stateNotes.join("\n\n"));
+    openFromSystem = (path) => attempt(() => openPath(commands, path, true));
     early.splice(0).forEach(openFromSystem);
 
     let server: Server | null = null;
@@ -101,7 +117,10 @@ function run(): void {
 }
 
 function allowOnlyHarmlessPermissions(): void {
-  const allowed = new Set(["clipboard-sanitized-write", "fullscreen"]);
+  // Hidden (tests): no permission at all. The clipboard is recorded by
+  // screen.ts instead, and a page's full screen (a mind map, a video) would
+  // put the window on the Mac's screen.
+  const allowed = new Set(headless ? [] : ["clipboard-sanitized-write", "fullscreen"]);
   session.defaultSession.setPermissionRequestHandler((_contents, permission, done) => done(allowed.has(permission)));
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => allowed.has(permission));
 }

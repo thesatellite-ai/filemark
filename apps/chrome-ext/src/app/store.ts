@@ -74,6 +74,10 @@ export interface LibraryState {
   selectedTag: string | null;
   theme: ThemeSettings;
   sidebarOpen: boolean;
+  /** In a narrow window the sidebar is a drawer over the page. Closing that
+   *  drawer sets this, not the saved sidebarOpen; it is never saved and is
+   *  cleared when the window is wide again. */
+  sidebarDrawerClosed: boolean;
   /** Sidebar pixel width — drag the resize handle on the right edge to
    *  adjust. Persisted across reloads. Clamped to
    *  [SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH] on every set. */
@@ -184,7 +188,11 @@ export interface LibraryState {
   /** Restore the persisted view mode (rendered/raw/github) — used by the
    *  injected file:// viewer, which seeds state directly and skips full hydrate. */
   hydrateViewMode(): Promise<void>;
+  /** In a narrow window, while the setting is on, only opens or closes the drawer. */
   toggleSidebar(): void;
+  /** The saved setting itself; also opens a closed drawer. */
+  setSidebarOpen(open: boolean): void;
+  closeSidebarDrawer(): void;
   setSidebarWidth(px: number): void;
   toggleToc(): void;
   toggleFullscreen(): void;
@@ -289,6 +297,10 @@ function persistUI(s: {
     .catch(() => {});
 }
 
+/** Below Tailwind's md (768 px) the sidebar is a drawer over the page; see Shell. */
+export const DRAWER_QUERY = "(max-width: 767.98px)";
+export const isDrawerWidth = (): boolean => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(DRAWER_QUERY).matches;
+
 export const SIDEBAR_MIN_WIDTH = 180;
 export const SIDEBAR_MAX_WIDTH = 600;
 export const SIDEBAR_DEFAULT_WIDTH = 256;
@@ -308,6 +320,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   selectedTag: null,
   theme: DEFAULT_THEME,
   sidebarOpen: true,
+  sidebarDrawerClosed: false,
   sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
   tocOpen: true,
   hydrated: false,
@@ -810,8 +823,19 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   },
 
   toggleSidebar() {
-    set((s) => ({ sidebarOpen: !s.sidebarOpen }));
-    persistUI(get());
+    const s = get();
+    if (s.sidebarOpen && isDrawerWidth()) set({ sidebarDrawerClosed: !s.sidebarDrawerClosed });
+    else get().setSidebarOpen(!s.sidebarOpen);
+  },
+
+  setSidebarOpen(open) {
+    const changed = get().sidebarOpen !== open;
+    set({ sidebarOpen: open, sidebarDrawerClosed: false });
+    if (changed) persistUI(get());
+  },
+
+  closeSidebarDrawer() {
+    set({ sidebarDrawerClosed: true });
   },
 
   setSidebarWidth(px) {

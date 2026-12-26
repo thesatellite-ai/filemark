@@ -1,0 +1,67 @@
+import type { Feature } from "./types";
+
+/** Features built by links. See types.ts for the format. */
+export const linksFeatures: Feature[] = [
+  {
+    id: "file-links",
+    area: "Links",
+    title: "Links between files",
+    text: "A link in a document opens the file it points to: in this folder, in another folder of the project, or in another project's window. A link to a heading or a line goes there. A file Filemark can't show, such as a PDF, is shown in Finder.",
+    mouse: "Click a link. ⌘-click or middle-click opens it in a new tab and keeps the present file. ⌥⌘-click opens it on the other side, side by side.",
+    cli: ["file links"],
+    since: "0.1.1",
+    words: ["href", "relative", "heading", "line", "folder", "README", "new tab", "Finder", "side by side", "other side", "beside"],
+  },
+  {
+    id: "wikilinks",
+    area: "Links",
+    title: "Wiki links",
+    text: "[[Guide]] links to the file named Guide, whatever its capitals or ending. It looks in the same folder first, then the rest of the project. [[Guide#Setup]] goes to a heading, [[Guide|other words]] shows other words.",
+    mouse: "Click it. When several files have the name, pick one from the list.",
+    since: "0.1.1",
+    words: ["wikilink", "double brackets", "name"],
+  },
+  {
+    id: "broken-links",
+    area: "Links",
+    title: "Broken links",
+    text: "A link that points at nothing is drawn red with a dashed line. So is a link to a heading the file does not have; it opens the file at its top. Hover it to see what is missing. The command line lists every broken link of a project.",
+    cli: ["links check", "file links"],
+    since: "0.1.1",
+    words: ["missing", "dead", "check", "anchor", "missing heading"],
+  },
+  {
+    id: "backlinks",
+    area: "Links",
+    title: "Linked from",
+    text: "A document with <Backlinks /> lists every document of the project that links to it, with normal links and wiki links alike. It follows changes on disk.",
+    cli: ["file links"],
+    since: "0.1.1",
+    words: ["backlinks", "incoming", "references"],
+  },
+  {
+    id: "link-preview",
+    area: "Links",
+    title: "Link preview",
+    text: "Resting the pointer on a link to a file shows the start of that file, or the section the link points to, as plain text. Nothing in it runs or loads. With the keyboard, Tab to the link and keep the preview open: the focus moves into it, the arrow keys scroll it, and Esc or Tab closes it and returns to the link.",
+    mouse: "Rest the pointer on a link for half a second. Scrolling hides it.",
+    commands: ["keep-link-preview"],
+    keys: [
+      { keys: "Escape", does: "close the preview" },
+      { keys: "Tab", does: "close the kept preview and go on from the link" },
+    ],
+    since: "0.1.1",
+    words: ["hover", "peek", "tooltip", "popup", "section", "keyboard", "focus"],
+  },
+  {
+    id: "back-forward",
+    area: "Links",
+    title: "Back and Forward",
+    text: "Returns to the file and the place in it you came from, however you got there: a link, search, a tab or the command line. A closed tab opens again. Each tab group has its own history while the window is open, and side by side each side has its own.",
+    mouse: "Click the arrows next to the project name; they show once there is somewhere to go.",
+    commands: ["back", "forward"],
+    cli: ["tab back", "tab forward"],
+    since: "0.1.1",
+    words: ["history", "previous", "return", "navigate"],
+  },
+];

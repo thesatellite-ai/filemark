@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useLibrary } from "../store";
+import { type ReactElement, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { SCROLL_CLAIM_EVENT, useKept } from "@filemark/core";
+import { useLibrary, type LibraryState, type ScrollTarget } from "../store";
+import { showSource } from "../shownSources";
 import { useTaskIndex } from "../taskIndex";
 import { useLinkIndex } from "../linkIndex";
 import { getRenderer } from "../registry";
 import { getHost, hostStorage } from "../host";
-import { findSourceElement } from "../sourceTarget";
+import { findSourceElement, revealSourceTarget, sourceLineRange } from "../sourceTarget";
 import { createFSAAssetResolver } from "../adapters/fsaAssets";
 import { sessionHandles } from "../sessionHandles";
 import { isInjectMode } from "../urlSync";
 import { readFileAsText } from "../fs";
 import { settle, settleLater } from "../renderGuard";
+import { ShownDocument } from "./shownDocument";
 import {
   MDXViewer,
   GithubMarkdown,
@@ -18,14 +21,26 @@ import {
   type Backlink,
 } from "@filemark/mdx";
 import { WELCOME_DOC } from "../welcomeDoc";
-import { AlertCircle, FileX2 } from "lucide-react";
+import { AlertCircle, FileText, FileX2 } from "lucide-react";
 import { RawView } from "./RawView";
 import { useSettings } from "../settings";
 import { ensureGithubCss, isGithubCssReady } from "../githubCss";
 import type { ViewerProps } from "@filemark/core";
 
-export function Viewer() {
-  const activeId = useLibrary((s) => s.activeFileId);
+/** Jump targets already scrolled to. Kept outside the view, which is made
+ *  again for each file. */
+const usedTargets = new WeakSet<ScrollTarget>();
+
+/** Draws one file: `fileId`, or the shown tab. Only the `active` pane's viewer
+ *  speaks for the window: it publishes its text and takes go-to requests.
+ *  `view`: how this pane shows it; left out, the view mode setting. */
+export function Viewer({
+  fileId,
+  active = true,
+  view,
+}: { fileId?: string | null; active?: boolean; view?: LibraryState["viewMode"] } = {}) {
+  const shownTab = useLibrary((s) => s.activeFileId);
+  const activeId = fileId === undefined ? shownTab : fileId;
   const githubWidth = useLibrary((s) => s.theme.githubWidth);
   const file = useLibrary((s) => (activeId ? s.files[activeId] : null));
   const folder = useLibrary((s) =>
@@ -33,7 +48,8 @@ export function Viewer() {
   );
   const sessionRev = useLibrary((s) => s.sessionRev);
   const fileRev = useLibrary((s) => (activeId ? (s.fileRevs[activeId] ?? 0) : 0));
-  const viewMode = useLibrary((s) => s.viewMode);
+  const setting = useLibrary((s) => s.viewMode);
+  const viewMode = view ?? setting;
   const tocOpen = useLibrary((s) => s.tocOpen);
   const autoRefresh = useLibrary((s) => s.autoRefresh);
   const autoRefreshMs = useLibrary((s) => s.autoRefreshMs);
@@ -79,8 +95,15 @@ export function Viewer() {
   // contentFileId so we never publish the previous file's bytes mid-swap.
   const setLiveSource = useLibrary((s) => s.setLiveSource);
   useEffect(() => {
-    if (contentFileId && content != null) setLiveSource(contentFileId, content);
-  }, [content, contentFileId, setLiveSource]);
+    if (active && contentFileId && content != null) setLiveSource(contentFileId, content);
+  }, [active, content, contentFileId, setLiveSource]);
+  // Every viewer's text, for code that works on either pane (line numbers,
+  // change marks); dropped when this viewer draws something else or goes.
+  const viewerKey = useId();
+  useEffect(() => {
+    showSource(viewerKey, contentFileId && content != null ? { fileId: contentFileId, text: content } : null);
+  }, [viewerKey, content, contentFileId]);
+  useEffect(() => () => showSource(viewerKey, null), [viewerKey]);
 
   // Initial / reactive load — runs whenever the active file or the live
   // session rev changes.
@@ -297,6 +320,7 @@ export function Viewer() {
     const links = backlinksFor(file.id, file.name);
     return {
       links,
+      shown: getHost().backlinksShown,
       onOpen: (fromFileId: string) => {
         void setActive(fromFileId);
       },
@@ -329,8 +353,12 @@ export function Viewer() {
   //      counter so identity changes even when fileId+line don't —
   //      effect re-fires, scroll repeats.
   useEffect(() => {
-    if (!scrollTarget) return;
+    if (!scrollTarget || !active) return;
     if (!file || scrollTarget.fileId !== file.id) return;
+    // A jump is used once: showing its file again later (a tab switch, a
+    // window coming back) must not scroll and flash there again. A new click
+    // makes a new target (its rev goes up), so it jumps again.
+    if (usedTargets.has(scrollTarget)) return;
     // Critical gate: wait until the RENDERED content is actually from
     // the target file. Viewer deliberately keeps the previous file's
     // content mounted during a file switch to avoid a Loading… flash,
@@ -355,22 +383,25 @@ export function Viewer() {
         .querySelectorAll<HTMLElement>(".fv-task-flash")
         .forEach((n) => n.classList.remove("fv-task-flash"));
       const text = contentRef.current ?? "";
-      const inSource = (at: { line?: number; heading?: string }) =>
-        findSourceElement(document.querySelector("main") ?? document, at, text);
+      // The shown pane's box (main once held the only one).
+      const root = document.querySelector("[data-fv-viewer-scroll]") ?? document;
+      const inSource = (at: { line?: number; heading?: string }) => findSourceElement(root, at, text);
       // The raw and GitHub views have no task rows, only source lines.
       const el =
         scrollTarget.kind === "task"
-          ? (document.querySelector<HTMLElement>(
+          ? (root.querySelector<HTMLElement>(
               `[data-fv-task-line="${scrollTarget.line}"]`
             ) ??
             inSource({ line: scrollTarget.line + frontmatterLineOffset(text) }))
           : inSource(scrollTarget);
       if (el) {
-        el.scrollIntoView({ block: "center", behavior: "smooth" });
-        el.classList.add("fv-task-flash");
-        flashTimer = window.setTimeout(() => {
-          el.classList.remove("fv-task-flash");
-        }, 1500);
+        usedTargets.add(scrollTarget);
+        // A jump the reader asked for: with the sides scrolling together, the other follows.
+        el.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT, { bubbles: true }));
+        // A line inside a block (a paragraph, a code block) is shown and marked itself.
+        const part = scrollTarget.kind === "task" ? null : sourceLineRange(el, scrollTarget, text);
+        const unmark = revealSourceTarget(root instanceof HTMLElement ? root : null, el, part);
+        flashTimer = window.setTimeout(unmark, 1500);
         return;
       }
       attempt++;
@@ -386,7 +417,7 @@ export function Viewer() {
       window.clearTimeout(initialTimer);
       if (flashTimer) window.clearTimeout(flashTimer);
     };
-  }, [scrollTarget, file, contentFileId]);
+  }, [scrollTarget, file, contentFileId, active]);
 
   // Stabilize refs passed to <MDXViewer>. Without memoization, `assets` is a
   // brand-new function every render and the `file` prop is a fresh object
@@ -395,11 +426,17 @@ export function Viewer() {
   // MDXComponentsProvider a new value, which re-renders every consumer
   // (CodeBlock's shiki pass, Tabs, Callout, TaskItem, …) — visible as
   // rapid flicker on any doc with multiple fenced code blocks or tabs.
-  const assets = useMemo(() => {
+  // Kept per file (not only memoized), so a tab that comes back hands the
+  // renderer the same objects and it can reuse the document it already made.
+  const assets = useKept(`viewer-assets:${file?.id}`, [folder?.id, file?.id, file?.path, sessionRev], () => {
+    const hostAssets = getHost().assets;
+    if (hostAssets && file) return hostAssets(file);
     const dirHandle = folder?.id ? sessionHandles.getDir(folder.id) : null;
     return createFSAAssetResolver(dirHandle, file?.path ?? "");
-  }, [folder?.id, file?.path, sessionRev]);
-  const mdxFile = useMemo(
+  });
+  const mdxFile = useKept(
+    `viewer-file:${file?.id}`,
+    [file?.id, file?.name, file?.ext, file?.path, file?.sourceUrl],
     () =>
       file
         ? {
@@ -410,38 +447,50 @@ export function Viewer() {
             sourceUrl: file.sourceUrl,
           }
         : null,
-    [file?.id, file?.name, file?.ext, file?.path, file?.sourceUrl]
   );
 
-  if (!file) return <WelcomeView />;
+  // Between two documents the one on screen stays until the next is ready, so
+  // a tab switch never flashes an empty page. It is the very same element, so
+  // nothing in it renders again.
+  const lastView = useRef<ReactElement | null>(null);
+  const shownId = useRef<string | null>(null);
+  const setShown = useContext(ShownDocument);
+  useLayoutEffect(() => setShown(shownId.current));
+  const show = (view: ReactElement, id: string | null = null): ReactElement => {
+    lastView.current = id ? view : null;
+    shownId.current = id;
+    return view;
+  };
+
+  if (!file) return show(<WelcomeView />);
 
   if (file.missing) {
-    return (
+    return show(
       <StateBlock>
         <FileX2 className="size-4" />
         <span>
           <b className="text-foreground font-medium">{file.path}</b> is not on
           disk any more. It opens here again when it comes back.
         </span>
-      </StateBlock>
+      </StateBlock>,
     );
   }
 
   const Renderer = getRenderer(file.ext);
   if (!Renderer) {
-    return (
+    return show(
       <StateBlock>
         No renderer registered for <code>.{file.ext}</code>
-      </StateBlock>
+      </StateBlock>,
     );
   }
 
   if (error) {
-    return (
+    return show(
       <StateBlock>
         <AlertCircle className="text-destructive size-4" />
         {error}
-      </StateBlock>
+      </StateBlock>,
     );
   }
 
@@ -451,16 +500,32 @@ export function Viewer() {
   // async load — TaskCheckboxes mount with the wrong line numbers but
   // the correct file.id, then write/restore against the wrong file's
   // storage map (visible as "tasks unchecking themselves" when bouncing
-  // between two TASKS.md files).
+  // between two TASKS.md files). The previous document, unchanged, is fine.
   if (loading || content === null || contentFileId !== file.id) {
-    return <StateBlock>Loading…</StateBlock>;
+    return lastView.current ?? show(<StateBlock>Loading…</StateBlock>);
   }
 
+  // An empty file would draw a blank page. Said only where the host reports
+  // file changes, so the text does come as soon as the file gets some.
+  if (getHost().caps.liveReload && !content.trim()) {
+    return show(
+      <StateBlock>
+        <FileText className="size-4" />
+        <span>
+          <b className="text-foreground font-medium">{file.path}</b> is empty. Its text shows here as soon as it has some.
+        </span>
+      </StateBlock>,
+    );
+  }
+
+  // Each view is keyed by its file, so no component state carries over from
+  // one document to the next.
   if (viewMode === "raw") {
-    return (
-      <div className="px-6 pb-16 pt-4" data-fv-raw>
+    return show(
+      <div key={file.id} className="px-6 pb-16 pt-4" data-fv-raw data-fv-file={file.id}>
         <RawView content={content} ext={file.ext} />
-      </div>
+      </div>,
+      file.id,
     );
   }
 
@@ -472,6 +537,7 @@ export function Viewer() {
     file: mdxFile!,
     storage: hostStorage,
     assets,
+    ...(getHost().fileLinks && { fileLinks: getHost().fileLinks }),
     ...(isJson ? { options: jsonSettings } : {}),
   };
 
@@ -484,7 +550,7 @@ export function Viewer() {
     // it. GithubView gates first paint on the stylesheet so there's no unstyled
     // flash. `--fv-content-width` = the SEPARATE githubWidth setting (default
     // 902) so GitHub mode uses GitHub's column, independent of reading width.
-    return <GithubView rendererProps={rendererProps} githubWidth={githubWidth} />;
+    return show(<GithubView key={file.id} rendererProps={rendererProps} githubWidth={githubWidth} />, file.id);
   }
 
   // Bare JSON view drops the viewer padding too, so the tree is truly
@@ -495,15 +561,20 @@ export function Viewer() {
   // renders the TOC unconditionally; toggling this attribute on the wrapper
   // lets the host show / hide it via CSS without the package needing to know
   // about host-level UI state.
-  return (
+  // `data-fv-file` names the drawn file, so a host that works on the page
+  // (folds, the reading place) knows whose document it is.
+  return show(
     <div
+      key={file.id}
       className={bareJson ? "" : "px-6 pb-16 pt-8"}
       data-toc={tocOpen ? "open" : "closed"}
+      data-fv-file={file.id}
     >
       <BacklinksProvider value={backlinksValue}>
         <Renderer {...rendererProps} />
       </BacklinksProvider>
-    </div>
+    </div>,
+    file.id,
   );
 }
 
@@ -534,6 +605,7 @@ function GithubView({
   return (
     <div
       className="pb-16 pt-8"
+      data-fv-file={rendererProps.file.id}
       style={{ ["--fv-content-width" as string]: `${githubWidth}px` }}
     >
       {ready ? <GithubMarkdown {...rendererProps} /> : null}

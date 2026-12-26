@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { FileText, FolderClosed, RotateCcw, X } from "lucide-react";
 import FlexSearch from "flexsearch";
 import { useLibrary, type LibraryFile, type LibraryFolder } from "../store";
 import { sessionHandles } from "../sessionHandles";
+import { getHost } from "../host";
 import { readFileAsText } from "../fs";
 import {
   CommandDialog,
@@ -24,6 +25,7 @@ interface Hit {
 
 interface FlexDoc {
   add(doc: { id: string; name: string; content: string }): void;
+  remove(id: string): void;
   searchAsync(q: string, opts: { limit: number }): Promise<unknown>;
 }
 
@@ -45,10 +47,8 @@ export function SearchPalette({
   const setActive = useLibrary((s) => s.setActive);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
-  const idxRef = useRef<FlexDoc | null>(null);
-  const contentsRef = useRef<Map<string, string>>(new Map());
-  // Counts finished index builds, so a query typed before the index was ready
-  // runs once it is.
+  // Counts finished index updates, so a query typed before the index was
+  // ready runs once it is.
   const [indexRev, setIndexRev] = useState(0);
 
   // `@mention` picker state. Opens when the input starts with `@` and
@@ -113,20 +113,18 @@ export function SearchPalette({
     setPickerDismissed(true);
   };
 
+  // The index is kept between openings. Each update reads only the files that
+  // are new or changed since the last one, and drops the ones that are gone.
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    (async () => {
-      const built = await buildIndex(scopedFiles);
-      if (cancelled) return;
-      idxRef.current = built.idx;
-      contentsRef.current = built.contents;
-      setIndexRev((n) => n + 1);
-    })();
+    void syncIndex(files).then(() => {
+      if (!cancelled) setIndexRev((n) => n + 1);
+    });
     return () => {
       cancelled = true;
     };
-  }, [scopedFiles, open]);
+  }, [files, open]);
 
   useEffect(() => {
     if (!effectiveQuery.trim()) {
@@ -135,9 +133,12 @@ export function SearchPalette({
     }
     let cancelled = false;
     (async () => {
-      const idx = idxRef.current;
-      if (!idx) return;
-      const raw = (await idx.searchAsync(effectiveQuery, { limit: 30 })) as {
+      if (indexRev === 0) return;
+      const idx = cache.idx;
+      // The index holds every file; a scoped search asks for more and keeps
+      // the ones in scope.
+      const limit = activeScope ? 1000 : 30;
+      const raw = (await idx.searchAsync(effectiveQuery, { limit })) as {
         field: string;
         result: string[];
       }[];
@@ -148,7 +149,7 @@ export function SearchPalette({
       for (const id of ids) {
         const f = scopedFiles[id];
         if (!f) continue;
-        const content = contentsRef.current.get(id) ?? "";
+        const content = cache.entries.get(id)?.content ?? "";
         const folder = f.folderId ? folders[f.folderId] : null;
         results.push({
           id,
@@ -164,7 +165,7 @@ export function SearchPalette({
     return () => {
       cancelled = true;
     };
-  }, [effectiveQuery, scopedFiles, folders, indexRev]);
+  }, [effectiveQuery, scopedFiles, activeScope, folders, indexRev]);
 
   // Whenever hits change, force the cmdk list to scroll to the top.
   // cmdk's scroll-into-view logic preserves stale positions across query
@@ -346,7 +347,7 @@ export function SearchPalette({
        * and scrolls past the actually-relevant top result).
        */}
       <CommandList key={q + "::" + (hits[0]?.id ?? "")}>
-        {q && hits.length === 0 && <CommandEmpty>{indexRev === 0 ? "Reading files…" : "No matches"}</CommandEmpty>}
+        {q && hits.length === 0 && <CommandEmpty>{indexRev === 0 ? "Reading files…" : (getHost().text.noMatches ?? "No matches")}</CommandEmpty>}
         {hits.map((h) => (
           <CommandItem
             key={h.id}
@@ -381,27 +382,54 @@ export function SearchPalette({
   );
 }
 
-async function buildIndex(
-  files: Record<string, LibraryFile>
-): Promise<{ idx: FlexDoc; contents: Map<string, string> }> {
-  const idx = new (FlexSearch as unknown as {
+/**
+ * One index for the page, kept while it lives. A file is read again only when
+ * its store entry is a new object: the store replaces an entry when the file
+ * changes and keeps the same object when it does not.
+ */
+const cache: {
+  idx: FlexDoc;
+  entries: Map<string, { file: LibraryFile; content: string }>;
+  /** The update running now; the next one waits for it. */
+  running: Promise<void>;
+} = {
+  idx: newIndex(),
+  entries: new Map(),
+  running: Promise.resolve(),
+};
+
+function newIndex(): FlexDoc {
+  return new (FlexSearch as unknown as {
     Document: new (opts: unknown) => FlexDoc;
   }).Document({
     document: { id: "id", index: ["name", "content"] },
     tokenize: "forward",
   });
-  const contents = new Map<string, string>();
-  const list = Object.values(files);
-  for (let i = 0; i < list.length; i += READS_AT_ONCE) {
-    const batch = list.slice(i, i + READS_AT_ONCE);
+}
+
+function syncIndex(files: Record<string, LibraryFile>): Promise<void> {
+  cache.running = cache.running.then(() => applyFiles(files)).catch(() => {});
+  return cache.running;
+}
+
+async function applyFiles(files: Record<string, LibraryFile>): Promise<void> {
+  const { idx, entries } = cache;
+  for (const id of [...entries.keys()]) {
+    if (files[id]) continue;
+    idx.remove(id);
+    entries.delete(id);
+  }
+  const changed = Object.values(files).filter((f) => entries.get(f.id)?.file !== f);
+  for (let i = 0; i < changed.length; i += READS_AT_ONCE) {
+    const batch = changed.slice(i, i + READS_AT_ONCE);
     const texts = await Promise.all(batch.map(readContent));
     batch.forEach((f, n) => {
       const content = texts[n]!;
-      contents.set(f.id, content);
+      if (entries.has(f.id)) idx.remove(f.id);
+      entries.set(f.id, { file: f, content });
       idx.add({ id: f.id, name: f.name, content });
     });
   }
-  return { idx, contents };
 }
 
 const READS_AT_ONCE = 32;

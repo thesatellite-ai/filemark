@@ -207,6 +207,19 @@ filemark project list
 
 The command starts the app when it isn't running. Add `--background` to leave your current window in front, and `--json` to get output a program can read. It ends with `0` when it worked, `1` when it failed and `2` when the command was typed wrong. `filemark --help` lists everything, and `filemark open --help` explains one command.
 
+### Guides for agents
+
+The `filemark` command carries short guides that teach a coding agent to use it, and they need no running app:
+
+```bash
+filemark skills list               # the guides, and when to use each
+filemark skills get core           # start here: words, rules, which command for which job
+filemark skills get cli            # every command, from the same text as --help
+filemark skills get show-a-document
+```
+
+They come from the installed app, so they always match its version. The same guides are inside the app as a plain skill folder, `Filemark.app/Contents/Resources/skills/filemark-desktop`, which you can link into your agent's skills folder. It is a different skill from the [document-writing skill](#ai-skill--teach-your-coding-agent-filemark-syntax) below: that one teaches how to write documents, this one how to drive the app.
+
 ## AI skill — teach your coding agent filemark syntax
 
 Filemark ships an [AI skill](./skills/filemark/SKILL.md) — a single Markdown file that teaches Claude Code, Cursor, Codex, or any `SKILL.md`-aware agent how to author filemark-rendered docs: the two HTML-in-markdown survival rules, every custom component (`<Callout>`, `<Tabs>`, `<Details>`, `<Stats>`, `<ADR>`, `<Datagrid>`, `<Chart>`, `<Kanban>`, `<TaskList>`, `<TaskStats>`, `<TaskTimeline>`), the full task-bullet sigil grammar, the filter DSL, and the gotchas that normally take a debugging session to discover.

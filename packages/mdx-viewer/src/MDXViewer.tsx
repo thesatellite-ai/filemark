@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { tocIndentLevels, TOC_INDENT_STEP_PX } from "./toc";
+import { SCROLL_CLAIM_EVENT, useKept } from "@filemark/core";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -11,7 +12,9 @@ import remarkGemoji from "remark-gemoji";
 import { remarkGithubEmoji } from "./remarkGithubEmoji";
 import rehypeKatex from "rehype-katex";
 import rehypeSlug from "rehype-slug";
-import rehypeRaw from "rehype-raw";
+import rehypeRaw from "./rehypeRawWhenNeeded";
+import rehypeUnclosedTags, { componentTags } from "./rehypeUnclosedTags";
+import remarkClosingTagLine from "./remarkClosingTagLine";
 import type { ViewerProps } from "@filemark/core";
 
 import { Callout } from "./components/Callout";
@@ -82,7 +85,7 @@ import { SchemaBlock } from "./SchemaBlock";
 import { DataBlock } from "./DataBlock";
 import { remarkCodeMeta } from "./remark-code-meta";
 import { normalizeMathFences } from "./normalizeMath";
-import { extractFrontmatter } from "./frontmatterParse";
+import { extractFrontmatter, frontmatterLineOffset } from "./frontmatterParse";
 import { warm } from "./shiki";
 
 /**
@@ -95,6 +98,7 @@ const FENCE_LANG_RE = /^[ \t]*```([a-zA-Z0-9_+-]+)/gm;
 import { remarkSourceLine } from "./remarkSourceLine";
 import { remarkAlerts } from "./remarkAlerts";
 import { remarkTaskStates } from "./remarkTaskStates";
+import { keepsFileUrl, remarkWikilinks, WIKILINK_PROPERTY } from "./fileLinks";
 import {
   parseInfoString,
   type DataGridOptions,
@@ -139,8 +143,20 @@ interface ParaNode {
   children?: Array<{ type: string; tagName?: string }>;
 }
 
+/**
+ * The address's `#heading` that has had its jump: it moves the page once, not
+ * on every redraw. A heading reached by the browser (an in-page link, a typed
+ * address) counts as used too.
+ */
+let hashUsed: string | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("hashchange", () => {
+    hashUsed = location.hash;
+  });
+}
+
 export function MDXViewer(props: ViewerProps) {
-  const { content, file, storage, assets, onNavigate } = props;
+  const { content, file, storage, assets, onNavigate, fileLinks } = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const [toc, setToc] = useState<TocItem[]>([]);
   const [activeTocId, setActiveTocId] = useState<string | null>(null);
@@ -189,9 +205,11 @@ export function MDXViewer(props: ViewerProps) {
   // Only the render string is normalized — `body` (used for task/glossary
   // extraction) keeps original line numbers. Canonical docs are unchanged.
   const renderBody = useMemo(() => normalizeMathFences(body), [body]);
+  // Lines of front matter above the body, so notes name the line in the file.
+  const lineOffset = useMemo(() => frontmatterLineOffset(content), [content]);
 
-  const components = useMemo(
-    () =>
+  // Kept per file, so a document that comes back reuses its finished body below.
+  const components = useKept(`${file.id}:components`, [onNavigate, assets, storage, file], () =>
       ({
         // Drop the <p> wrapper when a paragraph actually holds a block-level
         // component (raw-HTML <chart>/<datagrid>/etc. → <div>), so we don't emit
@@ -274,7 +292,8 @@ export function MDXViewer(props: ViewerProps) {
         diff: Diff,
         apiendpoint: APIEndpoint,
         define: Define,
-        heatmap: Heatmap,
+        // Pass the host's file resolver so `src=` can be a relative path.
+        heatmap: (p: Record<string, unknown>) => <Heatmap {...p} assets={assets} />,
         annotatedimage: AnnotatedImage,
         hotspot: Hotspot,
         pullquote: PullQuote,
@@ -291,7 +310,7 @@ export function MDXViewer(props: ViewerProps) {
         carousel: Carousel,
         slide: Slide,
         gauge: Gauge,
-        treemap: Treemap,
+        treemap: (p: Record<string, unknown>) => <Treemap {...p} assets={assets} />,
         quiz: Quiz,
         choice: Choice,
         poll: Poll,
@@ -521,7 +540,46 @@ export function MDXViewer(props: ViewerProps) {
         // elements fall through transparently (TaskItem self-detects).
         li: TaskItem,
       }) as never,
-    [onNavigate, assets, storage, file]
+  );
+
+  // Parsing is the slow part of showing a document, so the finished body is
+  // made once per text and kept: a re-render (the table of contents follows
+  // the scroll) or coming back to the tab reuses it instead of parsing again.
+  const markdown = useKept(`${file.id}:body`, [components, body, fileLinks, lineOffset], () => {
+    // The viewer's own components, for the two plugins that fix how their
+    // tags are read (see remarkClosingTagLine and rehypeUnclosedTags).
+    const ownTags = componentTags(Object.keys(components));
+    return ReactMarkdown({
+      // remarkSourceLine LAST so positions reflect the final mdast —
+      // stamps data-line via hProperties (host notes read it).
+      // `singleDollarTextMath: false` → a lone `$` is plain text, not
+      // inline math. Currency ("$150k … $500k") is far more common in
+      // docs than inline math and was being parsed as one big formula.
+      // Real math still works with `$$…$$` (and ```math fences).
+      // Wikilinks only when the host follows links itself; before
+      // remark-breaks, which splits text at line ends.
+      remarkPlugins: [remarkGfm, remarkAlerts, remarkTaskStates, ...(fileLinks ? [[remarkWikilinks, fileLinks] as [typeof remarkWikilinks, typeof fileLinks]] : []), remarkGemoji, remarkGithubEmoji, [remarkMath, { singleDollarTextMath: false }], remarkBreaks, [remarkClosingTagLine, { components: ownTags }], remarkCodeMeta, remarkSourceLine],
+      // Default urlTransform strips data: URLs; allow our bundled
+      // base64 emoji images (remarkGithubEmoji) through. A host that
+      // follows file links also keeps those.
+      urlTransform: (url, _key, node) =>
+        url.startsWith("data:image/") ||
+        (fileLinks && (keepsFileUrl(url) || node.properties?.[WIKILINK_PROPERTY] !== undefined))
+          ? url
+          : defaultUrlTransform(url),
+      rehypePlugins: [
+        rehypeRaw,
+        // Right after rehype-raw: brings back text an unclosed tag took in.
+        [rehypeUnclosedTags, { lineOffset, components: ownTags }],
+        rehypeSlug,
+        rehypeKatex,
+        [rehypeGlossary, { terms: glossaryTerms }],
+      ],
+      components,
+      children: renderBody,
+    });
+  },
+    renderBody.length,
   );
 
   useEffect(() => {
@@ -537,14 +595,24 @@ export function MDXViewer(props: ViewerProps) {
       }))
     );
 
-    // If the page was loaded (or the file just changed) with a URL hash,
-    // scroll the matching heading into view once the body is in the DOM.
-    // Run in a microtask so the browser has painted the new headings.
-    if (typeof location !== "undefined" && location.hash.length > 1) {
-      const id = decodeURIComponent(location.hash.slice(1));
+    // A page opened with `#heading` in its address shows that heading, once:
+    // after that the reader's own place wins (a live reload must not pull
+    // them back). Only in this document: the other side may have the same id.
+    // In a microtask, so the browser has the new headings.
+    if (typeof location !== "undefined" && location.hash.length > 1 && location.hash !== hashUsed) {
+      const hash = location.hash;
       queueMicrotask(() => {
-        const el = document.getElementById(id);
-        if (el) el.scrollIntoView({ block: "start", behavior: "auto" });
+        let id: string;
+        try {
+          id = decodeURIComponent(hash.slice(1));
+        } catch {
+          return;
+        }
+        const el = rootRef.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+        if (!el || hashUsed === hash) return;
+        hashUsed = hash;
+        el.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT, { bubbles: true }));
+        el.scrollIntoView({ block: "start", behavior: "auto" });
       });
     }
   }, [body]);
@@ -586,29 +654,7 @@ export function MDXViewer(props: ViewerProps) {
         <Frontmatter data={frontData as Record<string, unknown>} />
         <MDXComponentsProvider value={components as never}>
           <TasksProvider value={tasks}>
-            <ReactMarkdown
-              // remarkSourceLine LAST so positions reflect the final mdast —
-              // stamps data-line via hProperties (host notes read it).
-              // `singleDollarTextMath: false` → a lone `$` is plain text, not
-              // inline math. Currency ("$150k … $500k") is far more common in
-              // docs than inline math and was being parsed as one big formula.
-              // Real math still works with `$$…$$` (and ```math fences).
-              remarkPlugins={[remarkGfm, remarkAlerts, remarkTaskStates, remarkGemoji, remarkGithubEmoji, [remarkMath, { singleDollarTextMath: false }], remarkBreaks, remarkCodeMeta, remarkSourceLine]}
-              // Default urlTransform strips data: URLs; allow our bundled
-              // base64 emoji images (remarkGithubEmoji) through.
-              urlTransform={(url) =>
-                url.startsWith("data:image/") ? url : defaultUrlTransform(url)
-              }
-              rehypePlugins={[
-                rehypeRaw,
-                rehypeSlug,
-                rehypeKatex,
-                [rehypeGlossary, { terms: glossaryTerms }],
-              ]}
-              components={components}
-            >
-              {renderBody}
-            </ReactMarkdown>
+            {markdown}
           </TasksProvider>
         </MDXComponentsProvider>
       </article>
@@ -630,13 +676,17 @@ export function MDXViewer(props: ViewerProps) {
                   aria-current={t.id === activeTocId ? "location" : undefined}
                   onClick={(e) => {
                     e.preventDefault();
-                    const el = document.getElementById(t.id);
+                    // Its own document: the other side may show the same ids.
+                    const el = rootRef.current?.querySelector<HTMLElement>(`#${CSS.escape(t.id)}`) ?? document.getElementById(t.id);
+                    // The reader's own jump: a host restoring a saved place stops.
+                    el?.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT, { bubbles: true }));
                     el?.scrollIntoView({ behavior: "smooth", block: "start" });
                     // Mirror the heading into the URL hash so the whole
                     // view is copy-paste shareable, without adding a
                     // history entry for every click.
                     if (typeof history !== "undefined") {
                       history.replaceState(null, "", `#${t.id}`);
+                      hashUsed = location.hash;
                     }
                   }}
                 >

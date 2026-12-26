@@ -168,6 +168,17 @@ export function createRevisionStore(storage: RevisionStorageAdapter): RevisionSt
     await enqueue(revKey(docKey), () => removeRaw(revKey(docKey)));
   };
 
+  const removeRevision: RevisionStore["removeRevision"] = async (docKey, id) => {
+    if (!docKey) return false;
+    return enqueue(revKey(docKey), async () => {
+      const list = await listRevisions(docKey);
+      const next = list.filter((r) => r.id !== id);
+      if (next.length === list.length) return false;
+      await (next.length ? setRaw(revKey(docKey), next) : removeRaw(revKey(docKey)));
+      return true;
+    });
+  };
+
   // --- per-doc UI state ---
   const loadUiState: RevisionStore["loadUiState"] = async (docKey) => {
     if (!docKey) return null;
@@ -189,6 +200,7 @@ export function createRevisionStore(storage: RevisionStorageAdapter): RevisionSt
     latestRevision,
     appendRevision,
     clearRevisions,
+    removeRevision,
     loadUiState,
     saveUiState,
   };

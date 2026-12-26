@@ -1,21 +1,32 @@
-import { DEFAULT_THEME } from "@filemark/core";
+import { DEFAULT_THEME, SCROLL_CLAIM_EVENT } from "@filemark/core";
 import { readFileContent } from "@/app/fs";
 import { getHost } from "@/app/host";
 import { openInPlayground } from "@/app/playground";
 import { SHELL_COMMANDS, type KeyCommand } from "@/app/shellCommands";
 import { useShellUi } from "@/app/shellUi";
 import { removeFolderAfterAsking, setAllOpen } from "@/app/shell/Sidebar";
-import { FONTS, THEME_RANGES, THEMES } from "@/app/shell/ThemePopover";
+import { FONTS, THEME_RANGES, THEMES } from "@/app/themeOptions";
 import { useLibrary, type LibraryFile, type LibraryFolder } from "@/app/store";
 import { LINKS } from "@/lib/links";
 import { SETTINGS_SECTIONS } from "@/options/OptionsApp";
+import { FEATURES } from "../../shared/features";
 import { MENU_COMMANDS as MENU, type WindowAction } from "../../shared/menuCommands";
+import { MOVED_KEY } from "../../shared/shelfKeys";
 import { attempt, bridge } from "./bridge";
 import { canReopenTab, reopenTab } from "./closedTabs";
+import { FIND_COMMANDS } from "./find/findCommands";
+import { BREADCRUMB_COMMANDS } from "./breadcrumbs/commands";
+import { GROUP_COMMANDS } from "./groupCommands";
+import { closeAllTabs, closeOtherTabs } from "./tabActions";
+import { HISTORY_COMMANDS } from "./history";
+import { LINK_PREVIEW_COMMANDS } from "./linkPreview";
+import { READING_COMMANDS } from "./reading/commands";
 import { keysOf } from "./keys";
 import type { Choice, ListPage, Page } from "./palette";
 import { projectsPage, removeProject, renameProjectPage } from "./projects";
 import { BROWSER_ONLY } from "./settingsSections";
+import { setSidebar, sidebarShown, toggleSidebar } from "./sidebar";
+import { SPLIT_COMMANDS } from "./split";
 import { useWindow } from "./windowState";
 
 export const GROUPS = ["Project", "File", "Tabs", "View", "Notes and revisions", "Appearance", "App"] as const;
@@ -88,8 +99,7 @@ const folderNamePage = (folder: LibraryFolder): Page => ({
 /** Makes the sidebar visible, whatever hides it. */
 function showSidebar(): void {
   if (lib().fullscreen) lib().toggleFullscreen();
-  if (lib().readingMode) lib().toggleReadingMode();
-  if (!lib().sidebarOpen) lib().toggleSidebar();
+  setSidebar(true);
 }
 
 function filterFolder(folderId: string): void {
@@ -100,18 +110,59 @@ function filterFolder(folderId: string): void {
 async function copy(text: string | null | undefined, what: string): Promise<void> {
   if (text == null) return win().notify("This file can't be read right now.");
   try {
-    await navigator.clipboard.writeText(text);
+    await bridge.copyText(text);
     win().notify(`Copied the ${what}.`);
   } catch {
     win().notify(`Could not copy the ${what}.`);
   }
 }
 
-/** Files that are open or were read lately come first. */
-function filesPage(): ListPage {
+/** Shown on the first ⌘P after switching projects moved to ⌃R. */
+let movedUnseen = false;
+void attempt(bridge.storageGet("global", MOVED_KEY)).then((seen) => (movedUnseen = !seen));
+
+/** Go to file, and by its first letter: ":120" a line, "name:120" a line of
+ *  that file, "@" a heading, ">" a command, as in VS Code. */
+function goToFilePage(): ListPage {
+  const page = filesPage();
+  return {
+    ...page,
+    note() {
+      if (!movedUnseen) return "Type :120 for a line, @ for a heading, > for a command.";
+      movedUnseen = false;
+      void attempt(bridge.storageSet("global", MOVED_KEY, true));
+      const [key] = keysOf(commandById("switch-project")!);
+      return `Switch project moved to ${key}. This key now goes to a file.`;
+    },
+    route(query) {
+      if (query.startsWith(">")) return { page: commandsPage, query: query.slice(1) };
+      if (query.startsWith("@")) return { page: headingsPage(), query: query.slice(1) };
+      const line = /^(.*):(\d+)$/.exec(query);
+      if (!line) return undefined;
+      const [, name, number] = line;
+      return name!.trim() ? { page: filesPage(Number(number)), query: name! } : { page: linePage(Number(number)), query: "" };
+    },
+  };
+}
+
+function linePage(line: number): ListPage {
+  const file = activeFile();
+  return {
+    placeholder: "Go to line…",
+    empty: "Open a file first.",
+    load: () => (file ? [{ id: `line-${line}`, title: `Go to line ${line}`, detail: file.path, run: () => lib().openLocation(file.id, { line }) }] : []),
+  };
+}
+
+/** Files that are open or were read lately come first. With a line, picking
+ *  one goes to that line. */
+function filesPage(line?: number): ListPage {
   return {
     placeholder: "Go to file…",
-    empty: "No file with that name.",
+    // A getter, so the key is the one set now.
+    get empty() {
+      return `No file with that name. To find text inside files: ${searchKey()}.`;
+    },
     load() {
       const { files, folders: all, openTabs, recentIds, activeFileId } = lib();
       const first = new Set([...recentIds, ...openTabs]);
@@ -124,7 +175,7 @@ function filesPage(): ListPage {
           title: f.name,
           detail: detail === f.name ? undefined : detail,
           mark: f.id === activeFileId ? "shown" : openTabs.includes(f.id) ? "open" : undefined,
-          run: () => lib().setActive(f.id),
+          run: () => (line === undefined ? lib().setActive(f.id) : lib().openLocation(f.id, { line })),
         };
       };
       return [...[...first].flatMap((id) => (files[id] ? [files[id]] : [])), ...rest].map(row);
@@ -132,8 +183,9 @@ function filesPage(): ListPage {
   };
 }
 
+// The active side's document (with two sides, "main" is only the left one).
 const headings = (): HTMLElement[] =>
-  [...document.querySelectorAll<HTMLElement>("main .fv-mdx-body :is(h1, h2, h3, h4)")].filter((h) => h.textContent?.trim());
+  [...document.querySelectorAll<HTMLElement>("[data-fv-viewer-scroll] .fv-mdx-body :is(h1, h2, h3, h4)")].filter((h) => h.textContent?.trim());
 
 function headingsPage(): ListPage {
   return {
@@ -143,7 +195,11 @@ function headingsPage(): ListPage {
       headings().map((h, i) => ({
         id: String(i),
         title: `${"\u2003".repeat(Number(h.tagName[1]) - 1)}${h.textContent!.trim()}`,
-        run: () => h.scrollIntoView({ block: "start" }),
+        run: () => {
+          // A jump the reader asked for: with the sides scrolling together, the other follows.
+          h.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT, { bubbles: true }));
+          h.scrollIntoView({ block: "start" });
+        },
       })),
   };
 }
@@ -293,17 +349,11 @@ const COMMANDS: Command[] = [
     },
 
     // File
-    { id: "go-to-file", title: "Go to file…", group: "File", keywords: ["open"], when: () => Object.keys(lib().files).length > 0, page: filesPage },
+    { ...MENU.goToFile, group: "File", keywords: ["open", "line", "quick open"], when: () => Object.keys(lib().files).length > 0, page: goToFilePage },
     { id: "go-to-heading", title: "Go to heading…", group: "File", keywords: ["section", "contents"], when: () => headings().length > 0, page: headingsPage },
     { ...SHELL_COMMANDS.search, id: "search", title: "Search in all files", group: "File", when: hasFolders, keywords: ["find", "text"] },
-    {
-      id: "search-folder",
-      title: "Search in one folder…",
-      group: "File",
-      keywords: ["find", "text"],
-      when: several,
-      page: () => foldersPage("Search in which folder?", (f) => ({ run: () => lib().requestScopedSearch(f.id) })),
-    },
+    ...FIND_COMMANDS,
+    ...BREADCRUMB_COMMANDS,
     {
       ...SHELL_COMMANDS.focusFilter,
       id: "filter-files",
@@ -387,17 +437,18 @@ const COMMANDS: Command[] = [
       title: "Close other tabs",
       group: "Tabs",
       when: () => hasFile() && lib().openTabs.length > 1,
-      async run() {
-        const { openTabs, activeFileId } = lib();
-        for (const id of openTabs) if (id !== activeFileId) await lib().closeTab(id);
-      },
+      run: () => closeOtherTabs(), // pinned tabs stay
     },
-    { id: "close-all-tabs", title: "Close all tabs", group: "Tabs", when: () => lib().openTabs.length > 0, run: () => lib().closeAllTabs() },
+    { id: "close-all-tabs", title: "Close all tabs", group: "Tabs", when: () => lib().openTabs.length > 0, run: closeAllTabs },
     { ...MENU.reopenTab, group: "Tabs", keywords: ["undo", "restore"], whileTyping: true, when: canReopenTab, run: reopenTab },
+    ...HISTORY_COMMANDS,
     { id: "move-tab-left", title: "Move tab left", group: "Tabs", when: canMove(-1), run: () => moveTab(-1) },
     { id: "move-tab-right", title: "Move tab right", group: "Tabs", when: canMove(1), run: () => moveTab(1) },
+    ...GROUP_COMMANDS,
+    ...SPLIT_COMMANDS,
 
     // View
+    ...LINK_PREVIEW_COMMANDS,
     {
       ...SHELL_COMMANDS.toggleRaw,
       id: "raw",
@@ -416,7 +467,8 @@ const COMMANDS: Command[] = [
     {
       ...SHELL_COMMANDS.toggleSidebar,
       id: "sidebar",
-      title: () => (lib().sidebarOpen ? "Hide sidebar" : "Show sidebar"),
+      title: () => (sidebarShown() ? "Hide sidebar" : "Show sidebar"),
+      run: toggleSidebar,
       group: "View",
     },
     {
@@ -444,6 +496,7 @@ const COMMANDS: Command[] = [
     },
     { id: "expand-all", title: "Expand all folders in the sidebar", group: "View", when: hasFolders, run: () => setAllOpen(true) },
     { id: "collapse-all", title: "Collapse all folders in the sidebar", group: "View", when: hasFolders, run: () => setAllOpen(false) },
+    ...READING_COMMANDS,
 
     // Notes and revisions
     {
@@ -581,9 +634,17 @@ async function remember(id: string): Promise<void> {
 }
 
 /** Every command that is available now, the last used ones first. */
+/** "⌘K", or the palette's name for search when its key is off. */
+const searchKey = (): string => keysOf(commandById("search")!)[0] ?? "Search in all files";
+
+/** A command's explanation: the first sentence of the Help feature it belongs to. */
+const EXPLAINED = new Map(FEATURES.flatMap((f) => (f.commands ?? []).map((id) => [id, f.text.split(/(?<=\.)\s/)[0]!] as const)));
+
 export const commandsPage: ListPage = {
   placeholder: "Type a command…",
-  empty: "No command with that name.",
+  get empty() {
+    return `No command with that name. To find text inside files: ${searchKey()}.`;
+  },
   async load() {
     const recent = await recentIds();
     const available = COMMANDS.filter((c) => c.listed !== false && (c.when?.() ?? true));
@@ -593,6 +654,7 @@ export const commandsPage: ListPage = {
       group,
       keywords: [command.group, ...(command.keywords ?? [])],
       keys: keysOf(command),
+      explain: EXPLAINED.get(command.id),
       picked: () => void remember(command.id),
       ...(command.page ? { page: command.page } : { run: () => command.run!() }),
     });

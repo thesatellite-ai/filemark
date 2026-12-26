@@ -59,10 +59,10 @@ Glued to the tag — CommonMark skips markdown.
 
 ### Rule 2 — explicit closing tags, not self-closing
 
-HTML5 does not self-close unknown elements. `<TaskStats md/>`, `<TaskList/>`, `<Kanban md/>` etc. will **eat every sibling after them** because the parser keeps looking for a closing tag. Always write `<Tag></Tag>` — even on "empty" components.
+HTML5 does not self-close unknown elements: to a plain HTML parser, `<TaskStats md/>`, `<TaskList/>`, `<Kanban md/>` etc. stay open and **eat every sibling after them**. Filemark reads `/>` on its own components as closed, so the text after them shows. A component that draws nothing inside it (`<Chart>`, `<TaskList>`, `<TaskStats>` …) left open with no closing tag also shows the text after it, plus a small note naming the tag and its line. Still write `<Tag></Tag>`, even on "empty" components: older Filemark versions and other markdown viewers hide the rest of the document.
 
 ```md
-<!-- BAD: everything after this heading disappears -->
+<!-- BAD: other viewers hide everything after this line -->
 <TaskStats md/>
 
 <!-- GOOD -->
@@ -1553,7 +1553,7 @@ Single source of truth. Edit here; views above re-render automatically.
 
 **Blank lines inside components.** See Rule 1 above. If you see markdown rendered literally inside a `<Callout>` / `<Tabs>` / `<Details>`, add blank lines above and below the content.
 
-**Self-closing tags eat content.** See Rule 2. `<TaskStats md/>` without an explicit `</TaskStats>` will swallow every subsequent section.
+**Self-closing tags eat content.** See Rule 2. Outside Filemark (and in older versions), `<TaskStats md/>` without an explicit `</TaskStats>` swallows every later section. Filemark shows a note where such a component was left open.
 
 **Task views are HTML inside markdown.** Attribute values with `<` / `>` break the HTML parser. Use `in (…)` for less-than comparisons. Prefer `"…"` quotes over `'…'` — shadcn-like stacks sometimes mangle single quotes.
 

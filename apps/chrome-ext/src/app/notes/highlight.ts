@@ -9,7 +9,7 @@
 // from the current DOM whenever we (re)build the highlights. That survives any
 // re-render because the text is re-found each time.
 
-import { BODY_SELECTOR } from "./constants";
+import { BODY_SELECTOR, DATA_LINE_ATTR, DATA_LINE_END_ATTR, HEADING_SELECTOR } from "./constants";
 
 interface FlatSeg {
   node: Text;
@@ -163,4 +163,56 @@ function stripWhitespace(text: string): { norm: string; map: number[] } {
 /** The active rendered-markdown body element, or null. */
 export function getBody(): HTMLElement | null {
   return document.querySelector<HTMLElement>(BODY_SELECTOR);
+}
+
+/** Walk up from a DOM node to the nearest element with the given attribute
+ *  (stamped by remarkSourceLine in @filemark/mdx). */
+function attrLine(node: Node | null, attr: typeof DATA_LINE_ATTR | typeof DATA_LINE_END_ATTR): number | null {
+  let el = node instanceof Element ? node : node?.parentElement ?? null;
+  while (el) {
+    const v = el.getAttribute?.(attr);
+    if (v != null) {
+      const n = parseInt(v, 10);
+      if (!Number.isNaN(n)) return n;
+    }
+    el = el.parentElement;
+  }
+  return null;
+}
+
+/**
+ * Precise source-line reference from the stamped DOM: "42", "42–45", or "".
+ * `data-line` is numbered from the POST-frontmatter body (MDXViewer strips the
+ * `---…---` block before parsing), so `offset` (frontmatter line count) is added
+ * to report whole-file lines — matching the raw-text `findLine` fallback, which
+ * searches the original source. Without this, notes on any doc with frontmatter
+ * report a line number short by the frontmatter's length.
+ */
+export function domLineRange(range: Range, offset: number): string {
+  const start = attrLine(range.startContainer, DATA_LINE_ATTR);
+  if (start == null) return "";
+  const end =
+    attrLine(range.endContainer, DATA_LINE_ATTR) ??
+    attrLine(range.startContainer, DATA_LINE_END_ATTR) ??
+    start;
+  const s = start + offset;
+  const e = end + offset;
+  if (e === s) return String(s);
+  return s < e ? `${s}–${e}` : `${e}–${s}`;
+}
+
+/** Walk the rendered body's headings and return the text of the last one that
+ *  starts at or before the selection — i.e. the section the selection is in. */
+export function nearestHeading(body: HTMLElement, range: Range): string {
+  const headings = Array.from(
+    body.querySelectorAll<HTMLElement>(HEADING_SELECTOR),
+  );
+  let found = "";
+  for (const h of headings) {
+    // DOCUMENT_POSITION_FOLLOWING (4) = h comes after the range start → stop.
+    const pos = range.startContainer.compareDocumentPosition(h);
+    if (pos & Node.DOCUMENT_POSITION_FOLLOWING) break;
+    found = h.textContent?.trim() ?? "";
+  }
+  return found;
 }

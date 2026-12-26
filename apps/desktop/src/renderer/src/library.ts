@@ -5,9 +5,15 @@ import { settle } from "@/app/renderGuard";
 import { sessionHandles } from "@/app/sessionHandles";
 import { isFormatEnabled, useSettings } from "@/app/settings";
 import { KEYS, useLibrary, type LibraryFile, type LibraryFolder } from "@/app/store";
-import type { FileAddress, FileChange, FileEntry, FolderSnapshot, ProjectSession } from "../../shared/contract";
+import { arm } from "@/app/renderGuard";
+import { fileId, type FileAddress, type FileChange, type FileEntry, type FolderSnapshot, type ProjectSession } from "../../shared/contract";
+import { tidyTabs, type Tabs } from "../../shared/tabOps";
+import { LABELS_KEY, MARKS_KEY } from "../../shared/shelfKeys";
 import { bridge } from "./bridge";
+import { quietly } from "./closedTabs";
+import { useGroups } from "./groupState";
 import { dirHandle, FolderFileHandles } from "./handles";
+import { keepOtherTabs, otherTabIds, otherTabs, splitToSave, takeSplit } from "./split";
 
 /**
  * Keeps the shell's library equal to the project's folders on disk.
@@ -18,8 +24,6 @@ import { dirHandle, FolderFileHandles } from "./handles";
 
 type Mark = Pick<LibraryFile, "starred" | "tags">;
 
-const MARKS_KEY = "marks";
-const LABELS_KEY = "folderLabels";
 const SCROLL_SAVE_MS = 400;
 
 const snapshots = new Map<string, FolderSnapshot>();
@@ -28,7 +32,7 @@ let labels: Record<string, string> = {};
 let saved: Pick<ProjectSession, "tabs" | "active"> = { tabs: [], active: null };
 let scroll: Record<string, number> = {};
 
-export const fileId = (file: FileAddress): string => `${file.folderId}:${file.relPath}`;
+export { fileId };
 
 export function addressOf(file: LibraryFile): FileAddress {
   return { folderId: file.folderId ?? "", relPath: file.path };
@@ -69,6 +73,8 @@ function buildFolders(): Record<string, LibraryFolder> {
  *  tabs can say so and recover. */
 function buildFiles(prev: Record<string, LibraryFile>, open: FileAddress[]): Record<string, LibraryFile> {
   const { settings } = useSettings.getState();
+  // The other pane's tabs are open too: kept, missing or not, like these.
+  open = [...open, ...otherTabs()];
   const openIds = new Set(open.map(fileId));
   const out: Record<string, LibraryFile> = {};
   for (const { files } of snapshots.values()) {
@@ -101,6 +107,8 @@ export async function prepareLibrary(folders: FolderSnapshot[], session: Project
   takeSnapshots(folders);
   saved = session;
   scroll = { ...session.scroll };
+  takeSplit(session);
+  useGroups.setState({ groups: session.groups, current: session.group, ...marksOf(session) });
   const [m, l] = await Promise.all([
     bridge.storageGet("project", MARKS_KEY),
     bridge.storageGet("project", LABELS_KEY),
@@ -169,7 +177,7 @@ export function applySnapshots(list: FolderSnapshot[], opts: { all: boolean; cha
     const id = fileId(change);
     // The kept text is old now. Search reads the file again without it.
     if (files[id]?.content !== undefined) files[id] = { ...files[id], content: undefined };
-    if (openTabs.includes(id)) fileRevs[id] = (fileRevs[id] ?? 0) + 1;
+    if (openTabs.includes(id) || otherTabIds().includes(id)) fileRevs[id] = (fileRevs[id] ?? 0) + 1;
   }
   const active = state.activeFileId;
   const closed = active !== null && !files[active];
@@ -180,6 +188,7 @@ export function applySnapshots(list: FolderSnapshot[], opts: { all: boolean; cha
     openTabs,
     activeFileId: closed ? (openTabs[state.openTabs.indexOf(active)] ?? openTabs.at(-1) ?? null) : active,
   });
+  keepOtherTabs(files);
   collapseNewFolders(files);
 }
 
@@ -201,15 +210,66 @@ export function collapseNewFolders(files: Record<string, LibraryFile>): void {
 
 let scrollTimer = 0;
 
-function saveSession(): void {
-  window.clearTimeout(scrollTimer);
+/** Pinned and preview tabs as the window keeps them: by file id. */
+const marksOf = ({ pinned, preview }: Pick<Tabs, "pinned" | "preview">): { pinned: string[]; preview: string | null } => ({
+  pinned: pinned.map(fileId),
+  preview: preview && fileId(preview),
+});
+
+/** The open tabs as addresses. */
+export function shownTabs(): Tabs {
   const { openTabs, activeFileId, files } = useLibrary.getState();
+  const { pinned, preview } = useGroups.getState();
   const address = (id: string): FileAddress[] => (files[id] ? [addressOf(files[id])] : []);
-  void bridge.saveSession({
-    tabs: openTabs.flatMap(address),
-    active: activeFileId ? (address(activeFileId)[0] ?? null) : null,
+  const one = (id: string | null): FileAddress | null => (id ? (address(id)[0] ?? null) : null);
+  return { tabs: openTabs.flatMap(address), active: one(activeFileId), pinned: pinned.flatMap(address), preview: one(preview) };
+}
+
+/** Saves now, tagged with the group the tabs belong to. */
+export function saveSession(): Promise<void> {
+  window.clearTimeout(scrollTimer);
+  const { openTabs } = useLibrary.getState();
+  return bridge.saveSession({
+    group: useGroups.getState().current,
+    ...shownTabs(),
     scroll: Object.fromEntries(openTabs.flatMap((id) => (scroll[id] ? [[id, Math.round(scroll[id])]] : []))),
+    ...splitToSave(),
   });
+}
+
+/**
+ * Shows other tabs in one step, so no other change can mix into them. With
+ * `scroll` the read positions are replaced too (another group is shown).
+ * `remember` keeps the tabs that leave for "Reopen closed tab".
+ */
+export function showTabs(next: Tabs, opts: { scroll?: Record<string, number>; remember: boolean }): void {
+  showing = true;
+  try {
+    useGroups.setState(marksOf(next));
+    showTabsNow(next, opts);
+  } finally {
+    showing = false;
+  }
+  tidyShownTabs();
+  void saveSession();
+}
+
+/** True while showTabs changes the tabs and their marks, which only fit
+ *  together once both are set. */
+let showing = false;
+
+function showTabsNow(next: Tabs, opts: { scroll?: Record<string, number>; remember: boolean }): void {
+  const state = useLibrary.getState();
+  const files = buildFiles(state.files, next.tabs);
+  const openTabs = [...new Set(next.tabs.map(fileId))].filter((id) => files[id]);
+  const wanted = next.active && fileId(next.active);
+  const activeFileId = wanted && files[wanted] ? wanted : null;
+  if (opts.scroll) scroll = { ...opts.scroll };
+  // The guard skips a file that froze the window, as when a tab is clicked.
+  if (activeFileId && activeFileId !== state.activeFileId) void arm(activeFileId, files[activeFileId]!.name);
+  const apply = (): void => useLibrary.setState({ files, openTabs, activeFileId });
+  if (opts.remember) apply();
+  else quietly(apply);
 }
 
 export const savedScroll = {
@@ -217,17 +277,37 @@ export const savedScroll = {
   save(id: string, top: number): void {
     scroll[id] = top;
     window.clearTimeout(scrollTimer);
-    scrollTimer = window.setTimeout(saveSession, SCROLL_SAVE_MS);
+    scrollTimer = window.setTimeout(() => void saveSession(), SCROLL_SAVE_MS);
   },
 };
+
+/**
+ * Pinned tabs come first and only open tabs are pinned or the preview,
+ * whatever changed the tabs: a click, a drag, the command line.
+ */
+function tidyShownTabs(): void {
+  const shown = shownTabs();
+  const tidy = tidyTabs(shown);
+  const marks = marksOf(tidy);
+  const { pinned, preview } = useGroups.getState();
+  if (marks.preview !== preview || marks.pinned.join("\n") !== pinned.join("\n")) useGroups.setState(marks);
+  const order = tidy.tabs.map(fileId);
+  const { openTabs } = useLibrary.getState();
+  if (order.length === openTabs.length && order.some((id, i) => id !== openTabs[i])) quietly(() => useLibrary.setState({ openTabs: order }));
+}
 
 /** Saves tabs on every change, and scroll once it rests. */
 export function keepSessionSaved(): void {
   useLibrary.subscribe((now, before) => {
-    if (now.openTabs !== before.openTabs || now.activeFileId !== before.activeFileId) saveSession();
+    if (showing) return;
+    if (now.openTabs !== before.openTabs) tidyShownTabs();
+    if (now.openTabs !== before.openTabs || now.activeFileId !== before.activeFileId) void saveSession();
+  });
+  useGroups.subscribe((now, before) => {
+    if (!showing && (now.pinned !== before.pinned || now.preview !== before.preview)) void saveSession();
   });
   window.addEventListener("pagehide", () => {
-    saveSession();
+    void saveSession();
     // A page that can still leave is not frozen by the file it shows.
     const { activeFileId } = useLibrary.getState();
     if (activeFileId) void settle(activeFileId);

@@ -1,0 +1,326 @@
+import { app } from "electron";
+import { statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
+import type { FileAddress, OpenTarget, PaneSide, Project, ProjectFolder } from "../../shared/contract";
+import { LOG_NAME } from "../../shared/paths";
+import { LABELS_KEY } from "../../shared/shelfKeys";
+import type { CoreRequest, PaneInfo, RunResult, SideAnswer, SideInfo } from "../../shared/requests/core";
+import { UserError } from "../errors";
+import { isRenderable } from "../fileRules";
+import { findHeadings, matchHeading } from "../headings";
+import { followPath } from "../links";
+import { log } from "../log";
+import { realPath, sameFile } from "../match";
+import { shownGroup, tabsOf } from "../tabGroups";
+import { type AppRequest, windowState } from "./app";
+import type { FileRequest } from "./files";
+import { showGroup } from "./groups";
+import type { CommandContext, Handlers } from "./handlers";
+
+export const coreHandlers: Handlers<Exclude<CoreRequest, FileRequest | AppRequest>> = {
+  status: (_r, c) => ({
+    running: true,
+    version: app.getVersion(),
+    pid: process.pid,
+    projects: c.state.projects.length,
+    open: c.state.projects.filter((p) => c.windows.isOpen(p.id)).map((p) => c.describe(p)),
+    log: join(c.state.home, LOG_NAME),
+  }),
+  "project.list": (_r, c) => c.state.projects.map((p) => c.describe(p)),
+  "project.add"(r, c) {
+    const { project, created } = addProject(c, r.paths, r.name);
+    if (r.open) c.windows.openProject(project, { raise: !r.background });
+    return { ...c.describe(project), created };
+  },
+  "project.open"(r, c) {
+    const project = c.find(r.project);
+    c.windows.openProject(project, { raise: !r.background });
+    return c.describe(project);
+  },
+  "project.close"(r, c) {
+    const project = c.find(r.project);
+    const wasOpen = c.windows.closeProject(project.id);
+    return { ...c.describe(project), wasOpen };
+  },
+  async "project.rename"(r, c) {
+    const project = c.find(r.project);
+    await renameProject(c, project, r.name);
+    return c.describe(project);
+  },
+  "project.remove"(r, c) {
+    const project = c.find(r.project);
+    const description = c.describe(project);
+    removeProject(c, project);
+    return { ...description, open: false };
+  },
+  async "folder.add"(r, c) {
+    const project = c.find(r.project);
+    await addFolders(c, project, [r.path]);
+    return c.describe(project);
+  },
+  async "folder.remove"(r, c) {
+    const project = c.find(r.project);
+    const folder = project.folders.find((f) => f.path === r.path || realPath(f.path) === realPath(r.path));
+    if (!folder) throw new UserError("not_found", `"${r.path}" is not a folder of project "${project.name}".`);
+    await removeFolder(c, project, folder.id);
+    return c.describe(project);
+  },
+  async "file.list"(r, c) {
+    const files = await c.files(c.find(r.project));
+    return files.map(({ entry, path }) => ({ path, relPath: entry.relPath, size: entry.size, mtimeMs: entry.mtimeMs }));
+  },
+  "file.open"(r, c) {
+    // The group first, so the file opens in it.
+    if (r.group !== undefined) showGroup(c, c.locate(r.path).project, r.group);
+    return followPath(c, r.path, r.target, !r.background);
+  },
+  async "project.show"(r, c) {
+    const project = c.find(r.project);
+    const session = c.state.session(project.id).value;
+    const shown = shownGroup(session);
+    const win = c.windows.forProject(project.id);
+    return {
+      ...c.describe(project),
+      folders: await foldersData(c, project),
+      groups: session.groups.map((g, i) => ({ id: g.id, name: g.name, number: i + 1, locked: g.locked, shown: g === shown, tabs: tabsOf(session, g).tabs.length })),
+      tabs: tabsOf(session, shown).tabs.flatMap((t) => {
+        const path = c.pathOf(project, t);
+        return path ? [{ path, active: sameFile(t, session.active) }] : [];
+      }),
+      window: win ? windowState(win) : null,
+    };
+  },
+  "folder.list": (r, c) => foldersData(c, c.find(r.project)),
+  async "folder.rename"(r, c) {
+    const project = c.find(r.project);
+    const folder = folderOf(c, project, r.path);
+    const label = r.name.trim() === "" || r.name.trim() === folder.label ? null : r.name.trim();
+    if (c.windows.isOpen(project.id)) await c.ask(project, { ask: "folder.label", folderId: folder.id, label });
+    else {
+      const shelf = c.state.shelf(project.id);
+      const labels = { ...((shelf.value[LABELS_KEY] as Record<string, string> | undefined) ?? {}) };
+      if (label === null) delete labels[folder.id];
+      else labels[folder.id] = label;
+      shelf.value[LABELS_KEY] = labels;
+      shelf.save();
+    }
+    return (await foldersData(c, project)).find((f) => f.id === folder.id);
+  },
+  async "folder.rescan"(r, c) {
+    const project = c.find(r.project);
+    const win = c.windows.forProject(project.id);
+    // A closed project has nothing to bring up to date: its files are read from disk each time.
+    const changed = win ? (await Promise.all([...win.watchers.values()].map((w) => w.rescanNow()))).reduce((sum, n) => sum + n, 0) : 0;
+    return { project: project.name, open: win !== undefined, changed };
+  },
+  commands: (r, c) => c.ask(c.find(r.project), { ask: "commands" }),
+  async run(r, c) {
+    const project = c.find(r.project);
+    if (r.choices) return { id: r.id, choices: await c.ask(project, { ask: "choices", id: r.id, values: r.values }) };
+    try {
+      return await c.ask(project, { ask: "run", id: r.id, values: r.values, confirmed: r.confirmed });
+    } catch (err) {
+      // Closing the window was what the entry did (close, remove the project).
+      if (err instanceof UserError && err.code === "window_closed") return { id: r.id, title: r.id, message: null, windowClosed: true } satisfies RunResult;
+      throw err;
+    }
+  },
+  async "side.show"(r, c) {
+    const project = c.find(r.project);
+    // Only an open window knows whether it has room for both sides.
+    const answer = c.windows.isOpen(project.id) ? ((await c.ask(project, { ask: "side", action: { kind: "show" } })) as SideAnswer) : null;
+    return sideOf(c, project, answer);
+  },
+  async "side.change"(r, c) {
+    const project = c.find(r.project);
+    const answer = (await c.ask(project, { ask: "side", action: r.action })) as SideAnswer;
+    return sideOf(c, project, answer);
+  },
+};
+
+/** Side by side as the session keeps it: its own tabs are the active pane.
+ *  An open window adds what only it knows (`answer`); a closed one has none. */
+function sideOf(c: CommandContext, project: Project, answer: SideAnswer | null): SideInfo {
+  const session = c.state.session(project.id).value;
+  const { split } = session;
+  const views = answer?.views ?? split?.views ?? null;
+  const paneOf = (pane: { tabs: FileAddress[]; active: FileAddress | null }, side: PaneSide): PaneInfo => ({
+    tabs: pane.tabs.flatMap((t) => c.pathOf(project, t) ?? []),
+    active: pane.active && c.pathOf(project, pane.active),
+    view: views?.[side] ?? null,
+  });
+  if (!split) {
+    return { project: project.name, split: false, active: "left", leftShare: 100, left: paneOf(session, "left"), right: null, hidden: null, together: false };
+  }
+  const shown = paneOf(session, split.side);
+  const other = paneOf(split.other, split.side === "left" ? "right" : "left");
+  const [left, right] = split.side === "left" ? [shown, other] : [other, shown];
+  return {
+    project: project.name,
+    split: true,
+    active: split.side,
+    leftShare: Math.round(split.ratio * 100),
+    left,
+    right,
+    hidden: answer?.hidden ?? null,
+    together: split.together ?? false,
+  };
+}
+
+/** By its path, or its name in the sidebar (capitals don't matter). */
+function folderOf(c: CommandContext, project: Project, key: string): ProjectFolder {
+  const names = sidebarNames(c, project);
+  const wanted = key.toLowerCase();
+  const found =
+    project.folders.find((f) => f.path === key || realPath(f.path) === realPath(key)) ??
+    project.folders.find((f) => names[f.id]!.toLowerCase() === wanted || f.label.toLowerCase() === wanted);
+  if (found) return found;
+  const list = project.folders.map((f) => `  ${names[f.id]}  ${f.path}`).join("\n");
+  throw new UserError("not_found", `Project "${project.name}" has no folder "${key}".${list ? ` Its folders:\n${list}` : ""}`);
+}
+
+/** The files under a project folder, or under a folder inside one (./notes). */
+export function inFolder<F extends { entry: { folderId: string; relPath: string } }>(c: CommandContext, project: Project, files: F[], key: string): F[] {
+  const { folder, dir } = folderScope(c, project, key);
+  const under = dir ? `${dir}/` : "";
+  return files.filter((f) => f.entry.folderId === folder.id && f.entry.relPath.startsWith(under));
+}
+
+/** A project folder, or a directory at any depth inside one (`dir`, "" for the
+ *  folder itself), from a path or a folder's name. */
+export function folderScope(c: CommandContext, project: Project, key: string): { folder: ProjectFolder; dir: string } {
+  const real = key.startsWith("/") ? realPath(key) : null;
+  const parent = real === null ? undefined : project.folders.find((f) => real.startsWith(`${realPath(f.path)}/`));
+  if (parent && real) {
+    if (!isFolder(real)) throw new UserError("not_found", `Folder not found: ${key}`);
+    return { folder: parent, dir: relative(realPath(parent.path), real).split(sep).join("/") };
+  }
+  return { folder: folderOf(c, project, key), dir: "" };
+}
+
+/** The name each folder has in the sidebar: the one the user gave it, else its own. */
+export function sidebarNames(c: CommandContext, project: Project): Record<string, string> {
+  const labels = (c.state.shelf(project.id).value[LABELS_KEY] as Record<string, string> | undefined) ?? {};
+  return Object.fromEntries(project.folders.map((f) => [f.id, labels[f.id] ?? f.label]));
+}
+
+/** Each folder with its sidebar name and how many files Filemark shows from it. */
+async function foldersData(c: CommandContext, project: Project) {
+  const names = sidebarNames(c, project);
+  const counts = new Map<string, number>();
+  for (const { entry } of await c.files(project)) counts.set(entry.folderId, (counts.get(entry.folderId) ?? 0) + 1);
+  return project.folders.map((f) => ({ id: f.id, name: names[f.id]!, ownName: f.label, path: f.path, missing: !isFolder(f.path), files: counts.get(f.id) ?? 0 }));
+}
+
+/** Needs a folder or a name. Without a name it is called like the first folder. */
+export function addProject(c: CommandContext, paths: string[], name?: string): { project: Project; created: boolean } {
+  if (paths.length === 0 && name === undefined) throw new UserError("invalid", "Give a folder or a name.");
+  const cleanName = name === undefined ? undefined : checkName(name);
+  paths.forEach(requireFolder);
+  // Adding the same folders again returns the project that has them.
+  const existing = projectWith(c, paths);
+  if (existing) return { project: existing, created: false };
+  return { project: c.state.addProject(paths, cleanName), created: true };
+}
+
+/** The project that has all of these folders. */
+export function projectWith(c: CommandContext, paths: string[]): Project | undefined {
+  if (paths.length === 0) return undefined;
+  const wanted = new Set(paths.map(realPath));
+  return c.state.projects.find((p) => {
+    const has = new Set(p.folders.map((f) => realPath(f.path)));
+    return [...wanted].every((w) => has.has(w));
+  });
+}
+
+export async function addFolders(c: CommandContext, project: Project, paths: string[]): Promise<void> {
+  paths.forEach(requireFolder);
+  for (const path of paths) c.state.addFolder(project, path);
+  await c.windows.projectChanged(project);
+}
+
+export async function removeFolder(c: CommandContext, project: Project, folderId: string): Promise<void> {
+  if (!project.folders.some((f) => f.id === folderId)) throw new UserError("not_found", "This folder is not in the project.");
+  c.state.removeFolder(project, folderId);
+  await c.windows.projectChanged(project);
+}
+
+export async function renameProject(c: CommandContext, project: Project, name: string): Promise<void> {
+  c.state.updateProject(project, { name: checkName(name) });
+  await c.windows.projectChanged(project);
+}
+
+export function removeProject(c: CommandContext, project: Project): void {
+  c.windows.retireProject(project.id);
+  c.state.removeProject(project.id);
+}
+
+/** Dropped or opened from outside: folders become projects, files open. */
+export async function openPath(c: CommandContext, path: string, raise: boolean): Promise<void> {
+  if (isFolder(path)) c.windows.openProject(addProject(c, [path]).project, { raise });
+  else await openFile(c, path, {}, raise);
+}
+
+/** A line past the end: the file still opens, at its last line. */
+export interface MissedLine {
+  line: number;
+  lines: number;
+}
+
+export async function openFile(
+  c: CommandContext,
+  path: string,
+  target: OpenTarget,
+  raise: boolean,
+): Promise<{ project: string; projectId: string; path: string; target: OpenTarget; shown: boolean; missed?: MissedLine }> {
+  const kind = statSync(path, { throwIfNoEntry: false });
+  if (!kind) throw new UserError("not_found", `File not found: ${path}`);
+  if (!kind.isFile()) throw new UserError("invalid", `Not a file: ${path}. To open a folder as a project: filemark project add ${quote(path)}`);
+  if (!isRenderable(path)) throw new UserError("not_supported", `Filemark can't show this kind of file: ${path}`);
+  const { project, address } = c.locate(path);
+  const text = target.line === undefined && target.heading === undefined ? "" : await readFile(path, "utf8");
+  const lines = lineCount(text);
+  let resolved = target;
+  let missed: MissedLine | undefined;
+  let noHeading: string | undefined;
+  if (target.heading !== undefined) {
+    const headings = findHeadings(text);
+    const found = matchHeading(headings, target.heading);
+    if (found) resolved = { ...target, heading: found.text, line: found.line };
+    else {
+      // Open it anyway, at the top, then say why the heading was not used.
+      const list = headings.slice(0, 15).map((h) => `  ${h.text}`).join("\n");
+      noHeading = `No heading "${target.heading}" in ${path}. It opened at the top.${list ? ` Headings:\n${list}` : ""}`;
+      resolved = { ...(target.beside && { beside: target.beside }) };
+    }
+  } else if (target.line !== undefined && target.line > lines) {
+    missed = { line: target.line, lines };
+    resolved = { ...target, line: Math.max(lines, 1) };
+  }
+  const win = c.windows.openProject(project, { raise });
+  win.send({ type: "open-file", file: address, target: resolved });
+  const shown = await c.waitForSession(project, () => sameFile(c.state.session(project.id).value.active, address));
+  if (!shown) log("warn", `The window did not confirm that it shows ${path}`);
+  if (noHeading) throw new UserError("not_found", noHeading);
+  return { project: project.name, projectId: project.id, path, target: resolved, shown, ...(missed && { missed }) };
+}
+
+/** As an editor numbers them: a last line break does not start a line. */
+export const lineCount = (text: string): number => (text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0));
+
+export const isFolder = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+
+/** As a shell needs it, so a printed command can be pasted. */
+export const quote = (path: string): string => (/^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`);
+
+function requireFolder(path: string): void {
+  if (!statSync(path, { throwIfNoEntry: false })) throw new UserError("not_found", `Folder not found: ${path}`);
+  if (!isFolder(path)) throw new UserError("invalid", `Not a folder: ${path}`);
+}
+
+function checkName(name: string): string {
+  const clean = name.trim();
+  if (!clean) throw new UserError("invalid", "The project name is empty.");
+  return clean;
+}

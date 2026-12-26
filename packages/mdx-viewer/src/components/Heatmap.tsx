@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { collectText } from "../collectText";
+import { explainError, loadText } from "../DataBlock";
 import type { AssetResolver } from "@filemark/core";
 
 /**
@@ -29,26 +30,34 @@ export function Heatmap(
   const title = asString(props.title);
   const yearProp = asString(props.year);
 
-  const [rows, setRows] = useState<{ date: Date; value: number }[]>([]);
+  const [loaded, setLoaded] = useState<{ date: Date; value: number }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const fetchedRef = useRef(false);
 
-  // Inline children → text → rows (synchronous).
+  // Rows written inside the tag are read right away, so the first draw
+  // already shows them. Blank lines between rows are fine.
   const inline = collectText(props.children).trim();
+  const inlineRows = useMemo(
+    () => parseCsv(inline, dateKey, valueKey),
+    [inline, dateKey, valueKey]
+  );
 
+  // `src=` is read after the first draw, relative to the document's folder.
   useEffect(() => {
-    if (inline) {
-      setRows(parseCsv(inline, dateKey, valueKey));
-      return;
-    }
-    if (!src) return;
-    if (fetchedRef.current) return;
-    fetchedRef.current = true;
-    void fetch(src)
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((text) => setRows(parseCsv(text, dateKey, valueKey)))
-      .catch((e) => setError((e as Error).message));
-  }, [src, inline, dateKey, valueKey]);
+    if (inline || !src) return;
+    let cancelled = false;
+    loadText(src, props.assets)
+      .then((text) => {
+        if (!cancelled) setLoaded(parseCsv(text, dateKey, valueKey));
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(explainError(e, src));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [src, inline, props.assets, dateKey, valueKey]);
+
+  const rows = inline ? inlineRows : (loaded ?? []);
 
   if (error) {
     return (
@@ -57,10 +66,27 @@ export function Heatmap(
       </div>
     );
   }
+  if (!inline && src && !loaded) {
+    return (
+      <div className="bg-muted/30 my-4 rounded-md border p-4 text-sm italic">
+        <strong>Heatmap</strong> — loading {src}…
+      </div>
+    );
+  }
   if (rows.length === 0) {
+    // There is text, but no row in it could be read: say what a row is.
+    const hasText = Boolean(inline) || loaded !== null;
     return (
       <div className="bg-muted/30 my-4 rounded-md border p-4 text-sm">
-        <strong>Heatmap</strong> — no data; pass `src=` or inline rows.
+        <strong>Heatmap</strong> —{" "}
+        {hasText ? (
+          <>
+            no rows found. Write one row per line under the header, a date
+            and a number, like <code>2026-01-05,3</code>.
+          </>
+        ) : (
+          "no data; pass `src=` or inline rows."
+        )}
       </div>
     );
   }

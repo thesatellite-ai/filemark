@@ -1,0 +1,842 @@
+[
+  {
+    "id": "new-project",
+    "title": "New project…",
+    "group": "Project",
+    "keys": [
+      "⌘N"
+    ]
+  },
+  {
+    "id": "open-folder",
+    "title": "Open folder as project…",
+    "group": "Project",
+    "keys": [
+      "⌘O"
+    ]
+  },
+  {
+    "id": "switch-project",
+    "title": "Switch project…",
+    "group": "Project",
+    "keys": [
+      "⌃R"
+    ]
+  },
+  {
+    "id": "rename-project",
+    "title": "Rename this project…",
+    "group": "Project",
+    "keys": []
+  },
+  {
+    "id": "remove-project",
+    "title": "Remove a project from Filemark…",
+    "group": "Project",
+    "keys": []
+  },
+  {
+    "id": "all-projects",
+    "title": "Show all projects",
+    "group": "Project",
+    "keys": [
+      "⇧⌘O"
+    ]
+  },
+  {
+    "id": "close-window",
+    "title": "Close project",
+    "group": "Project",
+    "keys": [
+      "⇧⌘W"
+    ]
+  },
+  {
+    "id": "add-folder",
+    "title": "Add folder to this project…",
+    "group": "Project",
+    "keys": []
+  },
+  {
+    "id": "remove-folder",
+    "title": "Remove a folder from this project…",
+    "group": "Project",
+    "keys": []
+  },
+  {
+    "id": "rename-folder",
+    "title": "Rename a folder in the sidebar…",
+    "group": "Project",
+    "keys": []
+  },
+  {
+    "id": "rescan",
+    "title": "Rescan folders",
+    "group": "Project",
+    "keys": []
+  },
+  {
+    "id": "go-to-file",
+    "title": "Go to file…",
+    "group": "File",
+    "keys": [
+      "⌘P"
+    ]
+  },
+  {
+    "id": "go-to-heading",
+    "title": "Go to heading…",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "search",
+    "title": "Search in all files",
+    "group": "File",
+    "keys": [
+      "⌘K"
+    ],
+    "shortcut": "search"
+  },
+  {
+    "id": "find",
+    "title": "Find in page…",
+    "group": "File",
+    "keys": [
+      "⌘F"
+    ]
+  },
+  {
+    "id": "find-next",
+    "title": "Find next",
+    "group": "File",
+    "keys": [
+      "⌘G"
+    ]
+  },
+  {
+    "id": "find-previous",
+    "title": "Find previous",
+    "group": "File",
+    "keys": [
+      "⇧⌘G"
+    ]
+  },
+  {
+    "id": "search-panel",
+    "title": "Search panel: find in all files…",
+    "group": "File",
+    "keys": [
+      "⇧⌘F"
+    ]
+  },
+  {
+    "id": "search-folder",
+    "title": "Search in folder…",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "close-search-panel",
+    "title": "Close the search panel",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "next-result",
+    "title": "Next search result",
+    "group": "File",
+    "keys": [
+      "F4"
+    ]
+  },
+  {
+    "id": "previous-result",
+    "title": "Previous search result",
+    "group": "File",
+    "keys": [
+      "⇧F4"
+    ]
+  },
+  {
+    "id": "focus-breadcrumbs",
+    "title": "Go to the breadcrumbs",
+    "group": "View",
+    "keys": [
+      "⇧⌘."
+    ]
+  },
+  {
+    "id": "toggle-breadcrumbs",
+    "title": "Hide the breadcrumbs",
+    "group": "View",
+    "keys": []
+  },
+  {
+    "id": "filter-files",
+    "title": "Filter files in the sidebar",
+    "group": "File",
+    "keys": [
+      "/"
+    ],
+    "shortcut": "focusFilter"
+  },
+  {
+    "id": "filter-folder",
+    "title": "Filter files of another folder…",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "star",
+    "title": "Star this file",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "copy-path",
+    "title": "Copy path",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "copy-relative-path",
+    "title": "Copy relative path",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "copy-name",
+    "title": "Copy file name",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "copy-text",
+    "title": "Copy the whole text of this file",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "show-in-finder",
+    "title": "Show in Finder",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "open-in-editor",
+    "title": "Open in editor",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "show-in-sidebar",
+    "title": "Show this file in the sidebar",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "playground",
+    "title": "Open in the web playground",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "clear-recent",
+    "title": "Clear recent files",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "go-to-tab",
+    "title": "Go to tab…",
+    "group": "Tabs",
+    "keys": [
+      "1…9"
+    ],
+    "shortcut": "jumpToTab"
+  },
+  {
+    "id": "next-tab",
+    "title": "Next tab",
+    "group": "Tabs",
+    "keys": [
+      "]"
+    ],
+    "shortcut": "nextTab"
+  },
+  {
+    "id": "previous-tab",
+    "title": "Previous tab",
+    "group": "Tabs",
+    "keys": [
+      "["
+    ],
+    "shortcut": "prevTab"
+  },
+  {
+    "id": "close-tab",
+    "title": "Close this tab",
+    "group": "Tabs",
+    "keys": [
+      "X",
+      "⌘W"
+    ],
+    "shortcut": "closeTab"
+  },
+  {
+    "id": "close-other-tabs",
+    "title": "Close other tabs",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "close-all-tabs",
+    "title": "Close all tabs",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "reopen-tab",
+    "title": "Reopen closed tab",
+    "group": "Tabs",
+    "keys": [
+      "⇧⌘T"
+    ]
+  },
+  {
+    "id": "back",
+    "title": "Go back",
+    "group": "File",
+    "keys": [
+      "⌘["
+    ]
+  },
+  {
+    "id": "forward",
+    "title": "Go forward",
+    "group": "File",
+    "keys": [
+      "⌘]"
+    ]
+  },
+  {
+    "id": "move-tab-left",
+    "title": "Move tab left",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "move-tab-right",
+    "title": "Move tab right",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "switch-group",
+    "title": "Switch group…",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "go-to-group",
+    "title": "Go to tab group 1 to 9",
+    "group": "Tabs",
+    "keys": [
+      "⌃1…⌃9"
+    ]
+  },
+  {
+    "id": "new-group",
+    "title": "New group…",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "new-group-from-tabs",
+    "title": "Save tabs as a new group…",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "rename-group",
+    "title": "Rename group…",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "delete-group",
+    "title": "Delete group…",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "lock-group",
+    "title": "Lock this group",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "save-group-tabs",
+    "title": "Save these tabs to the group",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "move-group-left",
+    "title": "Move group left",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "move-group-right",
+    "title": "Move group right",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "pin-tab",
+    "title": "Pin this tab",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "keep-preview-tab",
+    "title": "Keep this tab open",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "mark-all-read",
+    "title": "Mark all as read",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "close-tabs-right",
+    "title": "Close tabs to the right",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "switch-tab-by-use",
+    "title": "Switch to the tab used before",
+    "group": "Tabs",
+    "keys": [
+      "⌃Tab"
+    ]
+  },
+  {
+    "id": "move-tab-to-group",
+    "title": "Move this tab to group…",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "copy-tab-to-group",
+    "title": "Copy this tab to group…",
+    "group": "Tabs",
+    "keys": []
+  },
+  {
+    "id": "side-open",
+    "title": "Open to the side",
+    "group": "View",
+    "keys": [
+      "⌘\\"
+    ]
+  },
+  {
+    "id": "side-focus",
+    "title": "Go to the other side",
+    "group": "View",
+    "keys": [
+      "⌥⌘\\"
+    ]
+  },
+  {
+    "id": "side-move",
+    "title": "Move tab to the other side",
+    "group": "View",
+    "keys": []
+  },
+  {
+    "id": "side-scroll-together",
+    "title": "Scroll the sides together",
+    "group": "View",
+    "keys": []
+  },
+  {
+    "id": "side-close",
+    "title": "Close the other side",
+    "group": "View",
+    "keys": []
+  },
+  {
+    "id": "keep-link-preview",
+    "title": "Keep link preview open",
+    "group": "View",
+    "keys": [
+      "⌥F12"
+    ]
+  },
+  {
+    "id": "raw",
+    "title": "Show raw text",
+    "group": "View",
+    "keys": [
+      "R"
+    ],
+    "shortcut": "toggleRaw"
+  },
+  {
+    "id": "github",
+    "title": "Show as on GitHub",
+    "group": "View",
+    "keys": []
+  },
+  {
+    "id": "sidebar",
+    "title": "Hide sidebar",
+    "group": "View",
+    "keys": [
+      "⌘B"
+    ],
+    "shortcut": "toggleSidebar"
+  },
+  {
+    "id": "contents",
+    "title": "Hide table of contents",
+    "group": "View",
+    "keys": [
+      "\\"
+    ],
+    "shortcut": "toggleToc"
+  },
+  {
+    "id": "tasks",
+    "title": "Show tasks",
+    "group": "View",
+    "keys": [
+      "⌘T"
+    ]
+  },
+  {
+    "id": "reading-mode",
+    "title": "Reading mode",
+    "group": "View",
+    "keys": [
+      "⇧F"
+    ],
+    "shortcut": "toggleReadingMode"
+  },
+  {
+    "id": "fullscreen",
+    "title": "Hide all bars",
+    "group": "View",
+    "keys": [
+      "F"
+    ],
+    "shortcut": "toggleFullscreen"
+  },
+  {
+    "id": "expand-all",
+    "title": "Expand all folders in the sidebar",
+    "group": "View",
+    "keys": []
+  },
+  {
+    "id": "collapse-all",
+    "title": "Collapse all folders in the sidebar",
+    "group": "View",
+    "keys": []
+  },
+  {
+    "id": "fold",
+    "title": "Fold this section",
+    "group": "View",
+    "keys": [
+      "⌥⌘["
+    ]
+  },
+  {
+    "id": "unfold",
+    "title": "Unfold this section",
+    "group": "View",
+    "keys": [
+      "⌥⌘]"
+    ]
+  },
+  {
+    "id": "fold-all",
+    "title": "Fold all sections",
+    "group": "View",
+    "keys": []
+  },
+  {
+    "id": "unfold-all",
+    "title": "Unfold all sections",
+    "group": "View",
+    "keys": []
+  },
+  {
+    "id": "own-appearance",
+    "title": "Keep text size, width and zoom for this project",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "shared-appearance",
+    "title": "Use the shared text size, width and zoom",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "notes",
+    "title": "Show notes",
+    "group": "Notes and revisions",
+    "keys": []
+  },
+  {
+    "id": "copy-notes",
+    "title": "Copy all notes",
+    "group": "Notes and revisions",
+    "keys": []
+  },
+  {
+    "id": "clear-notes",
+    "title": "Delete all notes of this file",
+    "group": "Notes and revisions",
+    "keys": []
+  },
+  {
+    "id": "revision-mode",
+    "title": "Turn on revision mode",
+    "group": "Notes and revisions",
+    "keys": []
+  },
+  {
+    "id": "snapshot",
+    "title": "Save a revision now",
+    "group": "Notes and revisions",
+    "keys": []
+  },
+  {
+    "id": "history",
+    "title": "Show revision history",
+    "group": "Notes and revisions",
+    "keys": []
+  },
+  {
+    "id": "compare",
+    "title": "Compare revisions",
+    "group": "Notes and revisions",
+    "keys": []
+  },
+  {
+    "id": "clear-revisions",
+    "title": "Delete all revisions of this file",
+    "group": "Notes and revisions",
+    "keys": []
+  },
+  {
+    "id": "back-to-live",
+    "title": "Back to the current text",
+    "group": "Notes and revisions",
+    "keys": []
+  },
+  {
+    "id": "full-screen",
+    "title": "Toggle Mac full screen",
+    "group": "View",
+    "keys": [
+      "⌃⌘F"
+    ]
+  },
+  {
+    "id": "light-dark",
+    "title": "Switch to dark mode",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "theme",
+    "title": "Change theme…",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "font",
+    "title": "Change font…",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "text-bigger",
+    "title": "Bigger text",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "text-smaller",
+    "title": "Smaller text",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "text-size",
+    "title": "Text size…",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "line-height",
+    "title": "Line height…",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "width",
+    "title": "Text width…",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "reset-appearance",
+    "title": "Reset theme, font and sizes",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "zoom-in",
+    "title": "Zoom in",
+    "group": "Appearance",
+    "keys": [
+      "⌘="
+    ]
+  },
+  {
+    "id": "zoom-out",
+    "title": "Zoom out",
+    "group": "Appearance",
+    "keys": [
+      "⌘-"
+    ]
+  },
+  {
+    "id": "zoom-reset",
+    "title": "Reset zoom",
+    "group": "Appearance",
+    "keys": [
+      "⌘0"
+    ]
+  },
+  {
+    "id": "palette",
+    "title": "Command palette…",
+    "group": "App",
+    "keys": [
+      "⇧⌘P"
+    ]
+  },
+  {
+    "id": "close",
+    "title": "Close the dialog, else the tab, else the window",
+    "group": "Tabs",
+    "keys": [
+      "⌘W"
+    ]
+  },
+  {
+    "id": "help",
+    "title": "Filemark help",
+    "group": "App",
+    "keys": [
+      "⌘/"
+    ]
+  },
+  {
+    "id": "help-shortcuts",
+    "title": "Keyboard shortcuts",
+    "group": "App",
+    "keys": []
+  },
+  {
+    "id": "settings",
+    "title": "Settings…",
+    "group": "App",
+    "keys": [
+      "⌘,"
+    ]
+  },
+  {
+    "id": "settings-formats",
+    "title": "Settings: File formats",
+    "group": "App",
+    "keys": []
+  },
+  {
+    "id": "settings-sidebar",
+    "title": "Settings: Sidebar",
+    "group": "App",
+    "keys": []
+  },
+  {
+    "id": "settings-json",
+    "title": "Settings: JSON viewer",
+    "group": "App",
+    "keys": []
+  },
+  {
+    "id": "settings-shortcuts",
+    "title": "Settings: Shortcuts",
+    "group": "App",
+    "keys": []
+  },
+  {
+    "id": "settings-help",
+    "title": "Settings: Help & support",
+    "group": "App",
+    "keys": []
+  },
+  {
+    "id": "settings-reset",
+    "title": "Settings: Reset",
+    "group": "App",
+    "keys": []
+  },
+  {
+    "id": "reload",
+    "title": "Reload window",
+    "group": "App",
+    "keys": [
+      "⌘R"
+    ]
+  },
+  {
+    "id": "dev-tools",
+    "title": "Toggle developer tools",
+    "group": "App",
+    "keys": [
+      "⌥⌘I"
+    ]
+  },
+  {
+    "id": "data-folder",
+    "title": "Show Filemark's data folder in Finder",
+    "group": "App",
+    "keys": []
+  },
+  {
+    "id": "website",
+    "title": "Open the Filemark website",
+    "group": "App",
+    "keys": []
+  },
+  {
+    "id": "report-issue",
+    "title": "Report an issue",
+    "group": "App",
+    "keys": []
+  }
+]

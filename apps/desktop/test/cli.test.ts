@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { HELP } from "../src/cli/help";
+import { allCommands } from "../src/cli/commands";
 import { parseCommandLine, UsageError } from "../src/cli/parse";
 import type { CliRequest } from "../src/shared/contract";
 
@@ -75,12 +75,48 @@ test("help is there for every command, and its examples work", () => {
   assert.equal(text("constructor", "--help"), text(), "not a command, though every object has one");
   assert.match(text("folder", "--help"), /folder add[^]*folder remove/);
   assert.equal(text("--version"), __VERSION__);
-  for (const [name, { examples }] of Object.entries(HELP)) {
+  for (const { name, examples } of allCommands) {
     assert.match(text(...name.split(" "), "-h"), new RegExp(`^Usage: filemark ${name}`));
     for (const example of examples) {
       const words = example.match(/"[^"]*"|\S+/g)!.map((w) => w.replaceAll('"', ""));
       const parsed = parseCommandLine(words.slice(1));
-      assert.ok(parsed.kind === "request" && (parsed.command === name || name === "open"), example);
+      assert.ok(parsed.kind !== "text" && parsed.command === name, example);
     }
   }
+});
+
+test("every command is fully described, and its words are its own", () => {
+  const kinds = new Map<string, boolean>();
+  const names = new Set<string>();
+  for (const spec of allCommands) {
+    assert.ok(!names.has(spec.name), `${spec.name} twice`);
+    names.add(spec.name);
+    assert.ok(spec.summary && !spec.summary.endsWith("."), `${spec.name}: summary`);
+    assert.ok(spec.output, `${spec.name}: output`);
+    assert.ok(spec.examples.length >= 2, `${spec.name}: two examples`);
+    // Both only when the command line answers some forms and the app the rest.
+    assert.ok(spec.request || spec.local, `${spec.name}: the app or the command line answers it`);
+    for (const [option, o] of Object.entries(spec.options ?? {})) {
+      // One kind everywhere, so the words can be split before the command is known.
+      const takesValue = o.value !== undefined;
+      assert.equal(kinds.get(option) ?? takesValue, takesValue, `--${option} takes a value in one command and not in another`);
+      kinds.set(option, takesValue);
+    }
+  }
+});
+
+test("help --json gives every command as data", () => {
+  const parsed = parseCommandLine(["help", "--json"]);
+  assert.equal(parsed.kind, "data");
+  const data = (parsed as Extract<typeof parsed, { kind: "data" }>).data as { name: string; usage: string; options: unknown[] }[];
+  assert.equal(data.length, allCommands.length);
+  assert.ok(data.every((d) => d.usage.startsWith(`filemark ${d.name}`) && Array.isArray(d.options)));
+  const one = parseCommandLine(["open", "--help", "--json"]);
+  assert.equal(one.kind === "data" && (one.data as { name: string }).name, "open");
+});
+
+test("a wrong word suggests the nearest right one", () => {
+  wrong(/Did you mean "search"/, "serch", "x");
+  wrong(/Did you mean "list"/, "project", "lst");
+  wrong(/Did you mean "--limit"/, "search", "x", "--limt", "3");
 });

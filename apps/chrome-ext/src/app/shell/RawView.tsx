@@ -62,7 +62,8 @@ export function RawView({
       className="mx-auto w-full overflow-hidden rounded-md border"
       style={{ maxWidth: "var(--fv-content-width, 760px)" }}
     >
-      <div className="bg-muted sticky top-0 z-10 flex items-center justify-between gap-2 border-b px-4 py-1.5">
+      {/* A label, not the file's text: find in page leaves it out. */}
+      <div data-fv-find-skip="" className="bg-muted sticky top-0 z-10 flex items-center justify-between gap-2 border-b px-4 py-1.5">
         <div className="text-muted-foreground text-[11px] font-semibold uppercase tracking-wider">
           Raw · {ext}
         </div>

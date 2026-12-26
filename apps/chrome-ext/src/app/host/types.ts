@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
-import type { StorageAdapter, ThemeSettings } from "@filemark/core";
-import type { LibraryFile } from "../store";
+import type { AssetResolver, FileLinks, StorageAdapter, ThemeSettings } from "@filemark/core";
+import type { LibraryFile, LibraryState } from "../store";
 import type { Settings, ShortcutId } from "../settings";
 import type { pickFolder } from "../fs";
 import type { RevisionStorageAdapter } from "../revision";
@@ -64,6 +64,9 @@ export interface Host {
   openHelp?(): void;
   /** The host runs the shell's shortcuts itself, together with its own. */
   ownsShortcuts?: boolean;
+  /** A toolbar button's name and key as the host runs them, when its keys
+   *  differ from the extension's. Without it the button's own title shows. */
+  buttonTitle?(name: string, title: string): string | null;
 
   canPickFolder(): boolean;
   /** Null when cancelled, or when the host adds the folder by itself. */
@@ -74,11 +77,15 @@ export interface Host {
   removeFolder?(folderId: string): void;
 
   fileActions?: HostFileActions;
+  /** The host follows links between files itself: `[[Name]]` and `file://`
+   *  links render. Without it they render as they always did. */
+  fileLinks?: FileLinks;
+  /** `<Backlinks>` draws this many rows and a button for the rest. Left out: all. */
+  backlinksShown?: number;
+  /** Loads a document's images. Without it they load through the folder handle. */
+  assets?(file: LibraryFile): AssetResolver;
   /** Scroll offsets that outlive the window. */
-  scroll?: {
-    load(fileId: string): number | undefined;
-    save(fileId: string, top: number): void;
-  };
+  scroll?: ScrollStore;
 
   /** Wording that depends on where the shell runs. */
   text: {
@@ -90,8 +97,15 @@ export interface Host {
     settingsSubtitle: string;
     /** Shown in the task panel when there is no task at all. */
     noTasks: string;
+    /** Shown in quick search when nothing matches. Without it: "No matches". */
+    noMatches?: string;
     shortcuts?: Partial<Record<ShortcutId, string>>;
+    /** A warning for a picked key that a fixed key of the host (a menu item)
+     *  already has. Without it, or when it gives nothing: no warning. */
+    keyClash?: (code: string) => string | undefined;
   };
+  /** What the top bar's sidebar button does. Without it: switch the sidebar on or off. */
+  toggleSidebar?: () => void;
   /** Extra classes for the top bar. */
   topBarClassName?: string;
   /** Replaces the brand button at the start of the top bar. */
@@ -100,4 +114,105 @@ export interface Host {
   TopBarActions?: ComponentType;
   /** Replaces the welcome document when no file is open. */
   EmptyView?: ComponentType;
+  /** Floats over the top of the viewer, such as a find bar. */
+  ViewerOverlay?: ComponentType;
+  /** A line right above the document, such as breadcrumbs. Takes the file
+   *  of its pane and, with several panes, the box that scrolls it. */
+  DocumentBar?: ComponentType<{ fileId: string | null; box?: HTMLElement | null }>;
+  /** A panel between the sidebar and the viewer, such as search results. */
+  SidePanel?: ComponentType;
+  /** The side panel in words, and how to close it, for when it cannot be drawn. */
+  sidePanelPart?: { name: string; close(): void };
+  /** Extra parts of the tab bar. Without them it is the plain list of tabs. */
+  tabBar?: TabBarParts;
+  /** Extra parts of the sidebar. Without them it works as in the extension. */
+  sidebar?: SidebarParts;
+  /** Two documents side by side. Without it there is one. */
+  split?: SplitParts;
+}
+
+/** Where the reader is in each file. */
+export interface ScrollStore {
+  load(fileId: string): number | undefined;
+  save(fileId: string, top: number): void;
+}
+
+export type PaneSide = "left" | "right";
+
+/**
+ * A second pane beside the viewer. The shell's own tabs are the active pane;
+ * the host keeps the other one and swaps them when the other becomes active.
+ */
+export interface SplitParts {
+  /** Null while one pane shows. `side`: where the active pane is; `otherFile`:
+   *  what the other pane shows; `ratio`: the left pane's share of the width;
+   *  `otherHidden`: the window has no room for both, so only the active shows;
+   *  `otherView`: how the other pane shows its file (the active one uses the
+   *  view mode); `together`: scrolling one side scrolls the other. */
+  useSplit(): {
+    side: PaneSide;
+    otherFile: string | null;
+    ratio: number;
+    otherHidden: boolean;
+    otherView: LibraryState["viewMode"];
+    together: boolean;
+  } | null;
+  /** The width both panes have together, so the host can tell when they fit. */
+  setRoom(width: number): void;
+  /** The other pane's tabs, for its tab strip. */
+  useOtherTabs(): TabSource;
+  /** Read places of the pane on this side. Each side keeps its own object. */
+  scrollOf(side: PaneSide): ScrollStore;
+  /** Makes the pane on this side the active one. */
+  focus(side: PaneSide): void;
+  /** Closes the pane on this side; its tabs join the other one. */
+  close(side: PaneSide): void;
+  /** A tab dragged to the other side: from the active one or to it, before or
+   *  after a tab there, else at the end. */
+  moveTab(fileId: string, fromActive: boolean, place?: { id: string; after: boolean }): void;
+  /** The line between the panes, dragged to size them. */
+  Divider: ComponentType;
+}
+
+/** Tabs that are not the shell's own, for a tab strip. */
+export interface TabSource {
+  tabs: readonly string[];
+  active: string | null;
+  marks: { pinned: readonly string[]; preview: string | null };
+  activate(fileId: string): void;
+  close(fileId: string): void;
+  keep(fileId: string): void;
+}
+
+export interface TabBarParts {
+  /** Shown before the tabs, and does not scroll with them. */
+  Start: ComponentType;
+  /** After the tabs. `overflow` is true while not all tabs fit. On the side
+   *  of side by side that is not active, `otherSide` makes that side active,
+   *  so what End lists or does is about its tabs. */
+  End: ComponentType<{ overflow: boolean; otherSide?: () => void }>;
+  /** True keeps the bar when no tab is open, so Start can still be reached. */
+  useKeepEmpty(): boolean;
+  /** Opens on right-click of a tab, at the pointer. On the side that is not
+   *  active, that side becomes active first, so the menu acts on its tabs. */
+  TabMenu?: ComponentType<{ fileId: string; x: number; y: number; onClose(): void }>;
+  /** Pinned tabs (always the first ones) and the preview tab, by file id. */
+  useMarks(): { pinned: readonly string[]; preview: string | null };
+  /** A double click on a tab: the preview tab stays open. */
+  keep(fileId: string): void;
+  /** Unpins a pinned tab, from its pin button. */
+  unpin(fileId: string): void;
+}
+
+export interface SidebarParts {
+  /** How a file of the tree opens: "preview" for one click or Space, "keep"
+   *  for a double click or Enter. */
+  open(fileId: string, how: "preview" | "keep"): void;
+  /** Files that changed since they were last read. */
+  useUnread(): ReadonlySet<string>;
+  markAllRead(): void;
+  /** "Search in this folder": the host's search, limited to a folder of the
+   *  tree (`dir` "" for the folder itself). Without it the folder's search
+   *  button opens quick search on the folder. */
+  searchFolder?(folderId: string, dir: string): void;
 }

@@ -5,7 +5,7 @@ import remarkGfm from "remark-gfm";
 // pull in the filemark-proprietary emoji, math, breaks, or code-meta plugins —
 // GitHub's .md renderer has none of those.
 import remarkGemoji from "remark-gemoji";
-import rehypeRaw from "rehype-raw";
+import rehypeRaw from "./rehypeRawWhenNeeded";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import rehypeSlug from "rehype-slug";
 import type { ViewerProps } from "@filemark/core";

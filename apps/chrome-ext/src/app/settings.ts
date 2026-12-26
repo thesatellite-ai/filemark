@@ -59,6 +59,8 @@ export const ALL_FORMATS = [
 export type FormatId = (typeof ALL_FORMATS)[number];
 
 export const JSON_THEMES = [
+  // Follows the app theme: classic colours in light, GitHub dark in dark.
+  "auto",
   "classic",
   "githubDark",
   "githubLight",
@@ -78,7 +80,15 @@ export interface Settings {
     /** Group folders before files (macOS Finder "keep folders on top"). When
      *  off, folders + files are interleaved, sorted by name. */
     foldersFirst: boolean;
+    /** One click shows a file in a preview tab that the next click reuses.
+     *  Only where the host has preview tabs (the desktop app). */
+    previewTabs: boolean;
+    /** The tree opens to the shown file and marks it. Desktop app only. */
+    followFile: boolean;
   };
+  /** The line above the document: folder › directory › file › heading.
+   *  Only where the host draws it (the desktop app). */
+  breadcrumbs: boolean;
   /** Which file extensions the viewer will render. Disabling an extension
    *  makes the content script ignore it (so Chrome's default viewer takes
    *  over) and drops of that type are skipped. */
@@ -120,12 +130,19 @@ export interface Settings {
    *  include wins over exclude; rules never override the ext/content-type
    *  eligibility check. See lib/siteRules.ts + docsi/SITE_RULES_PLAN.md. */
   siteRules: SiteRule[];
+
+  /** True once a stored JSON theme "classic" was moved to "auto" (see
+   *  mergeSettings). Saved with the settings, so it happens only once. */
+  jsonThemeMoved: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   sidebar: {
     foldersFirst: true,
+    previewTabs: true,
+    followFile: true,
   },
+  breadcrumbs: true,
   formats: {
     md: true,
     mdx: true,
@@ -138,10 +155,11 @@ export const DEFAULT_SETTINGS: Settings = {
     dbml: true,
   },
   json: {
-    // Defaults tuned for a clean, browser-native JSON view: the "classic"
-    // (Chrome DevTools) theme, no data-type/size/clipboard chrome, array
-    // indices hidden, and bare (chrome-less) layout.
-    theme: "classic",
+    // Defaults tuned for a clean, browser-native JSON view: colours that
+    // follow the app theme ("classic", Chrome DevTools, in light), no
+    // data-type/size/clipboard chrome, array indices hidden, and bare
+    // (chrome-less) layout.
+    theme: "auto",
     collapsedDepth: 2,
     displayDataTypes: false,
     displayObjectSize: false,
@@ -157,6 +175,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shortcutBindings: {},
   allShortcutsDisabled: false,
   siteRules: [],
+  jsonThemeMoved: true,
 };
 
 interface SettingsStore {
@@ -177,17 +196,33 @@ interface SettingsStore {
 
 // Merge partial settings with defaults defensively — older stored shapes
 // are upgraded transparently as new fields are added.
-function merge(stored: Partial<Settings> | null | undefined): Settings {
+export function mergeSettings(stored: Partial<Settings> | null | undefined): Settings {
   const s = stored ?? {};
   return {
     sidebar: { ...DEFAULT_SETTINGS.sidebar, ...(s.sidebar ?? {}) },
+    breadcrumbs: s.breadcrumbs ?? DEFAULT_SETTINGS.breadcrumbs,
     formats: { ...DEFAULT_SETTINGS.formats, ...(s.formats ?? {}) },
-    json: { ...DEFAULT_SETTINGS.json, ...(s.json ?? {}) },
+    json: withMovedJsonTheme(s),
     shortcuts: { ...(s.shortcuts ?? {}) },
     shortcutBindings: { ...(s.shortcutBindings ?? {}) },
     allShortcutsDisabled: s.allShortcutsDisabled ?? false,
     siteRules: Array.isArray(s.siteRules) ? s.siteRules : [],
+    jsonThemeMoved: true,
   };
+}
+
+/**
+ * The JSON settings, with a one-time move of "classic" to "auto". Before
+ * "auto" existed, "classic" was the default, and every change of any
+ * setting saved the whole settings, so a stored "classic" can't be told
+ * from one the user picked. It becomes "auto" (the same look in light) the
+ * first time; `jsonThemeMoved` is then saved with the next change, so a
+ * "classic" picked after that stays.
+ */
+function withMovedJsonTheme(s: Partial<Settings>): Settings["json"] {
+  const json = { ...DEFAULT_SETTINGS.json, ...(s.json ?? {}) };
+  if (!s.jsonThemeMoved && json.theme === "classic") json.theme = "auto";
+  return json;
 }
 
 export const useSettings = create<SettingsStore>((set, get) => ({
@@ -196,9 +231,9 @@ export const useSettings = create<SettingsStore>((set, get) => ({
 
   async hydrate() {
     const stored = await getHost().settings.get();
-    set({ settings: merge(stored), hydrated: true });
+    set({ settings: mergeSettings(stored), hydrated: true });
 
-    getHost().settings.subscribe?.((next) => set({ settings: merge(next) }));
+    getHost().settings.subscribe?.((next) => set({ settings: mergeSettings(next) }));
   },
 
   async patch(delta) {
@@ -303,7 +338,8 @@ export function isShortcutEnabled(settings: Settings, id: ShortcutId): boolean {
  *
  * Format: bare keys are the raw `KeyboardEvent.code` (`"KeyX"`,
  * `"BracketRight"`, `"Slash"`). Modifier-combined codes prefix `"Mod+"`,
- * meaning ⌘ on macOS or Ctrl elsewhere — e.g. `"Mod+KeyK"`.
+ * meaning ⌘ on macOS or Ctrl elsewhere — e.g. `"Mod+KeyK"` — then `"Alt+"`
+ * (⌥ Option) and `"Shift+"`, in that order: `"Mod+Alt+Shift+KeyK"`.
  */
 export function getShortcutCode(
   settings: Settings,
@@ -315,17 +351,21 @@ export function getShortcutCode(
   return def?.defaultCode ?? null;
 }
 
-/** Split `"Mod+Shift+KeyK"` (etc.) into `{ mod, shift, code }`. */
+/** Split `"Mod+Alt+Shift+KeyK"` (etc.) into `{ mod, alt, shift, code }`. */
 export function parseShortcutCode(
   code: string | null,
-): { mod: boolean; shift: boolean; code: string } | null {
+): { mod: boolean; alt: boolean; shift: boolean; code: string } | null {
   if (!code) return null;
   let mod = false;
+  let alt = false;
   let shift = false;
   let rest = code;
   while (true) {
     if (rest.startsWith("Mod+")) {
       mod = true;
+      rest = rest.slice(4);
+    } else if (rest.startsWith("Alt+")) {
+      alt = true;
       rest = rest.slice(4);
     } else if (rest.startsWith("Shift+")) {
       shift = true;
@@ -334,14 +374,29 @@ export function parseShortcutCode(
       break;
     }
   }
-  return { mod, shift, code: rest };
+  return { mod, alt, shift, code: rest };
+}
+
+/** The stored form of a pressed key, modifiers always in the same order. */
+export function shortcutCodeOf(
+  e: Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "code">,
+): string {
+  return (
+    (e.metaKey || e.ctrlKey ? "Mod+" : "") +
+    (e.altKey ? "Alt+" : "") +
+    (e.shiftKey ? "Shift+" : "") +
+    e.code
+  );
 }
 
 /**
  * Match a `KeyboardEvent` against a stored shortcut code. Compares by
  * physical key position (`event.code`) so the binding works on any
  * keyboard layout. The `Mod+` prefix requires ⌘ (macOS) OR Ctrl
- * (Win/Linux). The `Shift+` prefix requires Shift. Bare bindings
+ * (Win/Linux). The `Alt+` prefix requires ⌥ Option (Alt); without it
+ * Option must not be held, so ⌥⌘J and ⌘J are two keys. The match stays by
+ * key position, also for keys that need Option to type their letter.
+ * The `Shift+` prefix requires Shift. Bare bindings
  * (no prefix) tolerate Shift to keep behavior consistent with the
  * pre-Shift-prefix era — callers must order Shift+ checks before
  * bare checks to disambiguate (e.g. Shift+F vs F).
@@ -356,8 +411,9 @@ export function matchShortcut(
   if (parsed.mod) {
     if (!(e.metaKey || e.ctrlKey)) return false;
   } else {
-    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (e.metaKey || e.ctrlKey) return false;
   }
+  if (parsed.alt !== e.altKey) return false;
   if (parsed.shift && !e.shiftKey) return false;
   return true;
 }

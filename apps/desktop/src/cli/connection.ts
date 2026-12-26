@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { CliRequest, CliResponse } from "../shared/contract";
-import { BACKGROUND_FLAG, HEADLESS_ENV, SOCKET_NAME, stateHome } from "../shared/paths";
+import { BACKGROUND_FLAG, HEADLESS_ENV, LOG_NAME, SOCKET_NAME, stateHome } from "../shared/paths";
 
 const START_TIMEOUT_MS = 30_000;
 const START_CHECK_MS = 50;
@@ -13,6 +13,8 @@ const START_CHECK_MS = 50;
 export class AppUnavailable extends Error {}
 
 const home = resolve(stateHome(process.env, homedir()));
+/** The data folder and log of the app this command talks to, known without asking it. */
+export const appFiles = { path: home, log: join(home, LOG_NAME) };
 const socketPath = join(home, SOCKET_NAME);
 
 function tryConnect(): Promise<Socket | null> {
@@ -41,7 +43,7 @@ async function startApp(): Promise<Socket> {
     if (socket) return socket;
     await new Promise((r) => setTimeout(r, START_CHECK_MS));
   }
-  throw new AppUnavailable(`Filemark did not start in time. Its log: ${join(home, "filemark.log")}`);
+  throw new AppUnavailable(`Filemark did not start in time. Its log: ${join(home, LOG_NAME)}`);
 }
 
 /** Null when the app is not running and `start` is false. */
