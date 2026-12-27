@@ -2,6 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { CliErrorCode } from "../shared/contract";
+import { isLinkText, isShortName } from "../shared/githubLink";
 import type { Typed } from "./spec";
 
 /** The command was typed wrong. `command` is the one it was about, if known. */
@@ -25,7 +26,7 @@ let shownCwd: string | undefined;
 /** The folder as the shell shows it. Node reports the real one, which would turn
  *  a folder reached through a link into a path the user never typed. Worked out
  *  on first use, because the app's Help page loads these files too. */
-function cwd(): string {
+export function cwd(): string {
   if (shownCwd !== undefined) return shownCwd;
   const shown = process.env.PWD;
   try {
@@ -41,8 +42,11 @@ export function toPath(path: string): string {
   return resolve(cwd(), path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path);
 }
 
-/** A folder is named by a path or by its name in the sidebar. */
-export const folderKey = (key: string): string => (key.includes("/") || key.startsWith(".") || key.startsWith("~") ? toPath(key) : key);
+/** A folder is named by a path, by its name in the sidebar, or by its link when it is from GitHub. */
+export const folderKey = (key: string): string => (isLinkText(key) ? key : key.includes("/") || key.startsWith(".") || key.startsWith("~") ? toPath(key) : key);
+
+/** A link to GitHub: an address, or owner/repo when there is no such folder here. */
+export const isGithub = (arg: string): boolean => isLinkText(arg) || (isShortName(arg) && !existsSync(toPath(arg)));
 
 /** A name or id stays as it is. Anything that looks like a path becomes one.
  *  Left out, it is the project of the folder you are in. */

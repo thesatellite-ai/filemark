@@ -4,6 +4,7 @@ import type { Feature } from "./types";
 export const linksFeatures: Feature[] = [
   {
     id: "file-links",
+    guide: "links#follow-a-link",
     area: "Links",
     title: "Links between files",
     text: "A link in a document opens the file it points to: in this folder, in another folder of the project, or in another project's window. A link to a heading or a line goes there. A file Filemark can't show, such as a PDF, is shown in Finder.",
@@ -14,6 +15,7 @@ export const linksFeatures: Feature[] = [
   },
   {
     id: "wikilinks",
+    guide: "links#wiki-links",
     area: "Links",
     title: "Wiki links",
     text: "[[Guide]] links to the file named Guide, whatever its capitals or ending. It looks in the same folder first, then the rest of the project. [[Guide#Setup]] goes to a heading, [[Guide|other words]] shows other words.",
@@ -23,6 +25,7 @@ export const linksFeatures: Feature[] = [
   },
   {
     id: "broken-links",
+    guide: "links#find-broken-links",
     area: "Links",
     title: "Broken links",
     text: "A link that points at nothing is drawn red with a dashed line. So is a link to a heading the file does not have; it opens the file at its top. Hover it to see what is missing. The command line lists every broken link of a project.",
@@ -32,6 +35,7 @@ export const linksFeatures: Feature[] = [
   },
   {
     id: "links-follow-moves",
+    guide: "links#move-a-file-and-keep-its-links",
     area: "Links",
     title: "Links follow a rename or move",
     text: "After you rename or move a file or folder, Filemark lists the links in other documents that still point at the old place and asks before it changes them. Each link keeps its style: relative, from the top, without .md, or [[Name]]. A document with unsaved text is left alone. On the command line, file rename and file move list those links; add --update-links to change them at once.",
@@ -42,6 +46,7 @@ export const linksFeatures: Feature[] = [
   },
   {
     id: "backlinks",
+    guide: "links#links-between-files-from-the-command-line",
     area: "Links",
     title: "Linked from",
     text: "A document with <Backlinks /> lists every document of the project that links to it, with normal links and wiki links alike. It follows changes on disk.",
@@ -51,6 +56,7 @@ export const linksFeatures: Feature[] = [
   },
   {
     id: "link-preview",
+    guide: "links#follow-a-link",
     area: "Links",
     title: "Link preview",
     text: "Resting the pointer on a link to a file shows the start of that file, or the section the link points to, as plain text. Nothing in it runs or loads. With the keyboard, Tab to the link and keep the preview open: the focus moves into it, the arrow keys scroll it, and Esc or Tab closes it and returns to the link.",
@@ -65,6 +71,7 @@ export const linksFeatures: Feature[] = [
   },
   {
     id: "back-forward",
+    guide: "tabs-groups-and-sides#back-and-forward",
     area: "Links",
     title: "Back and Forward",
     text: "Returns to the file and the place in it you came from, however you got there: a link, search, a tab or the command line. A closed tab opens again. Each tab group has its own history while the window is open, and side by side each side has its own.",

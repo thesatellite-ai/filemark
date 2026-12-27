@@ -1,19 +1,36 @@
-import { FolderClosed, FolderPlus, X } from "lucide-react";
+import { FolderClosed, FolderGit2, FolderPlus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { bridge } from "./bridge";
-import { addToDraft, clearDraft, messageOf, removeFromDraft, useDraft } from "./projectDraft";
+import { isGithubLink } from "../../shared/githubLink";
+import { githubHosts } from "./github/state";
+import { addLinkToDraft, addToDraft, clearDraft, messageOf, removeFromDraft, removeLinkFromDraft, useDraft } from "./projectDraft";
 import { useWindow } from "./windowState";
 
-/** A name, folders, or both. The project opens in its own window. */
-export function NewProject() {
-  const { folders, name, existing, problem } = useDraft();
+/** A name, folders, links to GitHub, or all of them. The project opens in its
+ *  own window. `given`: a link that was pasted or dropped; "" for a box that
+ *  asks for one first. */
+export function NewProject({ link: given }: { link?: string }) {
+  const { folders, links, name, existing, problem } = useDraft();
+  const [typed, setTyped] = useState("");
   const close = useWindow((s) => s.closeOverlay);
   const [busy, setBusy] = useState(false);
-  const folderName = folders[0]?.name;
-  const canSubmit = !busy && (folders.length > 0 || Boolean(name?.trim()));
+  const folderName = folders[0]?.name ?? links[0]?.repo;
+  const adds = links.length > 0 || typed.trim() !== "";
+  const canSubmit = !busy && (folders.length > 0 || adds || Boolean(name?.trim()));
 
-  useEffect(() => clearDraft, []);
+  useEffect(() => {
+    if (given) addLinkToDraft(given);
+    return clearDraft;
+  }, [given]);
+
+  /** Moves the typed link to the list. False keeps it, with the reason below. */
+  const takeTyped = (): boolean => {
+    if (!typed.trim()) return true;
+    if (!addLinkToDraft(typed)) return false;
+    setTyped("");
+    return true;
+  };
 
   const pick = async (): Promise<void> => {
     try {
@@ -25,11 +42,12 @@ export function NewProject() {
   };
 
   const submit = async (): Promise<void> => {
-    if (!canSubmit) return;
+    if (!canSubmit || !takeTyped()) return;
     setBusy(true);
     try {
-      if (existing) await bridge.openProject(existing.id);
-      else await bridge.createProject(folders.map((f) => f.path), name?.trim() || undefined);
+      const wanted = useDraft.getState().links.map((l) => l.link);
+      if (existing && wanted.length === 0) await bridge.openProject(existing.id);
+      else await bridge.createProject(folders.map((f) => f.path), name?.trim() || undefined, wanted);
       close();
     } catch (err) {
       useDraft.setState({ problem: messageOf(err) });
@@ -44,6 +62,11 @@ export function NewProject() {
         e.preventDefault();
         void submit();
       }}
+      onPaste={(e) => {
+        // A link pasted into the name is meant for the project, not as its name.
+        const text = e.clipboardData.getData("text/plain");
+        if (isGithubLink(text, githubHosts()) && addLinkToDraft(text)) e.preventDefault();
+      }}
     >
       <h2 aria-hidden className="text-sm font-semibold">
         New project
@@ -52,7 +75,7 @@ export function NewProject() {
       <label className="flex flex-col gap-1">
         <span className="text-muted-foreground text-xs">Name</span>
         <input
-          autoFocus
+          autoFocus={given !== ""}
           value={name ?? folderName ?? ""}
           placeholder={folderName ?? "Project name"}
           disabled={existing !== null}
@@ -62,7 +85,7 @@ export function NewProject() {
       </label>
 
       <div className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-xs">Folders (optional)</span>
+        <span className="text-muted-foreground text-xs">Folders and links (optional)</span>
         <div className="rounded-md border">
           {folders.map((f) => (
             <div key={f.path} className="flex items-center gap-2 border-b py-1 pr-1 pl-2">
@@ -82,6 +105,23 @@ export function NewProject() {
               </button>
             </div>
           ))}
+          {links.map(({ link, title }) => (
+            <div key={link} className="flex items-center gap-2 border-b py-1 pr-1 pl-2">
+              <FolderGit2 className="text-muted-foreground size-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate" title={title}>
+                {title}
+              </span>
+              <button
+                type="button"
+                aria-label={`Leave out ${title}`}
+                title="Leave out"
+                onClick={() => removeLinkFromDraft(link)}
+                className="text-muted-foreground hover:bg-accent hover:text-foreground flex size-6 items-center justify-center rounded-sm"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          ))}
           <button
             type="button"
             onClick={() => void pick()}
@@ -90,12 +130,33 @@ export function NewProject() {
             <FolderPlus className="text-muted-foreground size-3.5" />
             {folders.length === 0 ? "Choose folders, or drop them here…" : "Add another folder…"}
           </button>
+          <div className="flex h-8 items-center gap-2 border-t px-2">
+            <FolderGit2 className="text-muted-foreground size-3.5 shrink-0" />
+            <input
+              autoFocus={given === ""}
+              value={typed}
+              spellCheck={false}
+              aria-label="Link to GitHub"
+              placeholder={links.length === 0 ? "Paste a link to GitHub…" : "Paste another link to GitHub…"}
+              onChange={(e) => {
+                setTyped(e.target.value);
+                useDraft.setState({ problem: null });
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || !typed.trim()) return;
+                // Enter puts the link in the list; the next Enter creates.
+                e.preventDefault();
+                takeTyped();
+              }}
+              className="placeholder:text-muted-foreground h-7 min-w-0 flex-1 bg-transparent outline-none"
+            />
+          </div>
         </div>
       </div>
 
       {existing && (
         <p className="bg-muted rounded-md px-2 py-1.5 text-xs">
-          {folders.length === 1 ? "This folder is" : "These folders are"} already in the project <b>{existing.name}</b>.
+          {folders.length === 1 ? "This folder is" : "These folders are"} already in the project <b>{existing.name}</b>.{adds && " The links go there too."}
         </p>
       )}
       {problem && (
@@ -109,7 +170,7 @@ export function NewProject() {
           Cancel
         </Button>
         <Button type="submit" size="sm" className="h-7 text-xs" disabled={!canSubmit}>
-          {existing ? `Open "${existing.name}"` : "Create"}
+          {existing ? `${adds ? "Add to" : "Open"} "${existing.name}"` : "Create"}
         </Button>
       </div>
     </form>

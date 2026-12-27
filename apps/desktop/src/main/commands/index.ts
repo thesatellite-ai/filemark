@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join, sep } from "node:path";
 import type { CliRequest, FileAddress, FileEntry, Project, WindowRequest } from "../../shared/contract";
 import { NO_FOLDERS } from "../../shared/noFolders";
@@ -7,6 +8,7 @@ import { resolveInFolder, walkFolder } from "../files";
 import { log } from "../log";
 import { foldersContaining, matchProject, projectsInside, realPath } from "../match";
 import { unsavedList } from "../edit/actions";
+import { showsAll } from "../edit/view";
 import { settingsPath } from "../settingsFile";
 import { isSettingsFile, SETTINGS_FILE_ADDRESS } from "../../shared/settingsAddress";
 import type { AppState } from "../state";
@@ -18,7 +20,12 @@ import { filesHandlers } from "./files";
 import { findHandlers } from "./find";
 import { groupsHandlers } from "./groups";
 import { linksHandlers } from "./links";
+import { reviewHandlers } from "./review";
+import { imagesHandlers } from "./images";
 import { editHandlers } from "./edit";
+import { githubHandlers } from "./github";
+import { Github, type GithubOptions } from "../github";
+import { uiHandlers } from "./ui";
 import type { CommandContext, Handlers, ProjectDescription } from "./handlers";
 
 export { addProject, addTo, dropOn, isFolder, openPath, projectWith, removeFolder, removeProject, renameProject } from "./core";
@@ -29,18 +36,22 @@ const SHOWN_CHECK_MS = 25;
 
 /** Everything the app can do, used by the CLI, the menu and the windows alike. */
 export class Commands implements CommandContext {
-  private readonly handlers: Handlers<CliRequest> = { ...coreHandlers, ...filesHandlers, ...appHandlers, ...groupsHandlers, ...contentHandlers, ...linksHandlers, ...findHandlers, ...editHandlers };
+  private readonly handlers: Handlers<CliRequest> = { ...coreHandlers, ...filesHandlers, ...appHandlers, ...groupsHandlers, ...contentHandlers, ...linksHandlers, ...findHandlers, ...editHandlers, ...imagesHandlers, ...githubHandlers, ...reviewHandlers, ...uiHandlers };
+  readonly github: Github;
 
   constructor(
     readonly state: AppState,
     readonly windows: WindowManager,
-  ) {}
+    github: GithubOptions = {},
+  ) {
+    this.github = new Github(this, github);
+  }
 
-  async run(request: CliRequest): Promise<unknown> {
+  async run(request: CliRequest, signal?: AbortSignal): Promise<unknown> {
     const handler = Object.hasOwn(this.handlers, request.cmd) ? this.handlers[request.cmd] : undefined;
     if (!handler) throw new UserError("not_supported", "This command is not known. The filemark command and the app may be different versions.");
     try {
-      return await (handler as (r: CliRequest, c: CommandContext) => unknown)(request, this);
+      return await (handler as (r: CliRequest, c: CommandContext, s?: AbortSignal) => unknown)(request, this, signal);
     } finally {
       // Saved before the answer, so a read that goes to the files right after sees it.
       this.state.flush();
@@ -75,12 +86,20 @@ export class Commands implements CommandContext {
     const best = matches[0];
     if (!best) {
       const parent = path.slice(0, path.lastIndexOf(sep)) || sep;
-      throw new UserError("not_found", `No project contains ${path}\n${this.addHint(parent, "Add its folder first")}`);
+      throw new UserError("not_found", this.namedProject(path) ?? `No project contains ${path}\n${this.addHint(parent, "Add its folder first")}`);
     }
     const root = realPath(best.folder.path);
     const equal = matches.filter((m) => realPath(m.folder.path) === root);
     const chosen = equal.find((m) => this.windows.isOpen(m.project.id)) ?? best;
     return { project: chosen.project, address: { folderId: chosen.folder.id, relPath: chosen.relPath } };
+  }
+
+  /** What to say when a path that is not there ends in the name of a project: the name was typed as a file. */
+  namedProject(path: string): string | null {
+    if (existsSync(path)) return null;
+    const name = path.slice(path.lastIndexOf(sep) + 1).toLowerCase();
+    const project = this.state.projects.find((p) => p.name.toLowerCase() === name);
+    return project ? `Nothing is at ${path}. ${project.name} is a project: name it with --project ${quote(project.name)}, where the command takes one.` : null;
   }
 
   /**
@@ -138,12 +157,14 @@ export class Commands implements CommandContext {
     return answer.data;
   }
 
-  /** From the window when it is open (it knows the settings for which files
-   *  show), else straight from disk. */
-  async files(project: Project): Promise<{ entry: FileEntry; path: string }[]> {
+  /** What the sidebar lists: from the window when it is open, else straight
+   *  from disk by the same setting for all files. An open window looks at the
+   *  disk first: its own list is up to a second behind an edit. */
+  async files(project: Project, as: "on-disk" | "as-listed" = "on-disk"): Promise<{ entry: FileEntry; path: string }[]> {
     const win = this.windows.forProject(project.id);
     const out: { entry: FileEntry; path: string }[] = [];
     if (win) {
+      if (as === "on-disk") await Promise.all([...win.watchers.values()].map((w) => w.rescanNow()));
       for (const snap of await win.snapshots(project)) {
         for (const entry of snap.files) out.push({ entry, path: join(snap.folder.path, entry.relPath) });
       }
@@ -151,7 +172,7 @@ export class Commands implements CommandContext {
     }
     for (const folder of project.folders) {
       try {
-        const { files } = await walkFolder(folder);
+        const { files } = await walkFolder(folder, showsAll(this.state, project.id));
         const sorted = [...files.values()].sort((a, b) => a.relPath.localeCompare(b.relPath, "en", { numeric: true }));
         for (const entry of sorted) out.push({ entry, path: join(folder.path, entry.relPath) });
       } catch (err) {
@@ -166,7 +187,11 @@ export class Commands implements CommandContext {
       id: project.id,
       name: project.name,
       open: this.windows.isOpen(project.id),
-      folders: project.folders.map((f) => ({ path: f.path, label: f.label, missing: !isFolder(f.path), ...(f.only && { only: f.only }) })),
+      folders: project.folders.map((f) => {
+        const from = this.github.info(project, f);
+        const github = from && { repo: from.repo, ref: from.ref, refKind: from.refKind, dir: from.dir, url: from.url, updatedAt: from.updatedAt, problem: from.problem };
+        return { path: f.path, label: f.label, missing: !isFolder(f.path), ...(f.only && { only: f.only }), ...(github && { github }) };
+      }),
       lastOpenedAt: project.lastOpenedAt,
     };
   }

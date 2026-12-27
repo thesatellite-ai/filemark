@@ -39,7 +39,7 @@ export function RevisionBar() {
   const count = revisions.length;
 
   return (
-    <div className="bg-muted/40 text-muted-foreground flex h-8 shrink-0 items-center gap-2 border-b px-3 text-xs">
+    <div className="@container bg-muted/40 text-muted-foreground flex h-8 shrink-0 items-center gap-2 border-b px-3 text-xs">
       <History className="size-3.5 shrink-0" />
       <span className="text-foreground font-medium">Revision mode</span>
       <span aria-hidden>·</span>
@@ -72,7 +72,7 @@ export function RevisionBar() {
           title="Capture the current content as a revision now"
         >
           <Camera className="size-3.5" />
-          <span className="hidden sm:inline">Snapshot</span>
+          <span className="hidden @xl:inline">Snapshot</span>
         </Button>
         <Button
           variant="ghost"
@@ -82,7 +82,7 @@ export function RevisionBar() {
           title="Open revision history — browse + preview past versions"
         >
           <GitCompareArrows className="size-3.5" />
-          <span className="hidden sm:inline">History</span>
+          <span className="hidden @xl:inline">History</span>
         </Button>
         <Button
           variant="ghost"
@@ -93,7 +93,7 @@ export function RevisionBar() {
           title="Delete all captured revisions for this doc"
         >
           <Trash2 className="size-3.5" />
-          <span className="hidden sm:inline">Clear</span>
+          <span className="hidden @xl:inline">Clear</span>
         </Button>
       </div>
     </div>

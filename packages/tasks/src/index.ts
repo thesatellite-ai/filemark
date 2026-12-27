@@ -41,5 +41,5 @@ export {
   useTaskById,
   useTaskByLine,
 } from "./context";
-export { filterTasks, parseFilter, resolveBlockers } from "./predicate";
-export { groupTasks, sortTasks, parseSortSpec } from "./group";
+export { filterTasks, parseFilter, filterProblems, FILTER_WORDS, resolveBlockers } from "./predicate";
+export { groupTasks, sortTasks, parseSortSpec, SORT_KEYS } from "./group";

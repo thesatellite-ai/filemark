@@ -19,8 +19,10 @@ export type FromWorker =
    * Sent right before the SYNCHRONOUS tokenize of job `id` begins (grammar
    * already loaded). The main thread starts that block's deadline on receipt, so
    * cold engine/grammar loading never counts against the deadline.
+   * `firstUseMs` is set on a grammar's first block in this worker: how long one
+   * word took, which is mostly compiling the grammar's rules (see shikiPool.ts).
    */
-  | { type: "start"; id: number }
+  | { type: "start"; id: number; firstUseMs?: number }
   | { type: "done"; id: number; html: string }
   /** Tokenizing threw; the caller falls back to plain text. */
   | { type: "error"; id: number };

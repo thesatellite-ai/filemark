@@ -41,13 +41,13 @@ interface ProjectPart {
  * order of the project list. Only reads: a closed project is listed from disk
  * and stays closed, and no project is opened, reordered or changed.
  */
-async function everyProject(c: CommandContext, keep: (project: Project, files: Listed[]) => Listed[], first?: Project): Promise<ProjectPart[]> {
+async function everyProject(c: CommandContext, keep: (project: Project, files: Listed[]) => Listed[], first?: Project, as: "on-disk" | "as-listed" = "on-disk"): Promise<ProjectPart[]> {
   const order = first ? [first, ...c.state.projects.filter((p) => p.id !== first.id)] : [...c.state.projects];
   return Promise.all(
     order.map(async (project) => {
       const missing = project.folders.filter((f) => !isFolder(f.path)).map((f) => f.path);
       const gone = new Set(project.folders.filter((f) => missing.includes(f.path)).map((f) => f.id));
-      const files = (await c.files(project)).filter((f) => !gone.has(f.entry.folderId));
+      const files = (await c.files(project, as)).filter((f) => !gone.has(f.entry.folderId));
       return { project, files: keep(project, files), missing };
     }),
   );
@@ -300,8 +300,8 @@ export async function searchCall(c: CommandContext, win: AppWindow, project: Pro
   // Files that changed on disk are always this window's own.
   const parts: ProjectPart[] =
     all && !only
-      ? await everyProject(c, keep, project)
-      : [{ project, files: keep(project, await c.files(project)).filter((f) => !only || only.some((a) => a.folderId === f.entry.folderId && a.relPath === f.entry.relPath)), missing: [] }];
+      ? await everyProject(c, keep, project, "as-listed")
+      : [{ project, files: keep(project, await c.files(project, "as-listed")).filter((f) => !only || only.some((a) => a.folderId === f.entry.folderId && a.relPath === f.entry.relPath)), missing: [] }];
   const shown = parts.map((part) => ({
     names: sidebarNames(c, part.project),
     several: part.project.folders.length > 1,

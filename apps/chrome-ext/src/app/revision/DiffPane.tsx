@@ -75,7 +75,7 @@ export function DiffPane({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b px-3 py-1.5 text-xs">
+      <div className="@container flex shrink-0 flex-wrap items-center gap-1 border-b px-3 py-1.5 text-xs">
         {toolbarStart}
 
         {/* Reading vs Source lens. */}
@@ -87,7 +87,7 @@ export function DiffPane({
           title="Reading diff — rendered markdown"
         >
           <BookOpenText className="size-3.5" />
-          <span className="hidden sm:inline">Reading</span>
+          <span className="hidden @xl:inline">Reading</span>
         </Button>
         <Button
           variant={view === DIFF_VIEW.source ? "secondary" : "ghost"}
@@ -97,7 +97,7 @@ export function DiffPane({
           title="Source diff — raw markdown lines"
         >
           <FileCode2 className="size-3.5" />
-          <span className="hidden sm:inline">Source</span>
+          <span className="hidden @xl:inline">Source</span>
         </Button>
 
         <span className="bg-border mx-1 h-5 w-px" aria-hidden />
@@ -113,7 +113,7 @@ export function DiffPane({
               title="Side-by-side"
             >
               <Columns2 className="size-3.5" />
-              <span className="hidden sm:inline">Side-by-side</span>
+              <span className="hidden @xl:inline">Side-by-side</span>
             </Button>
             <Button
               variant={mode === SOURCE_DIFF_MODE.unified ? "secondary" : "ghost"}
@@ -123,7 +123,7 @@ export function DiffPane({
               title="Stacked"
             >
               <Rows3 className="size-3.5" />
-              <span className="hidden sm:inline">Stacked</span>
+              <span className="hidden @xl:inline">Stacked</span>
             </Button>
           </>
         ) : (
@@ -134,15 +134,15 @@ export function DiffPane({
             onClick={() => update({ onlyChanges: !onlyChanges })}
             title="Collapse unchanged sections"
           >
-            <span className="hidden sm:inline">Only changes</span>
-            <span className="sm:hidden">Changes</span>
+            <span className="hidden @xl:inline">Only changes</span>
+            <span className="@xl:hidden">Changes</span>
           </Button>
         )}
 
         <span className="bg-border mx-1 h-5 w-px" aria-hidden />
 
         {/* Jump between changes. */}
-        <span className="text-muted-foreground hidden tabular-nums sm:inline">
+        <span className="text-muted-foreground hidden tabular-nums @xl:inline">
           {changeCount} change{changeCount === 1 ? "" : "s"}
         </span>
         <Button

@@ -15,13 +15,17 @@ export interface AddressMove {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** What follows the id of a moved folder. One that is now a folder of the
+ *  project itself has the path "", and nothing comes before its files. */
+const below = (m: AddressMove, rest: string): string => (m.to.relPath === "" ? rest.replace(/^\//, "") : rest);
+
 /** The new id for one id, or the same one when no move touches it. */
 export function moveId(id: string, moves: AddressMove[]): string {
   for (const m of moves) {
     const from = `${m.from.folderId}:${m.from.relPath}`;
     const to = `${m.to.folderId}:${m.to.relPath}`;
     if (id === from) return to;
-    if (m.folder && id.startsWith(`${from}/`)) return to + id.slice(from.length);
+    if (m.folder && id.startsWith(`${from}/`)) return to + below(m, id.slice(from.length));
   }
   // A tab that holds other ids, one per line (a compare tab, shared/pages.ts), follows them.
   return id.includes("\n") ? rekeyText(id, moves) : id;
@@ -50,6 +54,7 @@ export function rekeyText(text: string, moves: AddressMove[]): string {
       if (!before || !after || i < at) continue;
       result += out.slice(at, i) + to;
       at = i + from.length;
+      if (next === "/") at += 1 - below(m, "/").length;
     }
     out = result + out.slice(at);
   }

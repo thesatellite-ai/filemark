@@ -3,29 +3,39 @@ import type { SectionId } from "@/options/OptionsApp";
 import type { ShortcutId } from "@/app/settings";
 import { useShellUi } from "@/app/shellUi";
 import type { Project } from "../../shared/contract";
+import type { GuideId } from "../../shared/guideNames";
 import type { Page } from "./palette";
 
-export const HELP_TOPICS = ["features", "shortcuts", "cli", "markdown", "new", "about", "tips"] as const;
+export const HELP_TOPICS = ["guides", "features", "shortcuts", "cli", "markdown", "new", "about", "tips"] as const;
 export type HelpTopic = (typeof HELP_TOPICS)[number];
 
 /** What lies over the window. One at a time. */
 export type Overlay =
   /** Without a page it shows the commands. */
   | { kind: "palette"; page?: Page }
-  | { kind: "new-project" };
+  | { kind: "new-project"; link?: string }
+  /** Add a folder from GitHub, with the link already filled in. */
+  | { kind: "github"; link?: string };
 
-/** Settings and Help: tabs in a project window, see pages.tsx. */
+/** Settings, Help and the other pages: tabs in a project window, see pages.tsx. */
 export type PageRequest =
   /** With a shortcut, Settings shows that key ready to take a new one. */
   | { kind: "settings"; section?: SectionId; shortcut?: ShortcutId }
   /** The topic "shortcuts" is a page of its own. */
-  | { kind: "help"; topic?: HelpTopic };
+  | { kind: "help"; topic?: HelpTopic }
+  /** What waits for the user, in every project. */
+  | { kind: "needs" }
+  | { kind: "check" }
+  /** A how-to guide, each in a tab of its own. */
+  | { kind: "guide"; name: GuideId; heading?: string };
 
-const isPageRequest = (shown: Overlay | PageRequest): shown is PageRequest => shown.kind === "settings" || shown.kind === "help";
+const PAGE_KINDS: readonly string[] = ["settings", "help", "needs", "check", "guide"] satisfies PageRequest["kind"][];
+
+const isPageRequest = (shown: Overlay | PageRequest): shown is PageRequest => PAGE_KINDS.includes(shown.kind);
 
 let openPage: (request: PageRequest) => void = () => {};
 
-/** pages.tsx opens Settings and Help where they go. */
+/** pages.tsx opens pages where they go. */
 export function handlePages(open: (request: PageRequest) => void): void {
   openPage = open;
 }
@@ -39,7 +49,7 @@ interface WindowState {
   notice: string | null;
   /** Every message still on screen, oldest first: a later one never hides an earlier one. */
   notices: Notice[];
-  /** Shows a popup, or opens Settings or Help. */
+  /** Shows a popup, or opens a page. */
   show(shown: Overlay | PageRequest): void;
   closeOverlay(): void;
   /** A short message at the bottom of the window. */

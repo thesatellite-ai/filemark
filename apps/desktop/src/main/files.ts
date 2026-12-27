@@ -1,5 +1,5 @@
 import type { Dirent } from "node:fs";
-import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
+import { access, constants, lstat, open, readdir, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, sep } from "node:path";
 import type { FileEntry, ProjectFolder } from "../shared/contract";
 import { isNoiseDir, isRenderable } from "./fileRules";
@@ -103,6 +103,37 @@ async function take(folder: ProjectFolder, walk: Walk & { all: boolean }, entry:
     } catch {
       /* broken link */
     }
+  }
+}
+
+/**
+ * Whether the walk of a whole folder reaches this path and lists it, by the
+ * same rules as `take`, without walking the rest. What is not there now counts
+ * by its name: the folder shows it once it is back.
+ */
+export async function shownAs(folder: ProjectFolder, relPath: string, all: boolean): Promise<"file" | "folder" | null> {
+  let path = folder.path;
+  let hops = 0;
+  const parts = relPath.split("/");
+  try {
+    const ancestors = [await realpath(folder.path)];
+    for (const [i, name] of parts.entries()) {
+      const last = i === parts.length - 1;
+      path = join(path, name);
+      const entry = await lstat(path).catch(() => null);
+      if (!entry) return parts.slice(i, -1).some(isNoiseDir) || !(all || isRenderable(basename(relPath))) ? null : "file";
+      const link = entry.isSymbolicLink();
+      const target = link ? await stat(path) : entry;
+      if ((link || target.isDirectory()) && isNoiseDir(name)) return null;
+      if (!target.isDirectory()) return last && target.isFile() && (all || isRenderable(name)) ? "file" : null;
+      const real = link ? await realpath(path) : join(ancestors.at(-1)!, name);
+      if (link && (hops++ >= MAX_LINK_HOPS || ancestors.some((a) => a === real || a.startsWith(real + sep)))) return null;
+      ancestors.push(real);
+      await access(path, constants.R_OK);
+    }
+    return "folder";
+  } catch {
+    return null; // a broken link, or a folder that can't be read
   }
 }
 

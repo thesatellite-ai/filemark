@@ -21,6 +21,30 @@ export interface Note {
   anchorIndex: number;
   /** The user's instruction for the AI. */
   text: string;
+  /** What came back on the note. Only with a store. */
+  replies?: readonly NoteReply[];
+  /** Dealt with: no highlight in the page, quiet in the panel. Only with a store. */
+  resolved?: boolean;
+}
+
+export interface NoteReply {
+  text: string;
+  /** When, in ms. */
+  at: number;
+}
+
+/**
+ * Keeps notes for a host that can. Without one they live in memory for the
+ * current view. Replies and resolved marks belong to the store: `save` sends
+ * the notes, and the store leaves those two as it has them.
+ */
+export interface NotesStore {
+  load(fileId: string): Promise<Note[]>;
+  save(fileId: string, notes: readonly Note[]): Promise<void>;
+  resolve(noteId: string, on: boolean): Promise<void>;
+  /** Something other than this window changed a note. Returns how to stop. */
+  subscribe(listener: () => void): () => void;
+  newId(): string;
 }
 
 /** Input to create a note (the resolved anchor + references). */
@@ -41,6 +65,12 @@ export interface NotesApi {
   /** Hit-test a DOM point against every note's highlight; flag the first match
    *  active and return whether one was hit. */
   locateAt(node: Node, offset: number): boolean;
+  /** Notes are kept by the host, with replies and a resolved mark. */
+  kept: boolean;
+  /** The kept notes of the shown file are here. Always true without a store. */
+  ready(): boolean;
+  /** Mark a note as dealt with, or open again. Only with a store. */
+  resolve(id: string, on: boolean): void;
   /** Create a note; returns its id. */
   add(input: NewNote): string;
   /** Replace a note's instruction text. */
@@ -68,6 +98,8 @@ export interface NotesProviderProps {
   fileId: string | null;
   /** Display name used in the export header. */
   fileName: string;
+  /** Keeps the notes. Must stay the same object. Without it they are not kept. */
+  store?: NotesStore;
   children: ReactNode;
 }
 

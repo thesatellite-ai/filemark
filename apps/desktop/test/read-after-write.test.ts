@@ -42,6 +42,10 @@ function otherValue(spec: SettingSpec, at: number): string {
       return String(now === info.min ? info.min + info.step : info.min);
     case "key":
       return `option+shift+F${(at % 12) + 1}`;
+    case "accounts":
+      return "acme=work";
+    case "hosts":
+      return "git.example.com";
   }
 }
 

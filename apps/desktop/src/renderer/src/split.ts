@@ -129,6 +129,12 @@ function activePane(): PaneTabs {
   return { ...shown, scroll };
 }
 
+/** Goes to a tab, on whichever side it is, or opens it here. */
+export async function showTab(id: string): Promise<void> {
+  if (!useLibrary.getState().openTabs.includes(id) && otherTabIds().includes(id)) focusSide(otherSideOf(activeSide()));
+  await useLibrary.getState().setActive(id);
+}
+
 function setSplit(split: Split | null): void {
   useSplit.setState({ split });
   void saveSession();

@@ -5,6 +5,10 @@
     "group": "Project",
     "keys": [
       "⌘N"
+    ],
+    "words": [
+      "create",
+      "add"
     ]
   },
   {
@@ -13,6 +17,10 @@
     "group": "Project",
     "keys": [
       "⌘O"
+    ],
+    "words": [
+      "new",
+      "add"
     ]
   },
   {
@@ -21,6 +29,12 @@
     "group": "Project",
     "keys": [
       "⌃R"
+    ],
+    "words": [
+      "open",
+      "go to",
+      "change",
+      "window"
     ]
   },
   {
@@ -33,7 +47,11 @@
     "id": "remove-project",
     "title": "Remove a project from Filemark…",
     "group": "Project",
-    "keys": []
+    "keys": [],
+    "words": [
+      "delete",
+      "forget"
+    ]
   },
   {
     "id": "all-projects",
@@ -41,6 +59,10 @@
     "group": "Project",
     "keys": [
       "⇧⌘O"
+    ],
+    "words": [
+      "start window",
+      "list"
     ]
   },
   {
@@ -49,6 +71,9 @@
     "group": "Project",
     "keys": [
       "⇧⌘W"
+    ],
+    "words": [
+      "window"
     ]
   },
   {
@@ -56,6 +81,32 @@
     "title": "Add folder to this project…",
     "group": "Project",
     "keys": []
+  },
+  {
+    "id": "add-from-github",
+    "title": "Add from GitHub…",
+    "group": "Project",
+    "keys": [],
+    "words": [
+      "clone",
+      "repository",
+      "repo",
+      "url",
+      "link",
+      "folder"
+    ]
+  },
+  {
+    "id": "update-from-github",
+    "title": "Update folders from GitHub",
+    "group": "Project",
+    "keys": [],
+    "words": [
+      "pull",
+      "fetch",
+      "sync",
+      "refresh"
+    ]
   },
   {
     "id": "remove-folder",
@@ -67,13 +118,21 @@
     "id": "rename-folder",
     "title": "Rename a folder in the sidebar…",
     "group": "Project",
-    "keys": []
+    "keys": [],
+    "words": [
+      "label"
+    ]
   },
   {
     "id": "rescan",
     "title": "Rescan folders",
     "group": "Project",
-    "keys": []
+    "keys": [],
+    "words": [
+      "refresh",
+      "files",
+      "disk"
+    ]
   },
   {
     "id": "go-to-file",
@@ -81,13 +140,27 @@
     "group": "File",
     "keys": [
       "⌘P"
+    ],
+    "words": [
+      "open",
+      "line",
+      "quick open",
+      "quickly open",
+      "file finder",
+      "find file",
+      "fuzzy",
+      "jump"
     ]
   },
   {
     "id": "go-to-heading",
     "title": "Go to heading…",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "section",
+      "contents"
+    ]
   },
   {
     "id": "search",
@@ -96,7 +169,11 @@
     "keys": [
       "⌘K"
     ],
-    "shortcut": "search"
+    "shortcut": "search",
+    "words": [
+      "find",
+      "text"
+    ]
   },
   {
     "id": "find",
@@ -104,6 +181,11 @@
     "group": "File",
     "keys": [
       "⌘F"
+    ],
+    "words": [
+      "search",
+      "text",
+      "this file"
     ]
   },
   {
@@ -128,31 +210,59 @@
     "group": "File",
     "keys": [
       "⇧⌘F"
+    ],
+    "words": [
+      "find",
+      "text",
+      "results",
+      "lines",
+      "grep"
     ]
   },
   {
     "id": "search-folder",
     "title": "Search in folder…",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "find",
+      "text",
+      "directory",
+      "inside",
+      "panel"
+    ]
   },
   {
     "id": "close-search-panel",
     "title": "Close the search panel",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "hide",
+      "results"
+    ]
   },
   {
     "id": "toggle-search-tree",
     "title": "Search results: list or tree",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "view",
+      "folders",
+      "panel"
+    ]
   },
   {
     "id": "fold-results",
     "title": "Search results: fold or unfold all",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "collapse",
+      "expand",
+      "panel"
+    ]
   },
   {
     "id": "next-result",
@@ -174,67 +284,124 @@
     "id": "new-file",
     "title": "New file…",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "create",
+      "add",
+      "make"
+    ]
   },
   {
     "id": "new-folder",
     "title": "New folder…",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "create",
+      "add",
+      "make",
+      "directory"
+    ]
   },
   {
     "id": "rename-file",
     "title": "Rename this file…",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "name",
+      "move"
+    ]
   },
   {
     "id": "duplicate-file",
     "title": "Duplicate this file",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "copy"
+    ]
   },
   {
     "id": "trash-file",
     "title": "Move this file to the Trash",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "delete",
+      "remove",
+      "bin"
+    ]
   },
   {
     "id": "undo-file-change",
     "title": "Undo the last file change",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "undo",
+      "rename",
+      "move",
+      "new",
+      "back"
+    ]
   },
   {
     "id": "redo-file-change",
     "title": "Redo the last file change",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "redo",
+      "again",
+      "rename",
+      "move"
+    ]
   },
   {
     "id": "open-in-terminal",
     "title": "Open in Terminal",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "shell",
+      "console",
+      "folder"
+    ]
   },
   {
     "id": "share-file",
     "title": "Share this file…",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "send",
+      "airdrop",
+      "mail"
+    ]
   },
   {
     "id": "open-with",
     "title": "Open this file with…",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "app",
+      "application",
+      "default"
+    ]
   },
   {
     "id": "show-all-files",
     "title": "Show all files in the sidebar",
     "group": "View",
-    "keys": []
+    "keys": [],
+    "words": [
+      "hidden",
+      "every",
+      "images",
+      "other files"
+    ]
   },
   {
     "id": "edit",
@@ -242,6 +409,14 @@
     "group": "File",
     "keys": [
       "⌘E"
+    ],
+    "words": [
+      "edit",
+      "write",
+      "change",
+      "source",
+      "text",
+      "read"
     ]
   },
   {
@@ -250,6 +425,13 @@
     "group": "File",
     "keys": [
       "⇧⌘E"
+    ],
+    "words": [
+      "edit",
+      "live",
+      "preview",
+      "side by side",
+      "split"
     ]
   },
   {
@@ -258,6 +440,10 @@
     "group": "File",
     "keys": [
       "⌘S"
+    ],
+    "words": [
+      "write",
+      "store"
     ]
   },
   {
@@ -266,67 +452,123 @@
     "group": "File",
     "keys": [
       "⌥⌘S"
+    ],
+    "words": [
+      "write",
+      "store",
+      "every"
     ]
   },
   {
     "id": "revert",
     "title": "Revert file",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "undo",
+      "discard",
+      "drop changes",
+      "go back",
+      "disk"
+    ]
   },
   {
     "id": "compare-with-disk",
     "title": "Compare with the saved file",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "diff",
+      "changes",
+      "unsaved",
+      "disk"
+    ]
   },
   {
     "id": "compare-select",
     "title": "Select for compare",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "diff",
+      "pick"
+    ]
   },
   {
     "id": "compare-with-selected",
     "title": "Compare with selected",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "diff",
+      "two files"
+    ]
   },
   {
     "id": "editor-text-size",
     "title": "Editor text size…",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "font",
+      "editor",
+      "zoom"
+    ]
   },
   {
     "id": "editor-word-wrap",
     "title": "Editor: stop wrapping lines",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "word wrap",
+      "editor",
+      "lines"
+    ]
   },
   {
     "id": "editor-minimap",
     "title": "Editor: show the minimap",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "minimap",
+      "editor",
+      "overview"
+    ]
   },
   {
     "id": "editor-whitespace",
     "title": "Editor: show spaces and tabs…",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "whitespace",
+      "invisible",
+      "editor"
+    ]
   },
   {
     "id": "editor-tab-size",
     "title": "Editor tab size…",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "indent",
+      "spaces",
+      "editor"
+    ]
   },
   {
     "id": "editor-auto-save",
     "title": "Auto save…",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "save",
+      "editor",
+      "automatic"
+    ]
   },
   {
     "id": "focus-breadcrumbs",
@@ -334,13 +576,24 @@
     "group": "View",
     "keys": [
       "⇧⌘."
+    ],
+    "words": [
+      "path",
+      "folder",
+      "heading",
+      "navigate",
+      "neighbours"
     ]
   },
   {
     "id": "toggle-breadcrumbs",
     "title": "Hide the breadcrumbs",
     "group": "View",
-    "keys": []
+    "keys": [],
+    "words": [
+      "path",
+      "line above the document"
+    ]
   },
   {
     "id": "filter-files",
@@ -361,13 +614,22 @@
     "id": "star",
     "title": "Star this file",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "favourite",
+      "favorite",
+      "bookmark"
+    ]
   },
   {
     "id": "copy-path",
     "title": "Copy path",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "full",
+      "absolute"
+    ]
   },
   {
     "id": "copy-relative-path",
@@ -385,31 +647,80 @@
     "id": "copy-text",
     "title": "Copy the whole text of this file",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "content",
+      "source",
+      "raw"
+    ]
+  },
+  {
+    "id": "export-images",
+    "title": "Export all images as PNG…",
+    "group": "File",
+    "keys": [],
+    "words": [
+      "save",
+      "diagram",
+      "chart",
+      "picture",
+      "mermaid",
+      "download"
+    ]
+  },
+  {
+    "id": "export-images-svg",
+    "title": "Export all images as SVG…",
+    "group": "File",
+    "keys": [],
+    "words": [
+      "save",
+      "diagram",
+      "chart",
+      "picture",
+      "mermaid",
+      "vector",
+      "download"
+    ]
   },
   {
     "id": "show-in-finder",
     "title": "Show in Finder",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "reveal"
+    ]
   },
   {
     "id": "open-in-editor",
     "title": "Open in editor",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "edit"
+    ]
   },
   {
     "id": "show-in-sidebar",
     "title": "Show this file in the sidebar",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "reveal",
+      "explorer",
+      "locate"
+    ]
   },
   {
     "id": "playground",
     "title": "Open in the web playground",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "share",
+      "link"
+    ]
   },
   {
     "id": "clear-recent",
@@ -424,7 +735,11 @@
     "keys": [
       "1…9"
     ],
-    "shortcut": "jumpToTab"
+    "shortcut": "jumpToTab",
+    "words": [
+      "switch",
+      "open files"
+    ]
   },
   {
     "id": "next-tab",
@@ -472,6 +787,10 @@
     "group": "Tabs",
     "keys": [
       "⇧⌘T"
+    ],
+    "words": [
+      "undo",
+      "restore"
     ]
   },
   {
@@ -480,6 +799,11 @@
     "group": "File",
     "keys": [
       "⌘["
+    ],
+    "words": [
+      "previous",
+      "history",
+      "return"
     ]
   },
   {
@@ -488,6 +812,10 @@
     "group": "File",
     "keys": [
       "⌘]"
+    ],
+    "words": [
+      "next",
+      "history"
     ]
   },
   {
@@ -506,7 +834,12 @@
     "id": "switch-group",
     "title": "Switch group…",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "tab group",
+      "change",
+      "go to"
+    ]
   },
   {
     "id": "go-to-group",
@@ -530,73 +863,130 @@
     "id": "new-group",
     "title": "New group…",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "tab group",
+      "add",
+      "create",
+      "empty"
+    ]
   },
   {
     "id": "new-group-from-tabs",
     "title": "Save tabs as a new group…",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "tab group",
+      "copy",
+      "create"
+    ]
   },
   {
     "id": "rename-group",
     "title": "Rename group…",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "tab group",
+      "name"
+    ]
   },
   {
     "id": "delete-group",
     "title": "Delete group…",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "tab group",
+      "remove"
+    ]
   },
   {
     "id": "lock-group",
     "title": "Lock this group",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "tab group",
+      "lock or unlock this group",
+      "keep",
+      "pin"
+    ]
   },
   {
     "id": "save-group-tabs",
     "title": "Save these tabs to the group",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "tab group",
+      "locked",
+      "update"
+    ]
   },
   {
     "id": "move-group-left",
     "title": "Move group left",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "tab group",
+      "order"
+    ]
   },
   {
     "id": "move-group-right",
     "title": "Move group right",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "tab group",
+      "order"
+    ]
   },
   {
     "id": "pin-tab",
     "title": "Pin this tab",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "pin or unpin this tab",
+      "keep",
+      "stick",
+      "left"
+    ]
   },
   {
     "id": "keep-preview-tab",
     "title": "Keep this tab open",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "preview",
+      "slanted",
+      "keep editor"
+    ]
   },
   {
     "id": "mark-all-read",
     "title": "Mark all as read",
     "group": "File",
-    "keys": []
+    "keys": [],
+    "words": [
+      "unread",
+      "dots",
+      "changed"
+    ]
   },
   {
     "id": "close-tabs-right",
     "title": "Close tabs to the right",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "close others"
+    ]
   },
   {
     "id": "switch-tab-by-use",
@@ -604,19 +994,31 @@
     "group": "Tabs",
     "keys": [
       "⌃Tab"
+    ],
+    "words": [
+      "last used",
+      "recent tabs",
+      "previous",
+      "most recently used"
     ]
   },
   {
     "id": "move-tab-to-group",
     "title": "Move this tab to group…",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "tab group"
+    ]
   },
   {
     "id": "copy-tab-to-group",
     "title": "Copy this tab to group…",
     "group": "Tabs",
-    "keys": []
+    "keys": [],
+    "words": [
+      "tab group"
+    ]
   },
   {
     "id": "side-open",
@@ -624,6 +1026,13 @@
     "group": "View",
     "keys": [
       "⌘\\"
+    ],
+    "words": [
+      "side by side",
+      "split",
+      "beside",
+      "two",
+      "other side"
     ]
   },
   {
@@ -632,25 +1041,49 @@
     "group": "View",
     "keys": [
       "⌥⌘\\"
+    ],
+    "words": [
+      "side by side",
+      "split",
+      "pane",
+      "switch"
     ]
   },
   {
     "id": "side-move",
     "title": "Move tab to the other side",
     "group": "View",
-    "keys": []
+    "keys": [],
+    "words": [
+      "side by side",
+      "split",
+      "pane"
+    ]
   },
   {
     "id": "side-scroll-together",
     "title": "Scroll the sides together",
     "group": "View",
-    "keys": []
+    "keys": [],
+    "words": [
+      "side by side",
+      "split",
+      "sync",
+      "lock",
+      "same place"
+    ]
   },
   {
     "id": "side-close",
     "title": "Close the other side",
     "group": "View",
-    "keys": []
+    "keys": [],
+    "words": [
+      "side by side",
+      "split",
+      "pane",
+      "one"
+    ]
   },
   {
     "id": "keep-link-preview",
@@ -658,6 +1091,11 @@
     "group": "View",
     "keys": [
       "⌥F12"
+    ],
+    "words": [
+      "hover",
+      "peek",
+      "link"
     ]
   },
   {
@@ -667,13 +1105,20 @@
     "keys": [
       "R"
     ],
-    "shortcut": "toggleRaw"
+    "shortcut": "toggleRaw",
+    "words": [
+      "source",
+      "rendered"
+    ]
   },
   {
     "id": "github",
     "title": "Show as on GitHub",
     "group": "View",
-    "keys": []
+    "keys": [],
+    "words": [
+      "preview"
+    ]
   },
   {
     "id": "sidebar",
@@ -691,7 +1136,11 @@
     "keys": [
       "\\"
     ],
-    "shortcut": "toggleToc"
+    "shortcut": "toggleToc",
+    "words": [
+      "toc",
+      "outline"
+    ]
   },
   {
     "id": "tasks",
@@ -699,6 +1148,10 @@
     "group": "View",
     "keys": [
       "⌘T"
+    ],
+    "words": [
+      "todo",
+      "panel"
     ]
   },
   {
@@ -708,7 +1161,10 @@
     "keys": [
       "⇧F"
     ],
-    "shortcut": "toggleReadingMode"
+    "shortcut": "toggleReadingMode",
+    "words": [
+      "focus"
+    ]
   },
   {
     "id": "fullscreen",
@@ -717,7 +1173,12 @@
     "keys": [
       "F"
     ],
-    "shortcut": "toggleFullscreen"
+    "shortcut": "toggleFullscreen",
+    "words": [
+      "fullscreen",
+      "maximize",
+      "viewer"
+    ]
   },
   {
     "id": "expand-all",
@@ -737,6 +1198,11 @@
     "group": "View",
     "keys": [
       "⌥⌘["
+    ],
+    "words": [
+      "collapse",
+      "heading",
+      "hide"
     ]
   },
   {
@@ -745,37 +1211,66 @@
     "group": "View",
     "keys": [
       "⌥⌘]"
+    ],
+    "words": [
+      "expand",
+      "heading",
+      "show"
     ]
   },
   {
     "id": "fold-all",
     "title": "Fold all sections",
     "group": "View",
-    "keys": []
+    "keys": [],
+    "words": [
+      "collapse",
+      "headings",
+      "outline"
+    ]
   },
   {
     "id": "unfold-all",
     "title": "Unfold all sections",
     "group": "View",
-    "keys": []
+    "keys": [],
+    "words": [
+      "expand",
+      "headings"
+    ]
   },
   {
     "id": "own-appearance",
     "title": "Keep text size, width and zoom for this project",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "project",
+      "font size",
+      "own",
+      "different"
+    ]
   },
   {
     "id": "shared-appearance",
     "title": "Use the shared text size, width and zoom",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "project",
+      "font size",
+      "all windows"
+    ]
   },
   {
     "id": "notes",
     "title": "Show notes",
     "group": "Notes and revisions",
-    "keys": []
+    "keys": [],
+    "words": [
+      "review",
+      "panel"
+    ]
   },
   {
     "id": "copy-notes",
@@ -790,16 +1285,108 @@
     "keys": []
   },
   {
+    "id": "finish-review",
+    "title": "Finish the review of this file",
+    "group": "Notes and revisions",
+    "keys": [],
+    "words": [
+      "done",
+      "agent",
+      "answer",
+      "request"
+    ]
+  },
+  {
+    "id": "show-changes",
+    "title": "Show changes made outside Filemark",
+    "group": "Notes and revisions",
+    "keys": [],
+    "words": [
+      "diff",
+      "agent",
+      "edits",
+      "review",
+      "what changed"
+    ]
+  },
+  {
+    "id": "accept-changes",
+    "title": "Accept all changes in this file",
+    "group": "Notes and revisions",
+    "keys": [],
+    "words": [
+      "agent",
+      "seen",
+      "keep"
+    ]
+  },
+  {
+    "id": "reject-changes",
+    "title": "Reject all changes in this file",
+    "group": "Notes and revisions",
+    "keys": [],
+    "words": [
+      "agent",
+      "put back",
+      "revert"
+    ]
+  },
+  {
+    "id": "undo-change-decision",
+    "title": "Undo the last accept or reject",
+    "group": "Notes and revisions",
+    "keys": [],
+    "words": [
+      "changes",
+      "agent"
+    ]
+  },
+  {
+    "id": "check-documents",
+    "title": "Check all documents",
+    "group": "Project",
+    "keys": [],
+    "words": [
+      "broken links",
+      "problems",
+      "lint",
+      "diagrams",
+      "pictures",
+      "validate"
+    ]
+  },
+  {
+    "id": "check-document",
+    "title": "Check this document",
+    "group": "File",
+    "keys": [],
+    "words": [
+      "broken links",
+      "problems",
+      "lint",
+      "validate"
+    ]
+  },
+  {
     "id": "revision-mode",
     "title": "Turn on revision mode",
     "group": "Notes and revisions",
-    "keys": []
+    "keys": [],
+    "words": [
+      "history",
+      "versions",
+      "changes",
+      "track"
+    ]
   },
   {
     "id": "snapshot",
     "title": "Save a revision now",
     "group": "Notes and revisions",
-    "keys": []
+    "keys": [],
+    "words": [
+      "snapshot"
+    ]
   },
   {
     "id": "history",
@@ -811,7 +1398,11 @@
     "id": "compare",
     "title": "Compare revisions",
     "group": "Notes and revisions",
-    "keys": []
+    "keys": [],
+    "words": [
+      "diff",
+      "changes"
+    ]
   },
   {
     "id": "clear-revisions",
@@ -823,7 +1414,12 @@
     "id": "back-to-live",
     "title": "Back to the current text",
     "group": "Notes and revisions",
-    "keys": []
+    "keys": [],
+    "words": [
+      "revision",
+      "leave",
+      "exit"
+    ]
   },
   {
     "id": "full-screen",
@@ -837,13 +1433,24 @@
     "id": "light-dark",
     "title": "Switch to dark mode",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "night",
+      "day",
+      "theme",
+      "colour",
+      "color"
+    ]
   },
   {
     "id": "theme",
     "title": "Change theme…",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "colour",
+      "color"
+    ]
   },
   {
     "id": "font",
@@ -855,37 +1462,58 @@
     "id": "text-bigger",
     "title": "Bigger text",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "font size",
+      "increase"
+    ]
   },
   {
     "id": "text-smaller",
     "title": "Smaller text",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "font size",
+      "decrease"
+    ]
   },
   {
     "id": "text-size",
     "title": "Text size…",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "font"
+    ]
   },
   {
     "id": "line-height",
     "title": "Line height…",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "spacing"
+    ]
   },
   {
     "id": "width",
     "title": "Text width…",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "column",
+      "content"
+    ]
   },
   {
     "id": "reset-appearance",
     "title": "Reset theme, font and sizes",
     "group": "Appearance",
-    "keys": []
+    "keys": [],
+    "words": [
+      "default"
+    ]
   },
   {
     "id": "zoom-in",
@@ -893,6 +1521,10 @@
     "group": "Appearance",
     "keys": [
       "⌘="
+    ],
+    "words": [
+      "bigger",
+      "window"
     ]
   },
   {
@@ -901,6 +1533,10 @@
     "group": "Appearance",
     "keys": [
       "⌘-"
+    ],
+    "words": [
+      "smaller",
+      "window"
     ]
   },
   {
@@ -909,6 +1545,10 @@
     "group": "Appearance",
     "keys": [
       "⌘0"
+    ],
+    "words": [
+      "actual size",
+      "100%"
     ]
   },
   {
@@ -917,6 +1557,11 @@
     "group": "App",
     "keys": [
       "⇧⌘P"
+    ],
+    "words": [
+      "commands",
+      "actions",
+      "run"
     ]
   },
   {
@@ -933,13 +1578,47 @@
     "group": "App",
     "keys": [
       "⌘/"
+    ],
+    "words": [
+      "guide",
+      "how",
+      "markdown",
+      "command line"
+    ]
+  },
+  {
+    "id": "guides",
+    "title": "Guides",
+    "group": "App",
+    "keys": [],
+    "words": [
+      "how to",
+      "manual",
+      "learn",
+      "help"
+    ]
+  },
+  {
+    "id": "open-guide",
+    "title": "Open a guide…",
+    "group": "App",
+    "keys": [],
+    "words": [
+      "how to",
+      "manual",
+      "learn",
+      "help"
     ]
   },
   {
     "id": "help-shortcuts",
     "title": "Keyboard shortcuts",
     "group": "App",
-    "keys": []
+    "keys": [],
+    "words": [
+      "keys",
+      "help"
+    ]
   },
   {
     "id": "settings",
@@ -947,55 +1626,113 @@
     "group": "App",
     "keys": [
       "⌘,"
+    ],
+    "words": [
+      "options",
+      "preferences"
     ]
   },
   {
     "id": "settings-formats",
     "title": "Settings: File formats",
     "group": "App",
-    "keys": []
+    "keys": [],
+    "words": [
+      "options"
+    ]
   },
   {
     "id": "settings-sidebar",
     "title": "Settings: Sidebar",
     "group": "App",
-    "keys": []
+    "keys": [],
+    "words": [
+      "options"
+    ]
   },
   {
     "id": "settings-json",
     "title": "Settings: JSON viewer",
     "group": "App",
-    "keys": []
+    "keys": [],
+    "words": [
+      "options"
+    ]
   },
   {
     "id": "settings-editor",
     "title": "Settings: Editor",
     "group": "App",
-    "keys": []
+    "keys": [],
+    "words": [
+      "options"
+    ]
+  },
+  {
+    "id": "settings-github",
+    "title": "Settings: GitHub",
+    "group": "App",
+    "keys": [],
+    "words": [
+      "options"
+    ]
   },
   {
     "id": "settings-shortcuts",
     "title": "Settings: Shortcuts",
     "group": "App",
-    "keys": []
+    "keys": [],
+    "words": [
+      "options",
+      "change",
+      "keys",
+      "rebind"
+    ]
   },
   {
     "id": "settings-help",
     "title": "Settings: Help & support",
     "group": "App",
-    "keys": []
+    "keys": [],
+    "words": [
+      "options"
+    ]
   },
   {
     "id": "settings-reset",
     "title": "Settings: Reset",
     "group": "App",
-    "keys": []
+    "keys": [],
+    "words": [
+      "options"
+    ]
+  },
+  {
+    "id": "needs-you",
+    "title": "Needs you",
+    "group": "App",
+    "keys": [],
+    "words": [
+      "review",
+      "inbox",
+      "agent",
+      "changed",
+      "waiting",
+      "unread"
+    ]
   },
   {
     "id": "settings-file",
     "title": "Open settings file",
     "group": "App",
-    "keys": []
+    "keys": [],
+    "words": [
+      "settings.jsonc",
+      "json",
+      "config",
+      "preferences",
+      "edit settings"
+    ]
   },
   {
     "id": "reload",
@@ -1003,6 +1740,10 @@
     "group": "App",
     "keys": [
       "⌘R"
+    ],
+    "words": [
+      "refresh",
+      "restart"
     ]
   },
   {
@@ -1011,13 +1752,22 @@
     "group": "App",
     "keys": [
       "⌥⌘I"
+    ],
+    "words": [
+      "debug",
+      "inspect",
+      "console"
     ]
   },
   {
     "id": "data-folder",
     "title": "Show Filemark's data folder in Finder",
     "group": "App",
-    "keys": []
+    "keys": [],
+    "words": [
+      "storage",
+      "state"
+    ]
   },
   {
     "id": "website",
@@ -1029,6 +1779,11 @@
     "id": "report-issue",
     "title": "Report an issue",
     "group": "App",
-    "keys": []
+    "keys": [],
+    "words": [
+      "support",
+      "bug",
+      "feedback"
+    ]
   }
 ]

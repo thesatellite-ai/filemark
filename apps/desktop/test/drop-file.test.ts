@@ -7,6 +7,7 @@ import { allCommands } from "../src/cli/commands";
 import { parseCommandLine } from "../src/cli/parse";
 import { Commands, dropOn } from "../src/main/commands";
 import { editCall } from "../src/main/edit/calls";
+import { foldIn, unsavedGet, unsavedSet } from "../src/main/edit/actions";
 import { placeOfPath } from "../src/main/edit/places";
 import { UserError } from "../src/main/errors";
 import { walkFolder } from "../src/main/files";
@@ -319,4 +320,129 @@ test("a document added by itself finds the pictures next to it, without bringing
   assert.equal(addressIn(site.folders, at("far/photo.heic")), null);
   assert.deepEqual(pictureIn(site.folders, at("far/photo.heic")), { folderId, relPath: "photo.heic" });
   assert.equal(pictureIn(site.folders, at("elsewhere/photo.heic")), null);
+});
+
+test("a whole folder added above a single file takes the file in, with all that is kept about it", async () => {
+  const { at, state, site, commands, listed } = setUp();
+  mkdirSync(at("far/deep/er"));
+  writeFileSync(at("far/deep/er/y.md"), "# Y\n");
+  await dropOn(commands, site, [at("site/a.md"), at("far/deep/x.md"), at("far/deep/er/y.md")]);
+  const [, deep, er] = site.folders as [unknown, { id: string }, { id: string }];
+  const x = { folderId: deep.id, relPath: "x.md" };
+  const session = state.session(site.id).value;
+  session.scroll[`${deep.id}:x.md`] = 40;
+  session.groups.push({ id: "g", name: "Later", locked: true, tabs: [x], active: x, pinned: [x], preview: null, scroll: {} });
+  state.shelf(site.id).value[`notes:${deep.id}:x.md`] = [{ text: "check" }];
+  unsavedSet(commands, site, x, "# X, typed\n", null);
+
+  await dropOn(commands, site, [at("far")]);
+  assert.deepEqual(site.folders.map((f) => [f.label, f.only]), [["site", undefined], ["far", undefined]]);
+  const got = await listed(site);
+  assert.equal(new Set(got).size, got.length);
+  assert.ok(got.includes("far/deep/x.md") && got.includes("far/deep/er/y.md"));
+  const far = site.folders[1]!;
+  const now = { folderId: far.id, relPath: "deep/x.md" };
+  const after = state.session(site.id).value;
+  assert.deepEqual(after.tabs.map((t) => [t.folderId, t.relPath]), [[site.folders[0]!.id, "a.md"], [far.id, "deep/x.md"], [far.id, "deep/er/y.md"]]);
+  assert.equal(after.scroll[`${far.id}:deep/x.md`], 40);
+  assert.deepEqual([after.groups[1]!.tabs, after.groups[1]!.pinned, after.groups[1]!.active], [[now], [now], now]);
+  assert.deepEqual(state.shelf(site.id).value[`notes:${far.id}:deep/x.md`], [{ text: "check" }]);
+  assert.equal(unsavedGet(commands, site, now)?.text, "# X, typed\n");
+  assert.ok(!JSON.stringify([after, state.shelf(site.id).value]).includes(er.id));
+});
+
+test("the file stays by itself where the whole folder would not show it", async () => {
+  const { at, site, commands, listed, opened } = setUp();
+  mkdirSync(at("far/node_modules/kit"), { recursive: true });
+  writeFileSync(at("far/node_modules/kit/README.md"), "# Kit\n");
+  writeFileSync(at("far/node_modules/kit/more.md"), "# More\n");
+  await dropOn(commands, site, [at("far/node_modules/kit/README.md")]);
+  await dropOn(commands, site, [at("far")]);
+  assert.deepEqual(site.folders.map((f) => [f.label, f.only]), [["site", undefined], ["kit", ["README.md"]], ["far", undefined]]);
+  assert.ok((await listed(site)).includes("far/node_modules/kit/README.md"));
+  // The other way round: the folder is there, but does not show this one.
+  await dropOn(commands, site, [at("far/node_modules/kit/more.md")]);
+  assert.deepEqual(site.folders[1]!.only, ["README.md", "more.md"]);
+  assert.equal(opened.at(-1)!.file.folderId, site.folders[1]!.id);
+});
+
+test("a file inside a whole folder of the project only opens, also from the command line", async () => {
+  const { at, site, commands, opened, cli } = setUp();
+  await cli("folder", "add", at("far/deep/x.md"), "--project", "Site");
+  await cli("folder", "add", at("far"), "--project", "Site");
+  assert.equal(site.folders.length, 2);
+  await dropOn(commands, site, [at("far/deep/x.md")]);
+  await cli("folder", "add", at("far/deep/x.md"), "--project", "Site");
+  assert.equal(site.folders.length, 2);
+  assert.deepEqual(opened.map((o) => o.file), [{ folderId: site.folders[1]!.id, relPath: "deep/x.md" }]);
+});
+
+test("a file listed twice by an earlier version is put together, unless both have unsaved text", async () => {
+  const { at, state, site, commands } = setUp();
+  const far = state.addFolder(site, at("far"));
+  const two = () => {
+    const only = { ...site.folders[1]!, id: `one-${site.folders.length}`, path: at("far/deep"), label: "deep", only: ["x.md"] };
+    site.folders.push(only);
+    return { folderId: only.id, relPath: "x.md" };
+  };
+  const whole = { folderId: far.id, relPath: "deep/x.md" };
+  const session = state.session(site.id).value;
+  session.tabs = [two(), whole];
+  session.active = session.tabs[0]!;
+  await foldIn(commands, site);
+  assert.equal(site.folders.length, 2);
+  assert.deepEqual(state.session(site.id).value.tabs, [whole]);
+  assert.deepEqual(state.session(site.id).value.active, whole);
+
+  const alone = two();
+  unsavedSet(commands, site, alone, "one", null);
+  unsavedSet(commands, site, whole, "two", null);
+  await foldIn(commands, site);
+  assert.equal(site.folders.length, 3);
+  assert.deepEqual([unsavedGet(commands, site, alone)?.text, unsavedGet(commands, site, whole)?.text], ["one", "two"]);
+});
+
+test("a folder made in a limited folder and then added whole is listed once, and what is kept follows it", async () => {
+  const { at, state, site, commands, listed } = setUp();
+  await dropOn(commands, site, [at("far/report.md")]);
+  const limited = site.folders[1]!;
+  mkdirSync(at("far/made/sub"), { recursive: true });
+  writeFileSync(at("far/made/n.md"), "# N\n");
+  writeFileSync(at("far/made/sub/m.md"), "# M\n");
+  state.setOnly(limited, ["report.md", "made"]);
+  const old = { folderId: limited.id, relPath: "made/sub/m.md" };
+  const session = state.session(site.id).value;
+  session.tabs = [old];
+  session.active = old;
+  session.scroll[`${limited.id}:made/n.md`] = 40;
+  state.shelf(site.id).value.keptFolders = [`${limited.id}:made`, `${limited.id}:made/sub`];
+  state.shelf(site.id).value[`notes:${limited.id}:made/n.md`] = [{ text: "check" }];
+  unsavedSet(commands, site, old, "# M, typed\n", null);
+
+  await dropOn(commands, site, [at("far/made")]);
+  assert.deepEqual(site.folders.map((f) => [f.label, f.only]), [["site", undefined], ["far", ["report.md"]], ["made", undefined]]);
+  assert.deepEqual(await listed(site), ["far/made/n.md", "far/made/sub/m.md", "far/report.md", "site/a.md"]);
+  const made = site.folders[2]!;
+  const now = { folderId: made.id, relPath: "sub/m.md" };
+  assert.deepEqual([session.tabs.length, state.session(site.id).value.tabs, state.session(site.id).value.active], [1, [now], now]);
+  assert.equal(state.session(site.id).value.scroll[`${made.id}:n.md`], 40);
+  assert.deepEqual(state.shelf(site.id).value[`notes:${made.id}:n.md`], [{ text: "check" }]);
+  assert.deepEqual(state.shelf(site.id).value.keptFolders, [`${made.id}:sub`]);
+  assert.equal(unsavedGet(commands, site, now)?.text, "# M, typed\n");
+});
+
+test("a made folder stays listed twice while a file in it has unsaved text at both places", async () => {
+  const { at, state, site, commands } = setUp();
+  mkdirSync(at("far/made"));
+  writeFileSync(at("far/made/n.md"), "# N\n");
+  const made = state.addFolder(site, at("far/made"));
+  state.addFile(site, at("far/report.md"));
+  const limited = site.folders[2]!;
+  state.setOnly(limited, ["report.md", "made"]);
+  const [one, two] = [{ folderId: limited.id, relPath: "made/n.md" }, { folderId: made.id, relPath: "n.md" }];
+  unsavedSet(commands, site, one, "one", null);
+  unsavedSet(commands, site, two, "two", null);
+  await foldIn(commands, site);
+  assert.deepEqual(limited.only, ["report.md", "made"]);
+  assert.deepEqual([unsavedGet(commands, site, one)?.text, unsavedGet(commands, site, two)?.text], ["one", "two"]);
 });

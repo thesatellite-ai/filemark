@@ -194,6 +194,9 @@ export function sortTasks(
   return copy;
 }
 
+/** Every key a sort can have; any other leaves the order as it is. */
+export const SORT_KEYS = ["status", "priority", "due", "start", "created", "completed", "estimate", "percent", "text", "owner", "project", "file", "line"] as const;
+
 /**
  * Parse "due:asc,priority:desc" into SortSpec[]. Missing direction
  * defaults to asc.

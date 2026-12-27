@@ -8,6 +8,7 @@ import { folderFor, showAll } from "../edit/calls";
 import { appsFor } from "../edit/openWith";
 import { checkedPath } from "../edit/places";
 import { UserError } from "../errors";
+import { asWriter } from "../review/writer";
 import { openTerminal, openWithApp } from "../screen";
 import type { Handlers } from "./handlers";
 
@@ -49,15 +50,16 @@ async function withLinks(c: CommandContext, result: EditResult, write: boolean):
   return { ...rows(result), links: await updateLinks(c, moves, write) };
 }
 
-/** `file new`, `file rename` and the rest: changes on disk from the command line. */
+/** `file new`, `file rename` and the rest: changes on disk from the command line.
+ *  They show in Changes like those of any other program; a rename takes everything kept with it. */
 export const editHandlers: Handlers<EditRequest> = {
-  "file.new": async (r, c) => rows(await createEntry(c, null, { path: dirname(r.path) }, basename(r.path), "file", r.text ?? "")),
-  "file.mkdir": async (r, c) => rows(await createEntry(c, null, { path: dirname(r.path) }, basename(r.path), "folder")),
+  "file.new": async (r, c) => rows(await asWriter("outside", () => createEntry(c, null, { path: dirname(r.path) }, basename(r.path), "file", r.text ?? ""))),
+  "file.mkdir": async (r, c) => rows(await asWriter("outside", () => createEntry(c, null, { path: dirname(r.path) }, basename(r.path), "folder"))),
   "file.rename": async (r, c) => withLinks(c, await renameEntry(c, null, { path: r.path }, r.name), r.updateLinks),
   "file.move": async (r, c) => withLinks(c, await moveEntries(c, null, refs(r.paths), { path: r.to }), r.updateLinks),
-  "file.copy": async (r, c) => rows(await copyEntries(c, null, refs(r.paths), { path: r.to }, false)),
-  "file.duplicate": async (r, c) => rows(await copyEntries(c, null, refs(r.paths), null, true)),
-  "file.delete": async (r, c) => rows(await trashEntries(c, null, refs(r.paths), r.recursive)),
+  "file.copy": async (r, c) => rows(await asWriter("outside", () => copyEntries(c, null, refs(r.paths), { path: r.to }, false))),
+  "file.duplicate": async (r, c) => rows(await asWriter("outside", () => copyEntries(c, null, refs(r.paths), null, true))),
+  "file.delete": async (r, c) => rows(await asWriter("outside", () => trashEntries(c, null, refs(r.paths), r.recursive))),
   "file.undo": async (r, c) => {
     const project = c.find(r.project);
     return { project: project.name, ...rows(await undoLast(c, project)) };
@@ -67,7 +69,7 @@ export const editHandlers: Handlers<EditRequest> = {
     return { project: project.name, ...rows(await redoLast(c, project)) };
   },
   "file.write": async (r, c) => {
-    const answer = await writeFromCli(c, r.path, r.text, r.create, r.force);
+    const answer = await asWriter("outside", () => writeFromCli(c, r.path, r.text, r.create, r.force));
     if (answer.kind === "conflict") throw new UserError("invalid", `${r.path} changed while it was being written. Nothing was written; try again.`);
     return { path: answer.file.path, bytes: answer.version.size, hash: answer.version.hash };
   },

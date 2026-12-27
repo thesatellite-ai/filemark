@@ -4,6 +4,7 @@ import type { Feature } from "./types";
 export const contentFeatures: Feature[] = [
   {
     id: "fold-sections",
+    guide: "read-documents#move-through-a-long-file",
     area: "Reading",
     title: "Fold sections",
     text: "Hide a section you don't need right now, up to the next heading of the same level. Folds are kept for each file.",
@@ -16,6 +17,7 @@ export const contentFeatures: Feature[] = [
   },
   {
     id: "reading-place",
+    guide: "read-documents#move-through-a-long-file",
     area: "Reading",
     title: "Your place stays put",
     text: "When a file changes on disk, the line you are reading stays where it is, and what changed lights up for a moment. Images and diagrams that load late don't move it either.",
@@ -24,6 +26,7 @@ export const contentFeatures: Feature[] = [
   },
   {
     id: "contents-follow",
+    guide: "read-documents#move-through-a-long-file",
     area: "Reading",
     title: "Contents follow your place",
     text: "The table of contents marks the section you are reading, also while you scroll up, and keeps that heading in sight in a long list.",
@@ -33,6 +36,7 @@ export const contentFeatures: Feature[] = [
   },
   {
     id: "project-appearance",
+    guide: "settings#from-the-terminal",
     area: "Appearance",
     title: "Text size and width per project",
     text: "A project can keep its own text size, text width and zoom. The other windows keep the shared ones.",

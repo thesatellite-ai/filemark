@@ -11,7 +11,7 @@ import { useShellUi } from "../shellUi";
 import { takenDrops } from "./tree/treeState";
 
 export function DropZone() {
-  const [dragging, setDragging] = useState(false);
+  const [dragging, setDragging] = useState<"files" | "link" | null>(null);
   const addFiles = useLibrary((s) => s.addFiles);
   const addFolder = useLibrary((s) => s.addFolder);
   const setActive = useLibrary((s) => s.setActive);
@@ -23,32 +23,56 @@ export function DropZone() {
 
   useEffect(() => {
     let depth = 0;
+    // A link of our own page dragged around is not one to add.
+    let ownDrag = false;
+    const onDragStart = () => {
+      ownDrag = true;
+    };
+    const onDragEnd = () => {
+      ownDrag = false;
+    };
+    /** What is dragged, when the window takes it. */
+    const kindOf = (e: DragEvent): "files" | "link" | null => {
+      if (e.dataTransfer?.types.includes("Files")) return "files";
+      const link = getHost().onDropLink && !ownDrag && e.dataTransfer?.types.includes("text/uri-list");
+      return link ? "link" : null;
+    };
     const onDragEnter = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes("Files")) return;
+      const kind = kindOf(e);
+      if (!kind) return;
       depth++;
-      setDragging(true);
+      setDragging(kind === "link" && takesText(e.target) ? null : kind);
     };
     const onDragLeave = () => {
       depth--;
       if (depth <= 0) {
         depth = 0;
-        setDragging(false);
+        setDragging(null);
       }
     };
     const onDragOver = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes("Files")) return;
+      const kind = kindOf(e);
+      if (!kind) return;
+      if (kind === "link" && takesText(e.target)) return setDragging(null);
       e.preventDefault();
       // Over a sidebar folder the drop copies into that folder: no cover then.
-      setDragging(depth > 0 && !takenDrops.has(e));
+      setDragging(depth > 0 && !takenDrops.has(e) ? kind : null);
     };
 
     const onDrop = async (e: DragEvent) => {
-      e.preventDefault();
+      const kind = kindOf(e);
       depth = 0;
-      setDragging(false);
+      setDragging(null);
+      if (kind === "link" && takesText(e.target)) return;
+      e.preventDefault();
       if (!e.dataTransfer || takenDrops.has(e)) return;
 
-      const { onDrop: hostDrop } = getHost();
+      const { onDrop: hostDrop, onDropLink } = getHost();
+      if (kind === "link") {
+        const link = firstLink(e.dataTransfer);
+        if (link) onDropLink!(link);
+        return;
+      }
       if (hostDrop) {
         const dropped = Array.from(e.dataTransfer.files);
         if (dropped.length > 0) hostDrop(dropped);
@@ -214,7 +238,11 @@ export function DropZone() {
     window.addEventListener("dragleave", onDragLeave);
     window.addEventListener("dragover", onDragOver);
     window.addEventListener("drop", onDrop);
+    window.addEventListener("dragstart", onDragStart);
+    window.addEventListener("dragend", onDragEnd);
     return () => {
+      window.removeEventListener("dragstart", onDragStart);
+      window.removeEventListener("dragend", onDragEnd);
       window.removeEventListener("dragenter", onDragEnter);
       window.removeEventListener("dragleave", onDragLeave);
       window.removeEventListener("dragover", onDragOver);
@@ -227,10 +255,12 @@ export function DropZone() {
     <div className="pointer-events-none fixed inset-0 z-[1000] grid place-items-center bg-black/40 backdrop-blur-sm">
       <div className="bg-popover text-popover-foreground border-primary/60 flex flex-col items-center gap-2 rounded-lg border-2 border-dashed px-10 py-8 shadow-xl">
         <Upload className="text-primary size-8" />
-        <div className="text-lg font-semibold">{getHost().text.drop}</div>
-        <div className="text-muted-foreground text-xs">
-          Files or folders · {SUPPORTED_EXTS.join(" · ")}
-        </div>
+        <div className="text-lg font-semibold">{dragging === "link" ? getHost().text.dropLink : getHost().text.drop}</div>
+        {dragging === "files" && (
+          <div className="text-muted-foreground text-xs">
+            Files or folders · {SUPPORTED_EXTS.join(" · ")}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -302,6 +332,19 @@ async function walkDirEntry(
 }
 
 // ── text/uri-list helpers ────────────────────────────────────────────────────
+
+/** A link dropped where text is typed goes into the text. */
+function takesText(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("input, textarea, [contenteditable], .monaco-editor") !== null;
+}
+
+/** The first link of a uri-list; lines with "#" are comments there. */
+const firstLink = (dt: DataTransfer): string | undefined =>
+  dt
+    .getData("text/uri-list")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line && !line.startsWith("#"));
 
 function readUriList(dt: DataTransfer | null): string[] {
   if (!dt) return [];

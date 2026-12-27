@@ -89,6 +89,7 @@ const FORMAT_FEATURES: Feature[] = [
       "Tables · task lists · footnotes · autolinks · strikethrough",
       "KaTeX math (inline $x$ and block $$…$$)",
       "Mermaid — flowchart, sequence, class, state, ER, gantt, journey, mindmap, timeline, sankey, Wardley, architecture, treemap",
+      "Export any diagram or chart as PNG or SVG, or every image of the document at once",
       "Shiki syntax highlighting — TS · JS · Python · Go · Rust · SQL · 20+ languages, themed in sync with the UI",
       "<Callout>, <Tabs>, <Details>, <ADR>, <Kanban>, <Chart>, <Datagrid>, <Schema>",
       "Wiki-links [[Page]] · backlinks panel · linked-mention graph",

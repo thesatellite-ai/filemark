@@ -7,16 +7,12 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { SaveMenu, VISUAL_SVG_ATTR, visualProps } from "@filemark/core";
+import { drawMindMap, type MindMapClass, type MindMapView } from "./mindMapView";
 
 interface Node {
   text: ReactNode;
   children: Node[];
-}
-
-interface MarkmapInstance {
-  fit?: () => void;
-  rescale?: (factor: number) => void;
-  destroy?: () => void;
 }
 
 /**
@@ -58,7 +54,7 @@ export function MindMap(
   const svgRef = useRef<SVGSVGElement | null>(null);
   // Live ref to the active markmap instance — used by the toolbar
   // buttons to call mm.fit() / mm.rescale() between renders.
-  const mmRef = useRef<MarkmapInstance | null>(null);
+  const mmRef = useRef<MindMapView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -131,16 +127,12 @@ export function MindMap(
         // wide node (rendered KaTeX, long URL, code block) can balloon
         // out and force markmap's auto-fit to shrink every other node
         // to unreadable size. Author can override via frontmatter.
-        const created = viewMod.Markmap.create(
+        mmRef.current = drawMindMap(
+          viewMod.Markmap as unknown as MindMapClass,
           svg,
           { scrollForPan: false, maxWidth: 320, ...derivedOptions },
           root
         );
-        if (cancelled) {
-          (created as MarkmapInstance | null)?.destroy?.();
-          return;
-        }
-        mmRef.current = created as MarkmapInstance;
         setLoaded(true);
       } catch (e) {
         if (cancelled) return;
@@ -150,7 +142,7 @@ export function MindMap(
 
     return () => {
       cancelled = true;
-      mmRef.current?.destroy?.();
+      mmRef.current?.destroy();
       mmRef.current = null;
     };
   }, [markdownSource]);
@@ -167,16 +159,16 @@ export function MindMap(
       // settle. Re-fit on the next animation frame so markmap measures
       // the post-flip SVG size, not the in-between size.
       requestAnimationFrame(() => {
-        requestAnimationFrame(() => mmRef.current?.fit?.());
+        requestAnimationFrame(() => mmRef.current?.fit());
       });
     };
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
-  const zoomIn = () => mmRef.current?.rescale?.(1.25);
-  const zoomOut = () => mmRef.current?.rescale?.(0.8);
-  const fitView = () => mmRef.current?.fit?.();
+  const zoomIn = () => mmRef.current?.rescale(1.25);
+  const zoomOut = () => mmRef.current?.rescale(0.8);
+  const fitView = () => mmRef.current?.fit();
   const toggleFullscreen = () => {
     const el = containerRef.current;
     if (!el) return;
@@ -242,6 +234,7 @@ export function MindMap(
   return (
     <figure
       ref={containerRef}
+      {...visualProps({ kind: "diagram", state: loaded ? "ready" : "loading", title, name: "mindmap" })}
       tabIndex={0}
       onKeyDown={onKeyDown}
       className={[
@@ -260,6 +253,7 @@ export function MindMap(
       >
         <svg
           ref={svgRef}
+          {...{ [VISUAL_SVG_ATTR]: "fit" }}
           className="block h-full w-full cursor-grab active:cursor-grabbing"
           aria-label={title || "MindMap"}
         />
@@ -273,6 +267,10 @@ export function MindMap(
             <ToolbarBtn onClick={zoomIn} title="Zoom in (+)" label="+" />
             <ToolbarBtn onClick={zoomOut} title="Zoom out (−)" label="−" />
             <ToolbarBtn onClick={fitView} title="Fit to view (0)" label="⤢" />
+            <SaveMenu
+              target={() => containerRef.current}
+              className="text-muted-foreground hover:text-foreground hover:bg-muted/60 flex h-7 items-center justify-center rounded px-1.5 text-[11px] font-medium transition-colors"
+            />
             <ToolbarBtn
               onClick={toggleFullscreen}
               title={fullscreen ? "Exit fullscreen (F)" : "Fullscreen (F)"}
@@ -321,7 +319,7 @@ function CssTreeFallback({
   reason: string;
 }) {
   return (
-    <div className="fv-mindmap fv-mindmap--fallback bg-muted/20 my-6 overflow-x-auto rounded-lg border p-4">
+    <div {...visualProps({ kind: "diagram", state: "error", title, name: "mindmap" })} className="fv-mindmap fv-mindmap--fallback bg-muted/20 my-6 overflow-x-auto rounded-lg border p-4">
       {title && (
         <div className="text-muted-foreground mb-1 text-[11px] font-semibold uppercase tracking-wide">
           {title}

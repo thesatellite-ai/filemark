@@ -22,6 +22,8 @@ export interface CommandRow {
   keys: string[];
   /** Set when Settings, Shortcuts can change or turn off its key. */
   shortcut?: ShortcutId;
+  /** Other words people use for it ("quick open"), as in the palette. */
+  words?: string[];
 }
 
 export const COMMAND_TABLE = table as CommandRow[];
@@ -98,6 +100,8 @@ export interface ShortcutListRow {
   title: string;
   feature: string | null;
   keys: string[];
+  /** Other words people use for it, as in the palette. */
+  words: string[];
   /** The key is not the default one: it was changed in Settings. */
   changed: boolean;
   /** Turned off in Settings. */
@@ -118,11 +122,11 @@ export function shortcutList(settings: Settings): ShortcutListRow[] {
     if (keys.keys.length === 0 && !keys.off) return [];
     const feature = FEATURES.find((f) => f.commands?.includes(row.id));
     const setting = row.shortcut ? shortcutSetting(row.shortcut) : null;
-    return [{ area: areaOfCommand(row.id) ?? row.group, command: row.id, title: row.title, feature: feature?.id ?? null, ...keys, setting, changeable: setting !== null, place: null }];
+    return [{ area: areaOfCommand(row.id) ?? row.group, command: row.id, title: row.title, feature: feature?.id ?? null, ...keys, words: row.words ?? [], setting, changeable: setting !== null, place: null }];
   });
   for (const f of FEATURES) {
     for (const k of f.keys ?? []) {
-      rows.push({ area: f.area, command: null, title: `${f.title}: ${k.does}`, feature: f.id, keys: [placeKeys(k.keys)], changed: false, off: false, setting: null, changeable: false, place: k.menu ? null : f.title });
+      rows.push({ area: f.area, command: null, title: `${f.title}: ${k.does}`, feature: f.id, keys: [placeKeys(k.keys)], words: [], changed: false, off: false, setting: null, changeable: false, place: k.menu ? null : f.title });
     }
   }
   return rows;

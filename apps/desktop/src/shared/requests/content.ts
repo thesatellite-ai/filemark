@@ -2,7 +2,7 @@ import type { FileAddress, PaneSide } from "../contract";
 
 /**
  * What `view set` can change, with the values each one takes. Zoom takes a
- * percent; the app checks its range.
+ * percent and the sidebar's width a number of points; the app checks the range.
  */
 export const VIEW_VALUES = {
   mode: ["rendered", "raw", "github"],
@@ -15,6 +15,9 @@ export const VIEW_VALUES = {
   bars: ["on", "off"],
   breadcrumbs: ["on", "off"],
   folders: ["expanded", "collapsed"],
+  "starred-list": ["on", "off"],
+  "recent-list": ["on", "off"],
+  "sidebar-width": null,
   "full-screen": ["on", "off"],
   zoom: null,
 } as const satisfies Record<string, readonly string[] | null>;
@@ -107,6 +110,11 @@ export interface WindowView {
   /** The line above the document; a setting shared by every window. */
   breadcrumbs: boolean;
   folders: "expanded" | "collapsed" | "mixed";
+  /** The Starred and Recent lists of the sidebar are open. */
+  starredList: boolean;
+  recentList: boolean;
+  /** In points. */
+  sidebarWidth: number;
   /** The side this is about: the active one, or the other when asked. */
   side: PaneSide;
   /** First and last line of the file in sight, as lines on disk, when the

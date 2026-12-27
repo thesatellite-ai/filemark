@@ -4,18 +4,20 @@ import type { Feature } from "./types";
 export const coreFeatures: Feature[] = [
   {
     id: "side-by-side",
+    guide: "tabs-groups-and-sides#two-sides",
     area: "Side by side",
     title: "Two documents side by side",
     text: "Read two files next to each other, or one file twice. Each side has its own tabs and keeps its own place; the side with the marked tab is the active one, which keys, links, search and the command line act on. When the window has no room for both, only the active side shows, with a line that shows the other instead; both come back when there is room. Closing the other side moves its tabs to the active side.",
     mouse: "Click a side to make it active, drag the line between the sides to share the width, drag a tab onto the other side's tabs or document to move it there, and close a side's last tab to close it.",
     commands: ["side-open", "side-focus", "side-move", "side-close"],
-    cli: ["side show", "side open", "side focus", "side move", "side close", "open"],
+    cli: ["side show", "side open", "side focus", "side move", "side close", "side share", "open"],
     tryIt: "side-open",
     since: "0.1.1",
     words: ["split", "pane", "compare", "beside", "two files"],
   },
   {
     id: "side-views",
+    guide: "tabs-groups-and-sides#two-sides",
     area: "Side by side",
     title: "A view for each side",
     text: "Each side shows its files rendered, raw or as GitHub would, on its own, so one file can be rendered on the left and raw on the right. The view buttons, keys, palette and command line change the active side's view. Both sides keep their views after a restart.",
@@ -27,6 +29,7 @@ export const coreFeatures: Feature[] = [
   },
   {
     id: "scroll-together",
+    guide: "tabs-groups-and-sides#two-sides",
     area: "Side by side",
     title: "Scroll the sides together",
     text: "With two sides, scroll one and the other follows. Headings both files have line up; elsewhere each side keeps the same share of its file. The side you scroll leads. A jump follows too (contents list, go to heading, find next, a link to a heading, Back and Forward in the same file); switching tabs, a restart and live reload keep each side's own place. It is off until you turn it on, and is kept with the two sides.",
@@ -38,6 +41,7 @@ export const coreFeatures: Feature[] = [
   },
   {
     id: "scroll-from-command-line",
+    guide: "read-documents#move-through-a-long-file",
     area: "Reading",
     title: "Scroll from the command line",
     text: "Scroll a document to a line, a heading, its top or bottom, or a page up or down, on either side, and ask which lines are in sight. The answer comes once the scroll has ended, so it can be checked at once.",
@@ -47,6 +51,7 @@ export const coreFeatures: Feature[] = [
   },
   {
     id: "go-to-anything",
+    guide: "find-and-search#go-to-a-file",
     area: "Projects",
     title: "Go to a file, a line, a heading or a command",
     text: "Go to file finds any file of the project by its name. Type a colon and a number for a line, @ for a heading of the shown file, or > for every command. Switching projects has its own key.",
@@ -57,6 +62,7 @@ export const coreFeatures: Feature[] = [
   },
   {
     id: "palette-from-command-line",
+    guide: "command-line#run-anything-else",
     area: "Command line",
     title: "Run any palette command from the terminal",
     text: "Every entry of the command palette has an id that the command line can run, with the value its list or text line asks for. An entry that asks before deleting runs only with --yes.",
@@ -67,6 +73,7 @@ export const coreFeatures: Feature[] = [
   },
   {
     id: "project-details",
+    guide: "command-line#the-app-and-its-windows",
     area: "Command line",
     title: "Projects, folders and windows from the terminal",
     text: "See everything about a project, give a folder a name for the sidebar, rescan folders and work the windows without touching the mouse.",
@@ -77,6 +84,7 @@ export const coreFeatures: Feature[] = [
   },
   {
     id: "reads-without-starting",
+    guide: "command-line#rules-that-hold-for-every-command",
     area: "Command line",
     title: "Reading commands leave Filemark closed",
     text: "With Filemark closed, the command line answers reading commands (projects, tabs, files, search, tasks, settings) from what Filemark stored, and does not start it. Commands that show or change something start it; filemark app start starts it on purpose.",
@@ -86,6 +94,7 @@ export const coreFeatures: Feature[] = [
   },
   {
     id: "files-from-command-line",
+    guide: "read-documents#copy-a-file-or-open-it-elsewhere",
     area: "Command line",
     title: "Files from the terminal",
     text: "Print a file's text or headings, star it, list starred and recent files, show it in Finder or make a playground link. Starring works with the window closed too.",
@@ -96,6 +105,7 @@ export const coreFeatures: Feature[] = [
   },
   {
     id: "command-help",
+    guide: "command-line#learn-it",
     area: "Command line",
     title: "Help for every command",
     text: "Each command explains itself with -h: what it takes, what it prints and examples. A wrong word suggests the nearest right one, and help --json gives it all as data.",
@@ -106,6 +116,7 @@ export const coreFeatures: Feature[] = [
   },
   {
     id: "saved-data-kept",
+    guide: "settings#good-to-know",
     area: "Projects",
     title: "Saved data is never thrown away",
     text: "When a project or a saved file can't be read (made by a newer version, or broken), Filemark leaves only that part out, keeps the original and a copy, and tells you once in a message and on the command line.",
@@ -114,6 +125,7 @@ export const coreFeatures: Feature[] = [
   },
   {
     id: "part-keeps-window",
+    guide: "command-line#the-app-and-its-windows",
     area: "Projects",
     title: "One broken part never takes the window down",
     text: "When Help, Settings, the palette, quick search, the sidebar, a side panel or one side of side by side fails to draw, only that part says so, with Try again and a way to close it (Esc for a dialog). Tabs, documents and the rest keep working.",

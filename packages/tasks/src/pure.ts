@@ -26,5 +26,5 @@ export type {
 export { parseTaskLine } from "./parseLine";
 export { extractTasks } from "./extractTasks";
 export { serializeTask, serializeTaskLine } from "./serialize";
-export { filterTasks, parseFilter } from "./predicate";
-export { sortTasks, parseSortSpec } from "./group";
+export { filterTasks, parseFilter, filterProblems, FILTER_WORDS } from "./predicate";
+export { sortTasks, parseSortSpec, SORT_KEYS } from "./group";

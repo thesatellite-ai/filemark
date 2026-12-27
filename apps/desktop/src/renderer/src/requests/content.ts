@@ -5,7 +5,7 @@ import type { RevisionApi } from "@/app/revision";
 import { useSettings } from "@/app/settings";
 import { useShellUi } from "@/app/shellUi";
 import { allOpenState, setAllOpen } from "@/app/shell/Sidebar";
-import { useLibrary } from "@/app/store";
+import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, useLibrary } from "@/app/store";
 import type { FileAddress } from "../../../shared/contract";
 import type { ContentWindowRequest, FoldAction, FoldInfo, NoteAction, NoteInfo, WindowView } from "../../../shared/requests/content";
 import { addressOf, fileId } from "../library";
@@ -61,6 +61,20 @@ export const contentRequests: Handlers<ContentWindowRequest> = {
       case "folders":
         setAllOpen(value === "expanded");
         break;
+      case "starred-list":
+        s.setSidebarSection("starred", on);
+        break;
+      case "recent-list":
+        s.setSidebarSection("recent", on);
+        break;
+      case "sidebar-width": {
+        const width = Number(value);
+        if (!Number.isInteger(width) || width < SIDEBAR_MIN_WIDTH || width > SIDEBAR_MAX_WIDTH) {
+          throw new RequestError("invalid", `The sidebar can be ${SIDEBAR_MIN_WIDTH} to ${SIDEBAR_MAX_WIDTH} points wide, not "${value}".`);
+        }
+        s.setSidebarWidth(width);
+        break;
+      }
       case "history": {
         const revision = revisionApi();
         if (!revision.tracked && on) {
@@ -124,6 +138,9 @@ async function viewNow(other?: boolean): Promise<WindowView> {
     bars: !s.fullscreen,
     breadcrumbs: useSettings.getState().settings.breadcrumbs,
     folders: foldersState(),
+    starredList: s.sidebarSections.starred ?? true,
+    recentList: s.sidebarSections.recent ?? true,
+    sidebarWidth: s.sidebarWidth,
     line: lines?.first ?? null,
     lastLine: lines?.last ?? null,
     revision: which === activeSide() ? shownRevision(revision) : null,
@@ -161,6 +178,7 @@ function shownSource(): string {
 
 async function noteAction(file: FileAddress, action: NoteAction): Promise<unknown> {
   shown(file, "Notes are kept only for the file the window shows.");
+  await until(() => notesApi().ready());
   const notes = notesApi();
   switch (action.do) {
     case "list":

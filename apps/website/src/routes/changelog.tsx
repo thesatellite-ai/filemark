@@ -46,6 +46,21 @@ interface Release {
 // from the repo's RELEASES.md (or GitHub API) at build time.
 const RELEASES: Release[] = [
   {
+    version: "0.1.18",
+    date: "2026-12-27",
+    tag: "Export images",
+    notes: [
+      "Every diagram and chart has an Export button: save it as SVG or PNG, or copy it as a PNG. Point at a picture to save it as it is",
+      "Export all images, in the file's ⋯ menu, saves every diagram, chart and picture of a document in one zip",
+      "Files that were open before Filemark was installed, updated or allowed to read files now show without a reload",
+      "Fixed: pictures in an opened folder did not load when their path had encoded characters such as %20",
+      "Fixed: on a busy computer, the first code block of a language could stay without colours",
+      "Pie chart labels no longer cover the legend, and the title of the x axis stands above it",
+      "Fixed: a mind map inside a folded section or a hidden tab could stay blank after you opened it",
+      "Task filters: not in (…), text:\"two words\" and dates like +3d now work, and owner or tag matches a task that has several",
+    ],
+  },
+  {
     version: "0.1.17",
     date: "2026-12-27",
     tag: "Drop several files",

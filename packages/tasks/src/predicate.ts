@@ -19,7 +19,14 @@
 //   Set membership:
 //     owner in (alice, bob)
 //     tag in (grid, v2)
-//     status not in (done, cancelled)
+//     status not in (done, cancelled)      same as NOT status in (…)
+//
+//   A task can have several owners and tags. One that fits is enough for
+//   `=` and `in`; `!=` and `not in` want none that does.
+//
+//   Dates:
+//     today  tomorrow  yesterday  eow  eom  eoq  eoy  2026-05-01
+//     +3d  -1w  +2m  +1y     — from today, with or without quotes
 //
 //   Boolean combinators:
 //     status=todo AND owner=alice
@@ -32,7 +39,8 @@
 //     has:x-jira             missing:owner
 //     is:overdue             is:today       is:upcoming
 //     is:unblocked           is:blocked     is:recurring
-//     is:stale(14d)          — no line change in N days (NYI — returns false)
+//     is:stale               — NOT BUILT: reads, but matches nothing.
+//                              `filterProblems` reports it.
 //
 //   Text / reference:
 //     text:"datagrid"        contains:\#grid       mentions:@alice
@@ -61,6 +69,7 @@
 //
 // ─────────────────────────────────────────────────────────────────────────
 
+import { parseDuration } from "./parseLine";
 import type { Task, Priority } from "./types";
 
 // AST node shapes -------------------------------------------------------
@@ -124,9 +133,125 @@ export function parseFilter(source: string): Predicate | null {
   }
 }
 
+// Problems --------------------------------------------------------------
+//
+// A filter in a document keeps rendering whatever it says: an unknown word
+// matches nothing and an unreadable filter is no filter. A caller that would
+// rather refuse such a filter (the command line) asks `filterProblems` first.
+
+/** Every word the filter language knows. */
+export const FILTER_WORDS = {
+  is: ["open", "done", "overdue", "today", "tomorrow", "upcoming", "blocked", "unblocked", "recurring"],
+  has: ["due", "start", "estimate", "cost", "percent", "priority", "project", "area", "goal", "owner", "tag", "pr", "issue", "link", "dep", "recurrence"],
+  fields: ["status", "priority", "owner", "tag", "project", "area", "goal", "due", "start", "created", "completed", "estimate", "percent", "text", "file", "depth"],
+  status: ["todo", "wip", "done", "blocked", "question", "cancelled"],
+  priority: ["p0", "p1", "p2", "p3"],
+} as const;
+
+/** Second names `hasField` takes too. */
+const HAS_ALSO = ["dependency", "every"];
+/** How a priority is written in a task, and what a filter calls it. */
+const PRIORITY_NAMES: Record<string, Priority> = { high: "p0", med: "p1", low: "p2" };
+const DATE_FIELDS = ["due", "start", "created", "completed"];
+const NUMBER_FIELDS = ["percent", "depth"];
+
+/**
+ * What is wrong with a filter, one sentence each: a word the language does not
+ * know, with the ones it does, or that the filter can't be read at all. Empty
+ * when every word is known. Says nothing about `filterTasks`, which keeps
+ * treating such words as "no match".
+ */
+export function filterProblems(source: string): string[] {
+  if (!source.trim()) return [];
+  const ast = parseFilter(source);
+  if (!ast) return [/\bis:stale\b/.test(source) ? STALE : `The filter "${source}" can't be read.`];
+  const found: string[] = [];
+  collectProblems(ast, found);
+  return [...new Set(found)];
+}
+
+const STALE = `"is:stale" is not built yet: it would match nothing.`;
+
+const listOf = (words: readonly string[]): string => words.join(", ");
+
+function collectProblems(p: Predicate, out: string[]): void {
+  switch (p.t) {
+    case "and":
+    case "or":
+      collectProblems(p.l, out);
+      collectProblems(p.r, out);
+      return;
+    case "not":
+      collectProblems(p.p, out);
+      return;
+    case "is":
+      if (p.kind === "stale") out.push(STALE);
+      else if (!(FILTER_WORDS.is as readonly string[]).includes(p.kind)) out.push(`There is no "is:${p.kind}". After is: comes one of ${listOf(FILTER_WORDS.is)}.`);
+      return;
+    case "has":
+      if (![...FILTER_WORDS.has, ...HAS_ALSO].includes(p.key) && !p.key.startsWith("x-")) {
+        out.push(`There is no "${p.negated ? "missing" : "has"}:${p.key}". After has: and missing: comes one of ${listOf(FILTER_WORDS.has)}, or x-NAME.`);
+      }
+      return;
+    case "cmp":
+      checkField(p.field, [p.value], out);
+      return;
+    case "in":
+      checkField(p.field, p.values, out);
+      return;
+    default:
+      return;
+  }
+}
+
+function checkField(field: string, values: Value[], out: string[]): void {
+  if (field.startsWith("x-")) return;
+  if (!(FILTER_WORDS.fields as readonly string[]).includes(field)) {
+    out.push(`There is no field "${field}". Fields: ${listOf(FILTER_WORDS.fields)}, or x-NAME.`);
+    return;
+  }
+  for (const value of values) {
+    const problem = valueProblem(field, value);
+    if (problem) out.push(problem);
+  }
+}
+
+function valueProblem(field: string, value: Value): string | null {
+  if (field === "status" && !(FILTER_WORDS.status as readonly string[]).includes(String(value))) {
+    return `There is no status "${value}". Statuses: ${listOf(FILTER_WORDS.status)}.`;
+  }
+  if (field === "priority" && !(FILTER_WORDS.priority as readonly string[]).includes(String(value))) {
+    const meant = PRIORITY_NAMES[String(value).replace(/^!/, "")];
+    return `There is no priority "${value}" in a filter. ${meant ? `!${String(value).replace(/^!/, "")} in a task is ${meant}. ` : ""}Priorities, highest first: ${listOf(FILTER_WORDS.priority)}.`;
+  }
+  if (field === "estimate") {
+    if (typeof value === "number" || parseDuration(value)) return null;
+    return `"${value}" is not an estimate. Write it as in a task: 30m, 2h, 3d or 1w.`;
+  }
+  if (NUMBER_FIELDS.includes(field) && typeof value !== "number") {
+    return `${field} is compared with a number, not "${value}".`;
+  }
+  // 2026-W18, 2026-05 and 2026-q2 are compared as they are written in a task.
+  if (DATE_FIELDS.includes(field) && !/^\d{4}\b/.test(String(value)) && !resolveDateValue(value, new Date())) {
+    return `"${value}" is not a date. Dates: 2026-05-01, today, tomorrow, yesterday, eow, eom, eoq, eoy, or days from now, such as +3d and -1w.`;
+  }
+  if ((field === "owner" || field === "tag") && /^[@#]/.test(String(value))) {
+    return `Write ${field}=${String(value).slice(1)}, without the ${String(value)[0]}.`;
+  }
+  return null;
+}
+
 // Tokenizer -------------------------------------------------------------
 
-type Token = { kind: string; value: string };
+/** `quoted`: the text of quotes right after a word, as in text:"two words". */
+type Token = { kind: string; value: string; quoted?: string };
+
+/** Reads the quotes that open at `at`. A backslash keeps the next quote or backslash as text. */
+function readQuoted(src: string, at: number): { text: string; end: number } {
+  let j = at + 1;
+  while (j < src.length && src[j] !== src[at]) j += src[j] === "\\" ? 2 : 1;
+  return { text: src.slice(at + 1, j).replace(/\\(["'\\])/g, "$1"), end: j + 1 };
+}
 
 function tokenize(src: string): Token[] {
   const tokens: Token[] = [];
@@ -144,14 +269,9 @@ function tokenize(src: string): Token[] {
     }
     // Quoted string
     if (c === '"' || c === "'") {
-      const quote = c;
-      let j = i + 1;
-      while (j < src.length && src[j] !== quote) {
-        if (src[j] === "\\") j++;
-        j++;
-      }
-      tokens.push({ kind: "string", value: src.slice(i + 1, j) });
-      i = j + 1;
+      const { text, end } = readQuoted(src, i);
+      tokens.push({ kind: "string", value: text });
+      i = end;
       continue;
     }
     // Operators: <= >= != < > =
@@ -169,8 +289,8 @@ function tokenize(src: string): Token[] {
       i++;
       continue;
     }
-    // Identifier / bareword (includes `.`, `-`, `_`, `/`, `*`, `:`, `#`, `@` for field-name tokens and values)
-    const m = /^[A-Za-z0-9_.\-\/*:#@]+/.exec(src.slice(i));
+    // Identifier / bareword (includes `.`, `-`, `+`, `_`, `/`, `*`, `:`, `#`, `@` for field-name tokens and values)
+    const m = /^[A-Za-z0-9_.\-+\/*:#@]+/.exec(src.slice(i));
     if (m) {
       const value = m[0];
       // Keywords recognized in upper-case too, but normalize.
@@ -178,6 +298,13 @@ function tokenize(src: string): Token[] {
       if (upper === "AND" || upper === "OR" || upper === "NOT" || upper === "IN") {
         tokens.push({ kind: upper, value: upper });
       } else {
+        const next = src[i + value.length];
+        if (value.endsWith(":") && (next === '"' || next === "'")) {
+          const { text, end } = readQuoted(src, i + value.length);
+          tokens.push({ kind: "word", value, quoted: text });
+          i = end;
+          continue;
+        }
         tokens.push({ kind: "word", value });
       }
       i += value.length;
@@ -268,14 +395,14 @@ class Parser {
     const colon = word.indexOf(":");
     if (colon > 0) {
       const prefix = word.slice(0, colon);
-      const rest = word.slice(colon + 1);
+      const rest = tok.quoted === undefined ? word.slice(colon + 1) : word.slice(colon + 1) + tok.quoted;
       switch (prefix) {
         case "has":
           return { t: "has", key: rest, negated: false };
         case "missing":
           return { t: "has", key: rest, negated: true };
         case "is": {
-          // is:stale(14d) — parse optional argument.
+          // `is:kind(arg)` — parse optional argument.
           const argMatch = /^([a-z-]+)(?:\((.+)\))?$/.exec(rest);
           if (argMatch) {
             return { t: "is", kind: argMatch[1], arg: argMatch[2] };
@@ -283,9 +410,9 @@ class Parser {
           return { t: "is", kind: rest };
         }
         case "text":
-          return { t: "text", value: unquote(rest), kind: "text" };
+          return { t: "text", value: rest, kind: "text" };
         case "contains":
-          return { t: "text", value: unquote(rest), kind: "contains" };
+          return { t: "text", value: rest, kind: "contains" };
         case "mentions":
           return { t: "text", value: rest.replace(/^@/, ""), kind: "mentions" };
         case "linked":
@@ -313,7 +440,9 @@ class Parser {
         value: coerceValue(valueTok),
       };
     }
-    if (next?.kind === "IN") {
+    const negated = next?.kind === "NOT" && this.tokens[this.i + 1]?.kind === "IN";
+    if (negated) this.eat("NOT");
+    if (negated || next?.kind === "IN") {
       this.eat("IN");
       this.eat("(");
       const values: Value[] = [];
@@ -322,7 +451,7 @@ class Parser {
         if (this.peek()?.kind === ",") this.eat(",");
       }
       this.eat(")");
-      return { t: "in", field: word, values, negated: false };
+      return { t: "in", field: word, values, negated };
     }
 
     // Standalone word = boolean shortcut: just "overdue" ≡ is:overdue? No,
@@ -339,13 +468,6 @@ function coerceValue(tok: Token): Value {
     return tok.value;
   }
   return tok.value;
-}
-
-function unquote(s: string): string {
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-    return s.slice(1, -1);
-  }
-  return s;
 }
 
 // Evaluator -------------------------------------------------------------
@@ -372,7 +494,7 @@ function evalPredicate(
     case "cmp":
       return evalCmp(t, p.field, p.op, p.value, now);
     case "in":
-      return evalIn(t, p.field, p.values, p.negated);
+      return evalIn(t, p.field, p.values, p.negated, now);
     case "has":
       return p.negated ? !hasField(t, p.key) : hasField(t, p.key);
     case "is":
@@ -395,7 +517,16 @@ function evalCmp(
   rhs: Value,
   now: Date
 ): boolean {
-  const lhs = readField(t, field, now);
+  const have = readField(t, field);
+  if (Array.isArray(have)) {
+    // Owners and tags. One value that fits is enough; "!=" wants none equal.
+    const own: string[] = have.length ? have.map(String) : [""];
+    return op === "!=" ? !own.includes(String(rhs)) : own.some((v) => strCmp(v, String(rhs), op));
+  }
+  return cmpValue(have, field, op, rhs, now);
+}
+
+function cmpValue(lhs: unknown, field: string, op: CmpOp, rhs: Value, now: Date): boolean {
   if (lhs == null) return op === "!=" ? true : false;
   // Numeric comparison when both sides coerce to numbers.
   if (typeof lhs === "number" && typeof rhs === "number") {
@@ -407,6 +538,11 @@ function evalCmp(
     const r = PRIORITY_ORDER[rhs as Priority];
     if (l != null && r != null) return numCmp(l, r, op);
   }
+  // An estimate is written as in a task: 2h, 30m, 3d, 1w. A bare number is seconds.
+  if (field === "estimate" && typeof lhs === "number") {
+    const time = parseDuration(String(rhs));
+    if (time) return numCmp(lhs, time.seconds, op);
+  }
   // Date comparison — both sides should be ISO-ish.
   if ((field === "due" || field === "start" || field === "created" || field === "completed") && typeof lhs === "string") {
     const rhsISO = resolveDateValue(rhs, now);
@@ -416,13 +552,9 @@ function evalCmp(
   return strCmp(String(lhs), String(rhs), op);
 }
 
-function evalIn(t: Task, field: string, values: Value[], negated: boolean): boolean {
-  const lhs = readField(t, field);
-  const found =
-    Array.isArray(lhs)
-      ? values.some((v) => (lhs as Value[]).includes(v as never))
-      : values.includes(lhs as Value);
-  return negated ? !found : found;
+/** `field in (a, b)` is `field=a OR field=b`, so both read a value the same way. */
+function evalIn(t: Task, field: string, values: Value[], negated: boolean, now: Date): boolean {
+  return values.some((v) => evalCmp(t, field, "=", v, now)) !== negated;
 }
 
 function evalIs(
@@ -542,7 +674,7 @@ function hasField(t: Task, key: string): boolean {
   return false;
 }
 
-function readField(t: Task, field: string, now?: Date): unknown {
+function readField(t: Task, field: string): unknown {
   if (field === "status") return t.status;
   if (field === "priority") return t.priority;
   if (field === "owner") return t.owners;
@@ -561,9 +693,6 @@ function readField(t: Task, field: string, now?: Date): unknown {
   if (field === "depth") return t.depth;
   if (field.startsWith("x-")) return t.customFields[field];
   return undefined;
-  // Silently returns undefined for unknown fields. `eval*` treats undefined
-  // as "no match" which is usually what callers want.
-  void now;
 }
 
 function numCmp(l: number, r: number, op: CmpOp): boolean {

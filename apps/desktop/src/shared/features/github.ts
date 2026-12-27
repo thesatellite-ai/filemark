@@ -1,0 +1,45 @@
+import type { Feature } from "./types";
+
+/** Folders that come from GitHub. */
+export const githubFeatures: Feature[] = [
+  {
+    id: "github-folders",
+    guide: "github#add-from-a-link",
+    area: "Projects",
+    title: "Folders from GitHub",
+    text: "Paste a link to a repository, a folder or a file on GitHub and read it here, with no cloning by hand. A folder's link gets only that folder, and the pictures its documents use. A file's link opens the file at its line or heading.",
+    mouse: "Copy the link and press ⌘V in a project, drop it on the window, or paste it in the New project box.",
+    commands: ["add-from-github"],
+    keys: [{ keys: "Mod+KeyV", does: "add the GitHub link you copied" }],
+    cli: ["folder add", "project add", "github list", "github jobs", "github retry", "github cancel"],
+    tryIt: "add-from-github",
+    since: "0.1.3",
+    words: ["clone", "repository", "repo", "url", "link", "import", "download", "docs", "branch", "tree", "blob"],
+  },
+  {
+    id: "github-updates",
+    guide: "github#keep-it-up-to-date",
+    area: "Projects",
+    title: "Keep folders from GitHub up to date",
+    text: "They are updated when their project opens, at most every ten minutes, or when you ask. The sidebar shows the branch and the last update. Files you changed are never overwritten: that copy is left alone and it says so. Without a connection the files stay readable.",
+    mouse: "Click the line under the folder's name in the sidebar, then Update now.",
+    commands: ["update-from-github"],
+    settings: ["github.auto-update"],
+    cli: ["github update"],
+    since: "0.1.3",
+    words: ["pull", "fetch", "sync", "refresh", "newer", "offline"],
+  },
+  {
+    id: "github-accounts",
+    guide: "github#private-repositories-and-several-accounts",
+    area: "Projects",
+    title: "Private repositories and several accounts",
+    text: "Public repositories need no login. For a private one Filemark tries the accounts signed in with the gh command, your git login and SSH, and remembers by name which one worked for the owner. It stores no password or token and changes nothing in gh or git.",
+    mouse: "Choose Settings › GitHub to use one account for an owner.",
+    commands: ["settings-github"],
+    settings: ["github.accounts", "github.hosts"],
+    cli: ["github accounts", "github use", "github forget"],
+    since: "0.1.3",
+    words: ["gh", "login", "token", "work", "personal", "organization", "enterprise", "ssh", "sign in", "access"],
+  },
+];

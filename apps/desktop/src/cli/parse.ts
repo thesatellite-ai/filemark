@@ -2,7 +2,7 @@ import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type { CliRequest } from "../shared/contract";
 import { didYouMean } from "../shared/nearest";
 import { UsageError } from "./args";
-import { allCommands as COMMANDS } from "./commands";
+import { allCommands as COMMANDS, PROJECT_AS_OPTION } from "./commands";
 import { commandData, commandHelp, overview } from "./help";
 import type { CommandSpec, Runs, Typed } from "./spec";
 
@@ -39,7 +39,22 @@ function checkArgs(spec: CommandSpec, args: string[]): void {
   const min = list.filter((a) => !a.optional).length;
   const max = list.at(-1)?.many ? Infinity : list.length;
   if (args.length < min) throw new UsageError(`Something is missing: ${list[args.length]!.name}.`);
-  if (args.length > max) throw new UsageError(`Did not expect "${args[max]}".`);
+  if (args.length > max) {
+    const extra = args[max]!;
+    // "search text Site": the project of these commands is an option.
+    const hint = spec.options?.project && spec.options.project !== PROJECT_AS_OPTION ? ` To name a project: --project ${/\s/.test(extra) ? `"${extra}"` : extra}` : "";
+    throw new UsageError(`Did not expect "${extra}".${hint}`);
+  }
+}
+
+/** Moves --project to the place of the word PROJECT, so the command reads it there. */
+function placeProject(spec: CommandSpec, typed: Typed): void {
+  if (spec.options?.project !== PROJECT_AS_OPTION || typeof typed.options.project !== "string") return;
+  const list = spec.args!;
+  const at = list.findIndex((a) => a.name === "PROJECT");
+  if (typed.args.length >= list.length) throw new UsageError(`The project is given twice: as "${typed.args[at]}" and with --project "${typed.options.project}". Give it once.`);
+  typed.args.splice(at, 0, typed.options.project);
+  delete typed.options.project;
 }
 
 /** The command the words name, one word ("open") or two ("project add"). */
@@ -105,6 +120,7 @@ export function parseCommandLine(argv: string[]): Parsed {
       // Given twice, an option that takes one value keeps the last.
       typed.options[name] = Array.isArray(value) && !own.many ? value.at(-1) : (value as Typed["options"][string]);
     }
+    placeProject(spec, typed);
     checkArgs(spec, typed.args);
     const data = spec.local?.(typed);
     if (data !== undefined) return { kind: "data", command: spec.name, data };

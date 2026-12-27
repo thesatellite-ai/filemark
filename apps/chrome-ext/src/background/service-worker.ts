@@ -4,6 +4,7 @@
 // for formats Chrome would otherwise download (CSV/TSV) get redirected
 // into the viewer instead.
 
+import { READ_PICTURE, readPictureFor } from "@/lib/pictureMessage";
 import { shouldRun, type SiteRule } from "@/lib/siteRules";
 
 // Public changelog — opened in a tab after the extension auto-updates so users
@@ -268,7 +269,20 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   // the file-URL toggle flipping).
   void refreshSetupBadge();
 
-  const url = tab.url;
+  await takeOver(tabId, tab.url);
+});
+
+/** Files opened before the extension was there (it was just installed, updated
+ *  or allowed to read files) have no script of ours, so they can't ask. */
+async function takeOverOpenFiles(): Promise<void> {
+  for (const tab of await chrome.tabs.query({ url: "file:///*", discarded: false })) {
+    if (tab.id != null && tab.status === "complete") void takeOver(tab.id, tab.url);
+  }
+}
+
+/** Shows a page in Filemark when it is one of ours. Called when Chrome says a
+ *  tab has loaded, and by a file:// page that nobody took (public/curtain.js). */
+async function takeOver(tabId: number, url: string | undefined): Promise<void> {
   // tab.url is only populated when we hold host permission for the tab
   // (file:///* once file access is granted; *://*/* once remote is granted).
   // When a gate is off we can't see the URL — that's exactly why the badge
@@ -324,7 +338,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
     // Inject failed → content/main.js will never run to reveal. Do it here.
     revealCurtain();
   }
-});
+}
 
 // ---------------------------------------------------------------------------
 // Quick toggle — right-click the toolbar icon to add a per-site rule for the
@@ -387,6 +401,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   syncRedirectRules();
   void refreshSetupBadge();
   setupContextMenus();
+  void takeOverOpenFiles();
   // First install → open the welcome / setup page so the two permission
   // gates get explained before the user hits a silent failure.
   if (details.reason === "install") {
@@ -448,8 +463,16 @@ void refreshSetupBadge();
 // Content scripts (injected file viewer) can't call chrome.runtime.openOptionsPage
 // themselves — it's not exposed to content-script contexts — so they ask the
 // service worker to open it.
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, sender, answer) => {
   if (msg?.type === "fv:open-options") {
     chrome.runtime.openOptionsPage();
+  }
+  if (msg?.type === "fv:take-over" && sender.tab?.id != null) {
+    answer(true);
+    void takeOver(sender.tab.id, sender.url);
+  }
+  if (msg?.type === READ_PICTURE) {
+    void readPictureFor(msg.url, sender.url).then(answer);
+    return true; // the answer comes later
   }
 });

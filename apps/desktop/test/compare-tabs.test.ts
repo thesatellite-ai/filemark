@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileId } from "../src/shared/contract";
 import { knownSplit, readSession } from "../src/main/tabGroups";
-import { appTabAddress, appViewName, appViewOf, appViewOfId, compareAddress, compareName, compareOfId, compareTabId, comparedFiles, isAppTab, isAppTabId, pageTabId } from "../src/shared/pages";
+import { appTabAddress, appViewName, appViewOf, appViewOfId, changesAddress, changesOfId, changesTabId, compareAddress, compareName, compareOfId, compareTabId, comparedFiles, isAppTab, isAppTabId, pageTabId } from "../src/shared/pages";
 import { moveId, rekey } from "../src/shared/rekey";
 
 // A compare tab is an app tab whose address holds the two files: one tab per
@@ -75,4 +75,19 @@ test("renaming or moving a compared file moves its compare tabs, in ids and stor
   // As main keeps it: the session's addresses.
   const session = { tabs: [compareAddress({ left: A, right: B })], active: compareAddress({ left: null, right: A }) };
   assert.deepEqual(rekey(session, rename), { tabs: [compareAddress({ left: C, right: B })], active: compareAddress({ left: null, right: C }) });
+});
+
+test("a changes tab holds its file: one per file, kept with the session, and moved along with it", () => {
+  const id = changesTabId(A);
+  assert.ok(isAppTabId(id) && isAppTab(changesAddress(A)));
+  assert.equal(changesOfId(id), A);
+  assert.deepEqual(appViewOf(changesAddress(A)), { kind: "changes", file: A });
+  assert.equal(appViewName(id), "a.md (changes)");
+  for (const other of [A, pageTabId("needs"), compareTabId({ left: A, right: B }), "filemark:changes", "filemark:changes\n"]) assert.equal(changesOfId(other), null, other);
+  assert.equal(compareOfId(id), null);
+  const raw = { tabs: [file("docs/a.md"), changesAddress(A), { folderId: "filemark", relPath: "needs" }], active: changesAddress(A), pinned: [], preview: null, scroll: {} };
+  assert.deepEqual(readSession(JSON.parse(JSON.stringify(raw)))!.tabs, raw.tabs);
+  const rename = [{ from: file("docs/a.md"), to: file("docs/c.md"), folder: false }];
+  assert.equal(moveId(id, rename), changesTabId(fileId(file("docs/c.md"))));
+  assert.deepEqual(rekey(raw, rename).active, changesAddress(fileId(file("docs/c.md"))));
 });

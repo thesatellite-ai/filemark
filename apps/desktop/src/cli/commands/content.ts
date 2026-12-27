@@ -1,3 +1,4 @@
+import { FILTER_WORDS, SORT_KEYS } from "@filemark/tasks/pure";
 import type { RevisionInfo } from "../../main/revisions";
 import type { SettingInfo } from "../../main/settings";
 import type { FoundTask } from "../../main/tasks";
@@ -27,6 +28,9 @@ interface ViewData {
   bars: boolean;
   breadcrumbs: boolean;
   folders: string;
+  starredList: boolean;
+  recentList: boolean;
+  sidebarWidth: number;
   line: number | null;
   lastLine: number | null;
   revision: number | null;
@@ -41,7 +45,7 @@ interface RevisionStatus {
   removed?: number;
 }
 
-const NOTES_IN_MEMORY = "Notes live only in the window's memory: they are gone when the window closes or shows another file.";
+const NOTES_KEPT = "Notes are kept with the project, also when the window closes. To read, answer or resolve the notes of any file, open or not: review notes, review reply, review resolve.";
 const SHOWN_FILE = "The window shows another file: it says how to show this one.";
 const NO_FILE = "The file is in no project.";
 const REVISION_ARG: ArgSpec = { name: "REVISION", summary: 'Its number, as revision list and the history panel show it (#3 is 3), or "current" for the file as it is now.' };
@@ -83,6 +87,9 @@ function viewText(v: ViewData): string {
     ["bars", onOff(v.bars)],
     ["breadcrumbs", onOff(v.breadcrumbs)],
     ["folders", v.folders],
+    ["starred-list", onOff(v.starredList)],
+    ["recent-list", onOff(v.recentList)],
+    ["sidebar-width", String(v.sidebarWidth)],
     ["zoom", `${v.zoom}%`],
     ["full-screen", onOff(v.fullScreen)],
   ]);
@@ -93,10 +100,12 @@ function allowed(s: SettingInfo): string {
   if (s.type === "choice") return s.choices!.join(", ");
   if (s.type === "number") return `${s.min} to ${s.max}, steps of ${s.step}`;
   if (s.type === "on-off") return "on, off";
+  if (s.type === "accounts") return "OWNER=ACCOUNT, more than one with commas between, or none";
+  if (s.type === "hosts") return "host names with commas between, or none";
   return "a key such as cmd+k, shift+f, option+cmd+j, ⌥⌘J or ], or off";
 }
 
-const shownValue = (value: SettingInfo["value"]): string => (typeof value === "boolean" ? onOff(value) : String(value));
+const shownValue = (value: SettingInfo["value"]): string => (typeof value === "boolean" ? onOff(value) : value === "" ? "none" : String(value));
 /** A key reads as on the keyboard ("⌥⌘R", "]"), not as stored ("Mod+Alt+KeyR"). */
 const valueOf = (s: SettingInfo): string => s.valueText ?? shownValue(s.value);
 
@@ -177,7 +186,7 @@ export const contentCommands: CommandSpec[] = [
       "It answers once the view has stopped scrolling (at most 2 seconds), so right after open FILE:LINE or view scroll the lines are where the jump left them. A jump puts its line in the middle of the view, so check that it is between line and lastLine.",
     ],
     output:
-      "One line each. --json: {project, side, path, line, lastLine, revision, mode, sidebar, contents, tasks, notes, history, reading, bars, breadcrumbs, folders (expanded, collapsed or mixed), zoom (percent), fullScreen}. line and lastLine are the first and last line of the file in sight, as lines on disk, in the rendered and raw views (null in the GitHub view); revision is the old revision shown, or null.",
+      "One line each. --json: {project, side, path, line, lastLine, revision, mode, sidebar, contents, tasks, notes, history, reading, bars, breadcrumbs, folders (expanded, collapsed or mixed), starredList, recentList, sidebarWidth (points), zoom (percent), fullScreen}. line and lastLine are the first and last line of the file in sight, as lines on disk, in the rendered and raw views (null in the GitHub view); revision is the old revision shown, or null.",
     errors: [NO_PROJECT, NOT_OPEN, "--side with one side, or with the other side hidden for lack of room: it says what to do."],
     examples: ["filemark view show", "filemark view show --side", "filemark view show --project site --json"],
     request: (typed) => ({ cmd: "view.show", project: toProject(option(typed, "project")), ...sideOption(typed) }),
@@ -206,11 +215,12 @@ export const contentCommands: CommandSpec[] = [
     summary: "Change what the window shows, and wait until it does",
     args: [
       { name: "NAME", summary: `One of: ${Object.keys(VIEW_VALUES).join(", ")}.` },
-      { name: "VALUE", summary: "mode: rendered, raw or github. folders: expanded or collapsed. zoom: a percent such as 120. The others: on or off." },
+      { name: "VALUE", summary: "mode: rendered, raw or github. folders: expanded or collapsed. zoom: a percent such as 120. sidebar-width: points, such as 300. The others: on or off." },
     ],
     options: { project: PROJECT_OPTION },
     details: [
       "bars off is the window's \"Hide all bars\". breadcrumbs is the line above the document (folder, file, heading); it is the same for every window. history is the revision history panel; it needs revisions on for the shown file.",
+      "folders opens or closes every folder of the sidebar; for one folder: folder expand, folder collapse. starred-list and recent-list are the two lists above them.",
       "full-screen is the Mac's full screen. It can't change while Filemark runs hidden.",
     ],
     output: "The window afterwards, as view show prints it. --json: the same fields.",
@@ -254,7 +264,7 @@ export const contentCommands: CommandSpec[] = [
     summary: "Change a setting; open windows follow at once",
     args: [
       { name: "NAME", summary: "Its dotted name from settings list." },
-      { name: "VALUE", summary: "One of its allowed values. Shortcuts take a key such as cmd+k, shift+f, option+cmd+j, ⌥⌘J or ], or off to turn one off." },
+      { name: "VALUE", summary: "One of its allowed values. Shortcuts take a key such as cmd+k, shift+f, option+cmd+j, ⌥⌘J or ], or off to turn one off. github.accounts and github.hosts take a list with commas between, or none." },
     ],
     options: { project: { value: "PROJECT", summary: `Only this project gets the value. Works for ${OWN_NAMES}.` } },
     details: [
@@ -287,7 +297,7 @@ export const contentCommands: CommandSpec[] = [
     runs: "window",
     summary: "List the review notes on a file",
     args: [FILE_ARG],
-    details: [NOTES_IN_MEMORY, "Only the file the window shows has notes."],
+    details: [NOTES_KEPT, "This lists the file the window shows, by number."],
     output: "Number, line, section, the quoted text and the note. --json: [{number, line, lineEnd, heading, quote, text}].",
     errors: [NO_FILE, NOT_OPEN, SHOWN_FILE],
     examples: ["filemark note list docs/PLAN.md", "filemark note list docs/PLAN.md --json"],
@@ -300,7 +310,7 @@ export const contentCommands: CommandSpec[] = [
     summary: "Add a note to the text at a line",
     args: [FILE_ARG, { name: "TEXT", summary: "The note.", many: true }],
     options: { line: { value: "N", summary: "The line it is about. The note is put on the paragraph (or list item, table row) that holds the line, quotes it, and shows its first line." } },
-    details: [NOTES_IN_MEMORY, "The window must show the file, in the rendered view."],
+    details: [NOTES_KEPT, "The window must show the file, in the rendered view."],
     output: "The new note. --json: {number, line, lineEnd, heading, quote, text}.",
     errors: [NO_FILE, NOT_OPEN, SHOWN_FILE, "The line has no text (empty, or front matter)."],
     examples: ['filemark note add docs/PLAN.md --line 12 "Say who owns this step"', "filemark note add notes.md --line 3 Shorter please --json"],
@@ -316,7 +326,7 @@ export const contentCommands: CommandSpec[] = [
     runs: "window",
     summary: "Change what a note says",
     args: [FILE_ARG, NOTE_ARG, { name: "TEXT", summary: "The new words.", many: true }],
-    details: [NOTES_IN_MEMORY],
+    details: [NOTES_KEPT],
     output: "The note afterwards. --json: {number, line, lineEnd, heading, quote, text}.",
     errors: [NO_FILE, NOT_OPEN, SHOWN_FILE, "There is no note with that number."],
     examples: ['filemark note edit docs/PLAN.md 2 "Name the owner"', "filemark note edit notes.md 1 Keep it --json"],
@@ -328,7 +338,7 @@ export const contentCommands: CommandSpec[] = [
     runs: "window",
     summary: "Remove one note",
     args: [FILE_ARG, NOTE_ARG],
-    details: [NOTES_IN_MEMORY, "The notes after it move up one number."],
+    details: [NOTES_KEPT, "The notes after it move up one number."],
     output: "The removed note. --json: {number, line, lineEnd, heading, quote, text}.",
     errors: [NO_FILE, NOT_OPEN, SHOWN_FILE, "There is no note with that number."],
     examples: ["filemark note remove docs/PLAN.md 2", "filemark note remove notes.md 1 --json"],
@@ -340,7 +350,7 @@ export const contentCommands: CommandSpec[] = [
     runs: "window",
     summary: "Remove every note on a file",
     args: [FILE_ARG],
-    details: [NOTES_IN_MEMORY],
+    details: [NOTES_KEPT],
     output: "How many were removed. --json: {removed}.",
     errors: [NO_FILE, NOT_OPEN, SHOWN_FILE],
     examples: ["filemark note clear docs/PLAN.md", "filemark note clear notes.md --json"],
@@ -352,7 +362,7 @@ export const contentCommands: CommandSpec[] = [
     runs: "window",
     summary: "Print the notes as the text the window's Copy all gives",
     args: [FILE_ARG],
-    details: [NOTES_IN_MEMORY],
+    details: [NOTES_KEPT],
     output: "The text, ready to paste. --json: {text} (empty when there are no notes).",
     errors: [NO_FILE, NOT_OPEN, SHOWN_FILE],
     examples: ["filemark note export docs/PLAN.md", "filemark note export docs/PLAN.md --json"],
@@ -524,15 +534,18 @@ export const contentCommands: CommandSpec[] = [
     args: [PROJECT_ARG],
     options: {
       file: { value: "FILE", summary: "Only the tasks of this file. Then PROJECT can be left out." },
-      filter: { value: "EXPR", summary: "As in the task panel: is:open, is:overdue, is:today, owner=alice, priority<=p1, tag=area/work, joined with AND, OR, NOT." },
-      sort: { value: "S", summary: "Keys with :asc or :desc, such as due:asc,priority:asc. Default: priority, then due date, then text, as in the panel." },
+      filter: { value: "EXPR", summary: "As in the task panel: is:open, is:overdue, is:today, owner=alice, priority<=p1, tag=area/work, joined with AND, OR, NOT. A word it does not know is an error." },
+      sort: { value: "S", summary: `Keys with :asc or :desc, such as due:asc,priority:asc. Default: priority, then due date, then text, as in the panel. Keys: ${SORT_KEYS.join(", ")}.` },
     },
     details: [
       "Works with the window closed. Reads Markdown files (md, mdx, markdown) the Settings page has on, up to 5 MB, as the panel does.",
+      "To finish a task, change [ ] to [x] in the file, at the path and line printed here; there is no command for it, any editor will do. Other marks: [/] in progress, [!] blocked, [?] question, [-] cancelled. Clicking the box in the window is only a mark Filemark keeps for the user: the file and this list stay as they are.",
+      "Priorities run from p0, the highest, to p3, the lowest. In a file !high is p0, !med is p1 and !low is p2; !p0 to !p3 work too. A filter takes p0 to p3 only: priority<=p1 is everything marked !high or !med.",
+      `Filter words: is:${FILTER_WORDS.is.join(", ")}. has: and missing: with ${FILTER_WORDS.has.join(", ")}. Fields, with = != < <= > >=, in (a, b) or not in (a, b): ${FILTER_WORDS.fields.join(", ")}. status is ${FILTER_WORDS.status.join(", ")}. A date is 2026-05-01, today, tomorrow, eow, eom, or days from now: due<=+3d. A task with several owners or tags fits owner=alice when alice is one of them, and owner!=alice when alice is not. Words with spaces go in quotes: text:\"two words\". Also contains:WORD, mentions:NAME, linked:pr and after:TASK-ID.`,
       "The panel's tabs as filters: open is:open, today is:today, week \"is:today OR is:tomorrow OR is:upcoming\", overdue is:overdue, blocked is:blocked.",
     ],
     output: "path:line  [ ] text  (priority, due, owners). --json: [{path, line, status, text, priority, due, owners, tags, project, id}].",
-    errors: [NO_PROJECT, NO_FILE, "The filter or sort can't be read: it gives examples."],
+    errors: [NO_PROJECT, NO_FILE, "The filter or sort can't be read, or has a word that is not known: it lists the ones that are."],
     examples: ["filemark tasks", "filemark tasks site --filter is:overdue", "filemark tasks --file docs/PLAN.md --json", 'filemark tasks --filter "owner=alice AND is:open" --sort due:asc'],
     request(typed) {
       const file = option(typed, "file");

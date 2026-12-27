@@ -1,13 +1,14 @@
 import { statSync } from "node:fs";
-import { flag, folderKey, option, splitLine, toPath, toProject, UsageError } from "../args";
+import { flag, folderKey, isGithub, option, splitLine, toPath, toProject, UsageError, wholeNumber } from "../args";
 import type { EntryChoices, PaletteEntry, PaneInfo, RunResult, SideAction, SideInfo } from "../../shared/requests/core";
-import { addedText, columns, onlyText, plural, projectLines, short, type ProjectInfo } from "../render";
+import { addedText, columns, type FromGithub, githubText, keptText, onlyText, plural, projectLines, short, type ProjectInfo } from "../render";
 import { appFiles } from "../connection";
 import { readSettingsFile } from "../../main/settingsFile";
 import type { SettingsFileCheck } from "../../shared/contract";
 import { settingsNotesText, settingsProblemText } from "./settingsFile";
 import type { ArgSpec, CommandSpec, OptionSpec } from "../spec";
 import { fromFileUrl } from "../../shared/linkRules";
+import { isLinkText, readGithubLink, repoName } from "../../shared/githubLink";
 
 
 /** The side commands that change something, and what each sends. */
@@ -58,6 +59,14 @@ const SIDE_ACTIONS: { name: string; summary: string; args?: ArgSpec[]; details: 
       return { kind: "together", on: arg === "on" };
     },
   },
+  {
+    name: "share",
+    summary: "Set how much of the width the left side takes",
+    args: [{ name: "PERCENT", summary: "20 to 80. 50 makes both sides the same width." }],
+    details: ["The same as dragging the line between the sides."],
+    examples: ["filemark side share 60", "filemark side share 50 --project site --json"],
+    action: (arg) => ({ kind: "share", percent: wholeNumber(arg!.replace(/%$/, ""), "PERCENT") }),
+  },
 ];
 
 function paneText(name: string, pane: PaneInfo, active: boolean): string {
@@ -85,11 +94,30 @@ export const PROJECT_ARG: ArgSpec = {
 export const PROJECT_NAMED: ArgSpec = { name: "PROJECT", summary: "A name, an id, or a path inside the project (./docs)." };
 export const PROJECT_OPTION: OptionSpec = { value: "PROJECT", summary: "Name, id or a path inside it. Default: the project you are in." };
 export const BACKGROUND: OptionSpec = { summary: "Don't bring the window to the front." };
-export const FILE_ARG: ArgSpec = { name: "FILE", summary: "Path of a file in a project." };
+/** The other way to name a file, wherever FILE stands. */
+export const BY_FOLDER_NAME = "FOLDER/FILE with the folder's name in the sidebar works from anywhere (guides/setup.md), which is the way to name a file of a GitHub folder. A file at that path from here comes first.";
+export const FILE_ARG: ArgSpec = { name: "FILE", summary: "Path of a file in a project, or its folder's name in the sidebar and the path inside it (guides/setup.md)." };
 export const NO_PROJECT = "No project matches PROJECT, or more than one does (then use its id).";
 export const NOT_OPEN = "The project is not open: it says which command opens it.";
 
 export const GROUP_OPTION: OptionSpec = { value: "GROUP", summary: "A tab group: its name, its number (1 is Default) or its id." };
+
+/** For links to GitHub, in the commands that take one. */
+export const ACCOUNT_OPTION: OptionSpec = { value: "NAME", summary: "Use only this account of gh for a link. Left out, every way to reach it is tried." };
+export const NO_ACCESS = "No account can see the repository, or there is none (no_access): it says which were tried.";
+export const OFFLINE = "GitHub can't be reached (offline).";
+const LINK_DETAILS = [
+  "A link is the address of a repository, of a folder in it (…/tree/BRANCH/FOLDER) or of a file (…/blob/BRANCH/FILE), or git@github.com:OWNER/REPO.git. OWNER/REPO works too when there is no such folder here.",
+  "The files are fetched first, which can take a while; Ctrl+C stops it and leaves nothing. A folder's link gets only that folder.",
+];
+/** Names the repository, never the link as typed: that may hold a password. */
+const getting = (links: string[] | undefined): string | undefined => {
+  const names = (links ?? []).flatMap((l) => {
+    const read = readGithubLink(l);
+    return read.ok ? [repoName(read.link)] : [];
+  });
+  return links?.length ? `Getting ${names.join(", ") || "it"} from GitHub…` : undefined;
+};
 
 interface FolderInfo {
   name: string;
@@ -99,6 +127,7 @@ interface FolderInfo {
   files: number;
   /** Set when single files were added: the project has only these of the folder. */
   only?: string[];
+  github?: FromGithub;
 }
 
 interface WindowInfo {
@@ -110,7 +139,7 @@ interface WindowInfo {
 }
 
 const folderText = (f: FolderInfo): string =>
-  `${f.name}  ${short(f.path)}  ${f.missing ? "(not found)" : plural(f.files, "file")}${onlyText(f)}${f.name === f.ownName ? "" : `  (own name: ${f.ownName})`}`;
+  `${f.name}  ${short(f.path)}  ${f.missing ? "(not found)" : plural(f.files, "file")}${onlyText(f)}${githubText(f)}${f.name === f.ownName ? "" : `  (own name: ${f.ownName})`}`;
 
 export const windowText = (w: WindowInfo): string =>
   [w.focused ? "in front" : w.visible ? "open" : "open, hidden", w.fullScreen && "full screen", `${w.bounds.width}×${w.bounds.height}`, `zoom ${w.zoom}%`].filter(Boolean).join(", ");
@@ -139,7 +168,7 @@ export const coreCommands: CommandSpec[] = [
     name: "open",
     runs: "starts",
     summary: "Show a file in its project's window",
-    args: [{ name: "FILE[:LINE]", summary: "The file, and a line to scroll to. A folder opens as a project and is added if it is new." }],
+    args: [{ name: "FILE[:LINE]", summary: "The file, and a line to scroll to. The file is a path, or its folder's name in the sidebar and the path inside it. A folder opens as a project and is added if it is new." }],
     options: {
       heading: { value: "TEXT", summary: "Scroll to a heading, by its text or link name." },
       group: { ...GROUP_OPTION, summary: "Open it in this tab group, and show that group: the window switches to it." },
@@ -149,12 +178,14 @@ export const coreCommands: CommandSpec[] = [
     details: [
       "Without --group it opens in the group that is shown now. Works with the window closed: it opens.",
       "It opens on the active side, the one with the marked tab, unless --side is given.",
+      BY_FOLDER_NAME,
+      "Folder names: filemark folder list. Full paths: filemark files.",
       "open always changes what the window shows. To add a tab and leave the view alone: filemark tab add FILE [--group GROUP]",
     ],
     output:
       "Which project shows it. --json: {project, projectId, path, target: {line, heading}, shown, missed}; missed: {line, lines} only when LINE is past the end, where it opens at the last line (exit 0). For a folder: the project, as project add prints it.",
-    errors: ["The file is in no project: it prints the command that adds its folder.", "No heading with that text: the file still opens, at the top; it lists the headings."],
-    examples: ["filemark open docs/PLAN.md", "filemark open docs/PLAN.md:120", 'filemark open docs/PLAN.md --heading "Build order" --group Review', "filemark open docs/API.md --side", "filemark open . --background"],
+    errors: ["The file is in no project: it prints the command that adds its folder.", "FOLDER/FILE fits files of several folders (ambiguous): it lists their full paths.", "No heading with that text: the file still opens, at the top; it lists the headings."],
+    examples: ["filemark open docs/PLAN.md", "filemark open docs/PLAN.md:120", 'filemark open docs/PLAN.md --heading "Build order" --group Review', "filemark open docs/API.md --side", "filemark open guides/setup.md --background", "filemark open . --background"],
     request(typed) {
       const background = flag(typed, "background");
       const heading = option(typed, "heading");
@@ -203,21 +234,34 @@ export const coreCommands: CommandSpec[] = [
     name: "project add",
     runs: "starts",
     summary: "Make a project and open it; it can have several folders, or none yet",
-    args: [{ name: "FOLDER", summary: "Its folders.", optional: true, many: true }],
+    args: [{ name: "FOLDER", summary: "Its folders, or links to GitHub.", optional: true, many: true }],
     options: {
       name: { value: "NAME", summary: "Name to show (default: the first folder's name)." },
       "no-open": { summary: "Only add it." },
+      account: ACCOUNT_OPTION,
       background: BACKGROUND,
     },
-    details: ["Needs a folder or a name. Folders can be added later: filemark folder add", "Adding the same folders again gives back the project that has them."],
+    details: ["Needs a folder, a link or a name. Folders can be added later: filemark folder add", "Adding the same folders again gives back the project that has them.", ...LINK_DETAILS],
     output: "Added, or Already a project, with its folders. --json: the project, with created.",
-    errors: ["A folder is not there, or is a file."],
-    examples: ["filemark project add .", "filemark project add ~/work/site ~/notes/site --name Site", 'filemark project add --name "Client work"'],
+    errors: ["A folder is not there, or is a file. For a project without a folder give --name.", NO_ACCESS, OFFLINE],
+    examples: ["filemark project add .", "filemark project add ~/work/site ~/notes/site --name Site", 'filemark project add --name "Client work"', "filemark project add https://github.com/acme/guides", "filemark project add https://github.com/acme/site/tree/main/docs --name Docs"],
     request(typed) {
       const name = option(typed, "name");
       if (typed.args.length === 0 && !name?.trim()) throw new UsageError("Give a folder, or a name with --name.");
-      return { cmd: "project.add", paths: typed.args.map(toPath), ...(name !== undefined && { name }), open: !flag(typed, "no-open"), background: flag(typed, "background") };
+      const links = typed.args.filter(isGithub);
+      const account = option(typed, "account");
+      if (account !== undefined && links.length === 0) throw new UsageError("--account is for links to GitHub.");
+      return {
+        cmd: "project.add",
+        paths: typed.args.filter((a) => !isGithub(a)).map(toPath),
+        ...(links.length && { links }),
+        ...(name !== undefined && { name }),
+        ...(account !== undefined && { account }),
+        open: !flag(typed, "no-open"),
+        background: flag(typed, "background"),
+      };
     },
+    waiting: (r) => (r.cmd === "project.add" ? getting(r.links) : undefined),
     render: addedText,
   },
   {
@@ -258,15 +302,15 @@ export const coreCommands: CommandSpec[] = [
   {
     name: "project remove",
     runs: "starts",
-    summary: "Make Filemark forget a project; its folders are not touched",
+    summary: "Make Filemark forget a project; your folders are not touched",
     // Always named: forgetting "the project I am in" by accident is too easy.
     args: [PROJECT_NAMED],
-    details: ["Its saved tabs, groups and settings are deleted. It does not ask first."],
-    output: "Removed NAME. --json: the project.",
+    details: ["Its saved tabs, groups and settings are deleted. It does not ask first.", "Copies from GitHub that no other project uses are deleted, unless there are changes of yours in them: then they are kept, and it says where."],
+    output: "Removed NAME. --json: the project, with kept: which copy from GitHub was kept and why, or null.",
     errors: [NO_PROJECT],
     examples: ["filemark project remove site", "filemark project remove p_8f2c --json"],
     request: (typed) => ({ cmd: "project.remove", project: toProject(typed.args[0]) }),
-    render: (p: ProjectInfo) => `Removed ${p.name} from Filemark. Its folders were not touched.`,
+    render: (p: ProjectInfo) => `Removed ${p.name} from Filemark. Folders of yours were not touched.${keptText(p)}`,
   },
   {
     name: "project show",
@@ -293,38 +337,47 @@ export const coreCommands: CommandSpec[] = [
   {
     name: "folder add",
     runs: "starts",
-    summary: "Add a folder, or a single file, to a project",
-    args: [{ name: "FOLDER", summary: "The folder to add, or one file: the rest of its folder stays out." }],
-    options: { project: PROJECT_OPTION },
+    summary: "Add a folder, a single file or a link to GitHub to a project",
+    args: [{ name: "FOLDER", summary: "The folder to add, or one file: the rest of its folder stays out. Or a link to GitHub." }],
+    options: { project: PROJECT_OPTION, account: ACCOUNT_OPTION },
     details: [
       "A file is listed under its folder's name, alone. More files of that folder join it; adding the folder itself brings the rest.",
       "The same as dropping it on the project's window, which also opens a file.",
+      ...LINK_DETAILS,
     ],
     output: "The project and its folders; (only NAMES) follows one with single files. --json: the project.",
-    errors: [NO_PROJECT, "The folder or file is not there.", "Filemark can't show this kind of file."],
-    examples: ["filemark folder add ~/notes/site --project site", "filemark folder add ../shared", "filemark folder add ~/Downloads/report.md --project site"],
-    request: (typed) => ({ cmd: "folder.add", project: toProject(option(typed, "project")), path: toPath(typed.args[0]!) }),
+    errors: [NO_PROJECT, "The folder or file is not there.", "Filemark can't show this kind of file.", NO_ACCESS, OFFLINE],
+    examples: ["filemark folder add ~/notes/site --project site", "filemark folder add ../shared", "filemark folder add ~/Downloads/report.md --project site", "filemark folder add https://github.com/acme/site/tree/main/docs --project site", "filemark folder add acme/private-notes --account work"],
+    request(typed) {
+      const project = toProject(option(typed, "project"));
+      const what = typed.args[0]!;
+      const account = option(typed, "account");
+      if (isGithub(what)) return { cmd: "folder.get", project, link: what, ...(account !== undefined && { account }) };
+      if (account !== undefined) throw new UsageError("--account is for links to GitHub.");
+      return { cmd: "folder.add", project, path: toPath(what) };
+    },
+    waiting: (r) => (r.cmd === "folder.get" ? getting([r.link]) : undefined),
     render: projectLines,
   },
   {
     name: "folder remove",
     runs: "starts",
     summary: "Take a folder out of a project; the folder is not touched",
-    args: [{ name: "FOLDER", summary: "The folder to take out, or a file that was added by itself." }],
+    args: [{ name: "FOLDER", summary: "The folder to take out, a file that was added by itself, or the link of a folder from GitHub." }],
     options: { project: PROJECT_OPTION },
-    details: ["A project keeps its name when its last folder is taken out. Its tabs are closed in every group."],
-    output: "The project and its folders. --json: the project.",
+    details: ["A project keeps its name when its last folder is taken out. Its tabs are closed in every group.", "The review notes on its files go with it. To keep them, first: filemark review notes FILE", "A copy from GitHub that no other project uses is deleted, unless there are changes of yours in it: then it is kept, and it says where."],
+    output: "The project and its folders. --json: the project, with kept: which copy from GitHub was kept and why, or null.",
     errors: [NO_PROJECT, "The folder is not in the project, or the file was not added by itself."],
-    examples: ["filemark folder remove ~/notes/site --project site", "filemark folder remove ./drafts"],
-    request: (typed) => ({ cmd: "folder.remove", project: toProject(option(typed, "project")), path: toPath(typed.args[0]!) }),
-    render: projectLines,
+    examples: ["filemark folder remove ~/notes/site --project site", "filemark folder remove ./drafts", "filemark folder remove https://github.com/acme/site/tree/main/docs"],
+    request: (typed) => ({ cmd: "folder.remove", project: toProject(option(typed, "project")), path: isLinkText(typed.args[0]!) ? typed.args[0]! : toPath(typed.args[0]!) }),
+    render: (p: ProjectInfo) => `${projectLines(p)}${keptText(p)}`,
   },
   {
     name: "folder list",
     runs: "reads",
     summary: "List a project's folders with their names in the sidebar",
     args: [PROJECT_ARG],
-    output: "Name in the sidebar, path and number of files per folder. --json: [{id, name, ownName, path, missing, files}], with only: [names] for a folder that has just those files in the project.",
+    output: "Name in the sidebar, path and number of files per folder. --json: [{id, name, ownName, path, missing, files}], with only: [names] for a folder that has just those files in the project, and github: {repo, ref, refKind, dir, url, commit, updatedAt, account, problem, edits, busy} for one from GitHub.",
     errors: [NO_PROJECT],
     examples: ["filemark folder list", "filemark folder list site --json"],
     request: (typed) => ({ cmd: "folder.list", project: toProject(typed.args[0]) }),
@@ -345,6 +398,19 @@ export const coreCommands: CommandSpec[] = [
     request: (typed) => ({ cmd: "folder.rename", project: toProject(option(typed, "project")), path: folderKey(typed.args[0]!), name: typed.args[1]! }),
     render: folderText,
   },
+  ...(["expand", "collapse"] as const).map((word): CommandSpec => ({
+    name: `folder ${word}`,
+    runs: "window",
+    summary: word === "expand" ? "Open a folder in the sidebar, so its files show" : "Close a folder in the sidebar",
+    args: [{ name: "FOLDER", summary: "A folder of the project (its path, its name in the sidebar or its GitHub link), or the path of a folder inside one." }],
+    options: { project: PROJECT_OPTION },
+    details: [word === "expand" ? "The folders around it open too." : "Its own folders keep how they were.", "For every folder at once: filemark view set folders expanded, or collapsed."],
+    output: "What it did. --json: {project, path, open}.",
+    errors: [NO_PROJECT, NOT_OPEN, "The project has no such folder."],
+    examples: [`filemark folder ${word} ./docs/guides`, `filemark folder ${word} Garden --project site --json`],
+    request: (typed) => ({ cmd: "folder.expand", project: toProject(option(typed, "project")), path: folderKey(typed.args[0]!), open: word === "expand" }),
+    render: (r: { project: string; path: string; open: boolean }) => `${r.project}: ${short(r.path)} is ${r.open ? "open" : "closed"} in the sidebar.`,
+  })),
   {
     name: "folder rescan",
     runs: "window",

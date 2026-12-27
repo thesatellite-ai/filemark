@@ -2,9 +2,14 @@ import {
   Children,
   isValidElement,
   useState,
+  type CSSProperties,
   type ReactElement,
   type ReactNode,
 } from "react";
+import { useDrawAll } from "@filemark/core";
+
+/** Out of sight, but as wide as the shown panel, so its contents get their real size. */
+const OFF_SCREEN: CSSProperties = { position: "absolute", top: 0, left: "-99999px", width: "100%" };
 
 interface TabProps {
   label: string;
@@ -23,6 +28,8 @@ export function Tabs({ children }: { children?: ReactNode }) {
       (c.type as { displayName?: string }).displayName === "Tab"
   );
   const [active, setActive] = useState(0);
+  // The other panels are only in the page while their images are being saved.
+  const drawAll = useDrawAll();
   if (tabs.length === 0) return null;
   return (
     <div className="fv-tabs">
@@ -42,6 +49,18 @@ export function Tabs({ children }: { children?: ReactNode }) {
       <div className="fv-tab-panel" role="tabpanel">
         {tabs[active]?.props.children}
       </div>
+      {drawAll && (
+        <div className="relative">
+          {tabs.map(
+            (t, i) =>
+              i !== active && (
+                <div key={i} className="fv-tab-panel" style={OFF_SCREEN} aria-hidden inert>
+                  {t.props.children}
+                </div>
+              ),
+          )}
+        </div>
+      )}
     </div>
   );
 }

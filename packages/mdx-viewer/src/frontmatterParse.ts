@@ -55,3 +55,23 @@ export function frontmatterLineOffset(content: string): number {
   }
   return lines;
 }
+
+/**
+ * Why a block that is meant as frontmatter is not read as such, with its line
+ * in the file, or null. A `---` line that only divides the page is no fault:
+ * the line after it must look like `name: value`.
+ */
+export function frontmatterFault(content: string): { line: number; message: string } | null {
+  if (!/^---\r?\n\s*[A-Za-z_][\w-]*:(\s|$)/.test(content)) return null;
+  const match = FRONT_RE.exec(content);
+  if (!match) return { line: 1, message: "The frontmatter has no closing ---" };
+  try {
+    const data = parseYaml(match[1]);
+    if (data && typeof data === "object" && !Array.isArray(data)) return null;
+    return { line: 1, message: "The frontmatter is not a list of names and values" };
+  } catch (err) {
+    const at = (err as { linePos?: { line: number }[] }).linePos?.[0]?.line ?? 0;
+    const why = (err instanceof Error ? err.message : String(err)).split("\n")[0]!.replace(/ at line \d+, column \d+:?$/, "");
+    return { line: at + 1, message: `The frontmatter can't be read: ${why}` };
+  }
+}

@@ -7,6 +7,7 @@ export const appFeatures: Feature[] = [
   // Projects
   {
     id: "projects",
+    guide: "getting-started#make-a-project",
     area: "Projects",
     title: "Projects",
     text: "A project is a set of folders you read together. Each project opens in its own window, with its own tabs.",
@@ -18,6 +19,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "project-folders",
+    guide: "getting-started#add-folders-and-files-to-a-project",
     area: "Projects",
     title: "Several folders in one project",
     text: "A project can hold folders from different places, or none yet. Removing a folder or a project never touches it on disk.",
@@ -29,6 +31,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "drop",
+    guide: "getting-started#add-folders-and-files-to-a-project",
     area: "Projects",
     title: "Drop a folder or a file",
     text: "On a project window, a dropped folder is added to that project. A dropped file from any folder joins the project by itself and opens; the rest of its folder stays out until you add the folder. On the start window or the Dock icon, a folder becomes a project of its own, and a file opens in the project that has it.",
@@ -38,6 +41,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "live-files",
+    guide: "getting-started#files-stay-up-to-date",
     area: "Projects",
     title: "Live files",
     text: "When a file changes on disk, its page updates by itself and stays where you were reading. New and deleted files show up in the sidebar. If an open file is deleted, its tab waits and comes back with the file. An empty file says it is empty, and its text shows as soon as it has some.",
@@ -49,6 +53,7 @@ export const appFeatures: Feature[] = [
   // Tabs
   {
     id: "tabs",
+    guide: "tabs-groups-and-sides#tabs",
     area: "Tabs and groups",
     title: "Tabs",
     text: "Each file you open gets a tab. Closed tabs can be reopened, the last one first.",
@@ -59,6 +64,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "every-project-remembers",
+    guide: "getting-started#switch-between-projects",
     area: "Tabs and groups",
     title: "Your place is kept",
     text: "Close a window, or quit, and open the project again later: its tabs and your place in each file are still there.",
@@ -68,6 +74,7 @@ export const appFeatures: Feature[] = [
   // Finding
   {
     id: "go-to-heading",
+    guide: "find-and-search#go-to-a-file",
     area: "Finding",
     title: "Go to heading",
     text: "Jump to a heading of the shown document by typing part of it.",
@@ -78,6 +85,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "search",
+    guide: "find-and-search#search-all-files",
     area: "Finding",
     title: "Search in all files",
     text: "Find text in every file of the project, and in file names. Type @ in the search field and pick a folder to search in that folder only.",
@@ -88,6 +96,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "filter-files",
+    guide: "find-and-search#filter-the-sidebar",
     area: "Finding",
     title: "Filter the sidebar",
     text: "Show only the files of a folder whose names fit what you type.",
@@ -100,6 +109,7 @@ export const appFeatures: Feature[] = [
   // Reading
   {
     id: "views",
+    guide: "read-documents#rendered-raw-or-as-on-github",
     area: "Reading",
     title: "Rendered, raw and GitHub view",
     text: "See a document drawn, as its plain source text with colours, or the way GitHub shows it.",
@@ -111,6 +121,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "contents",
+    guide: "read-documents#move-through-a-long-file",
     area: "Reading",
     title: "Table of contents",
     text: "A list of the document's headings at the right. Click one to go there.",
@@ -120,17 +131,20 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "sidebar",
+    guide: "read-documents#hide-the-rest",
     area: "Reading",
     title: "Sidebar",
     text: "The files of the project as a tree, with Starred and Recent files on top.",
     commands: ["sidebar", "expand-all", "collapse-all", "show-in-sidebar"],
     settings: ["sidebar.folders-first"],
-    cli: ["files"],
+    mouse: "To find the shown file in the tree, right-click its tab and choose Reveal in Explorer View, or click the target button at the top right.",
+    cli: ["files", "folder expand", "folder collapse", "view set"],
     tryIt: "sidebar",
-    words: ["tree", "files", "explorer", "reveal"],
+    words: ["tree", "files", "explorer", "reveal", "locate", "reveal in explorer view"],
   },
   {
     id: "reading-mode",
+    guide: "read-documents#hide-the-rest",
     area: "Reading",
     title: "Reading mode and hidden bars",
     text: "Reading mode hides the sidebar and panels and keeps the tabs. Showing the sidebar again leaves reading mode. Hiding all bars leaves only the document. Mac full screen fills the screen.",
@@ -140,6 +154,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "stars-and-recent",
+    guide: "read-documents#stars-and-recent-files",
     area: "Reading",
     title: "Stars and recent files",
     text: "Star a file to keep it at the top of the sidebar. Files you read show under Recent; a file keeps its place there when you open it again.",
@@ -151,6 +166,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "file-actions",
+    guide: "read-documents#copy-a-file-or-open-it-elsewhere",
     area: "Reading",
     title: "Copy, open in editor, show in Finder",
     text: "Copy a file's path, name or text, open it in your editor, or show it in Finder. None of these changes the file.",
@@ -162,6 +178,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "playground",
+    guide: "read-documents#copy-a-file-or-open-it-elsewhere",
     area: "Reading",
     title: "Share in the web playground",
     text: "Open a markdown file in the Filemark web playground. The link holds the whole text, so others can see it without Filemark.",
@@ -171,6 +188,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "formats",
+    guide: "read-documents#tables-json-charts-and-diagrams",
     area: "Reading",
     title: "File types",
     text: "Filemark shows markdown, MDX, JSON, CSV, TSV, SQL, Prisma and DBML files. Turn off a type to hide its files from projects.",
@@ -182,6 +200,7 @@ export const appFeatures: Feature[] = [
   // Tasks
   {
     id: "tasks-panel",
+    guide: "tasks-notes-and-revisions#tasks",
     area: "Tasks",
     title: "Tasks panel",
     text: "All tasks of the project's documents in one list. Filter by Open, Today, This week, Overdue or Blocked, search them, and group them by file, priority or other fields. Click a task to go to its line.",
@@ -192,6 +211,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "ticks",
+    guide: "tasks-notes-and-revisions#tasks",
     area: "Tasks",
     title: "Tick a task",
     text: "Click a task's box to tick it. The tick is kept by Filemark; your file is not changed. Owners (@sam), tags (#shop), priorities (!high) and due dates (~2026-12-20) at the end of a task line show as small labels.",
@@ -201,19 +221,21 @@ export const appFeatures: Feature[] = [
   // Notes
   {
     id: "notes",
+    guide: "tasks-notes-and-revisions#notes",
     area: "Notes",
     title: "Review notes",
-    text: "Select text in a document to add a note to it, then copy all notes at once from the notes panel. Notes are not saved: they are gone when you show another file, so copy them first.",
+    text: "Select text in a document to add a note to it. Notes are kept with the project, not in your file: they are there again when you come back to the file, also after a restart. Mark a note as resolved, or copy all notes at once from the notes panel.",
     mouse: "Select text, then click the note button that shows next to it.",
     commands: ["notes", "copy-notes", "clear-notes"],
     tryIt: "notes",
-    words: ["comment", "review", "annotate", "highlight"],
+    words: ["comment", "review", "annotate", "highlight", "resolve"],
   },
   {
     id: "notes-cli",
+    guide: "tasks-notes-and-revisions#notes",
     area: "Notes",
     title: "Notes from the command line",
-    text: "List, add, change and remove notes, and get them as the text Copy all gives.",
+    text: "List, add, change and remove the notes of the file a window shows, and get them as the text Copy all gives. The review commands read and answer the notes of any file.",
     cli: ["note list", "note add", "note edit", "note remove", "note clear", "note export"],
     since: "0.1.1",
   },
@@ -221,6 +243,7 @@ export const appFeatures: Feature[] = [
   // Revisions
   {
     id: "revisions",
+    guide: "tasks-notes-and-revisions#revisions",
     area: "Revisions",
     title: "Revision mode",
     text: "Filemark keeps the last 5 versions of a file while it changes on disk, so you can see what is different. Compare two of them, or look at an old one.",
@@ -231,6 +254,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "revisions-cli",
+    guide: "tasks-notes-and-revisions#revisions",
     area: "Revisions",
     title: "Revisions from the command line",
     text: "Turn revisions on or off, save one, list them, print one, and see what changed as a plain diff. Show an old one in the window and go back.",
@@ -241,6 +265,7 @@ export const appFeatures: Feature[] = [
   // Tables and data
   {
     id: "tables",
+    guide: "read-documents#tables-json-charts-and-diagrams",
     area: "Tables and data",
     title: "Tables from CSV and TSV",
     text: "CSV and TSV files, and csv blocks in markdown, show as a table. Sort and filter each column, search all of it, and copy it as CSV, JSON or markdown.",
@@ -254,6 +279,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "json",
+    guide: "read-documents#tables-json-charts-and-diagrams",
     area: "Tables and data",
     title: "JSON view",
     text: "JSON files show as a tree you can open and close. Its colours are the same as the app's, light or dark, until you choose others (json.theme auto, \"Same as the app\"). You can also choose how deep it opens and what it shows next to values.",
@@ -263,6 +289,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "charts",
+    guide: "read-documents#tables-json-charts-and-diagrams",
     area: "Tables and data",
     title: "Charts and numbers",
     text: "Bar, line, pie, area, scatter, funnel and radar charts, and rows of numbers, drawn from a small table in the document.",
@@ -272,6 +299,7 @@ export const appFeatures: Feature[] = [
   // Diagrams
   {
     id: "diagrams",
+    guide: "read-documents#tables-json-charts-and-diagrams",
     area: "Diagrams",
     title: "Diagrams and mind maps",
     text: "Mermaid diagrams and mind maps in a markdown file are drawn as pictures. Zoom them, fit them to the space, copy them or see them full size.",
@@ -279,15 +307,29 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "database-diagrams",
+    guide: "read-documents#tables-json-charts-and-diagrams",
     area: "Diagrams",
     title: "Database diagrams",
     text: "SQL, Prisma and DBML files, and such blocks in markdown, show their tables and how they connect.",
     words: ["schema", "sql", "prisma", "dbml", "erd", "tables"],
   },
+  {
+    id: "export-images",
+    guide: "export-images",
+    area: "Diagrams",
+    title: "Save diagrams, charts and pictures as images",
+    text: "Save one diagram or chart as PNG or SVG, or copy it as a PNG. Or save every diagram, chart and picture of the document at once, each as its own file, in a folder you choose. The whole drawing is saved, not only the part in sight. Pictures keep the format they have.",
+    mouse: "Click Export on a diagram, or point at a chart or picture to see its button. For all of them: the file's ⋯ menu › Export all images, or File › Export all images as PNG.",
+    commands: ["export-images", "export-images-svg"],
+    cli: ["export images"],
+    since: "0.1.3",
+    words: ["png", "svg", "save", "download", "export", "image", "mermaid", "chart", "picture"],
+  },
 
   // Appearance
   {
     id: "theme",
+    guide: "settings#in-the-app",
     area: "Appearance",
     title: "Theme, font and sizes",
     text: "Choose light, dark or another theme, the font, the text size, the space between lines and how wide the text gets.",
@@ -299,6 +341,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "zoom",
+    guide: "settings#in-the-app",
     area: "Appearance",
     title: "Zoom",
     text: "Make the whole window bigger or smaller, the bars too.",
@@ -309,6 +352,7 @@ export const appFeatures: Feature[] = [
   // Command line
   {
     id: "cli",
+    guide: "command-line#install-it",
     area: "Command line",
     title: "The filemark command",
     text: "Do from the terminal what you do in the window: open files at a line, search, and run anything. Every command takes --json and --help.",
@@ -317,6 +361,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "cli-settings",
+    guide: "settings#from-the-terminal",
     area: "Command line",
     title: "Settings from the command line",
     text: "See and change every setting, keys too. Open windows follow at once.",
@@ -327,6 +372,7 @@ export const appFeatures: Feature[] = [
   // The app
   {
     id: "palette",
+    guide: "getting-started#find-help",
     area: "The app",
     title: "Command palette",
     text: "Everything the app can do, in one list. Type a few letters and press Enter. The commands you used last come first.",
@@ -340,6 +386,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "mac-menu-keys",
+    guide: "settings#keys",
     area: "The app",
     title: "Mac menu keys",
     text: "The keys every Mac app has, from the Filemark, Edit and Window menus: quit, hide, copy, paste, undo and more. They work in the whole app and can't be changed here.",
@@ -348,16 +395,19 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "help",
+    guide: "getting-started#find-help",
     area: "The app",
     title: "Help",
-    text: "This page: every feature, key and command, and what documents can show. Type to search, or press the keyboard button and then the keys.",
-    commands: ["help", "help-shortcuts"],
-    cli: ["features", "shortcuts"],
+    text: "This page: how-to guides, every feature, key and command, and what documents can show. Type to search, or press the keyboard button and then the keys. The guides come with the app, so they can be read offline, here and in the terminal.",
+    mouse: "Help menu › Filemark help or Guides. Each feature has a Guide button that opens the part of the guide about it.",
+    commands: ["help", "guides", "open-guide", "help-shortcuts"],
+    cli: ["features", "shortcuts", "guide list", "guide show", "window help"],
     tryIt: "help-shortcuts",
-    words: ["guide", "how", "manual", "features", "keys"],
+    words: ["guide", "guides", "how to", "how", "manual", "features", "keys"],
   },
   {
     id: "shortcuts",
+    guide: "settings#keys",
     area: "The app",
     title: "Change keyboard shortcuts",
     text: "Give a shortcut another key, or turn one or all of them off. Only some keys can be changed; the others are fixed. When a new key is already in use, Settings says by what, even when that key works only in one place, such as the find bar. Keys without ⌘ work only while you are not typing in a field.",
@@ -381,6 +431,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "settings",
+    guide: "settings#in-the-app",
     area: "The app",
     title: "Settings",
     text: "File types, the sidebar, the JSON view and keys. Reset puts everything back.",
@@ -390,6 +441,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "settings-file",
+    guide: "settings#in-one-file",
     area: "The app",
     title: "Settings in one file",
     text: "Every setting is kept in settings.jsonc, JSON with comments as in VS Code. Edit it here, in any editor, or let an agent change it; a saved change applies at once in every window. A mistake never loses a setting: the last good values stay, and the line and reason show. In Filemark's editor, names and values are completed as you type, and resting on a name says what it does. Next to it, settings.schema.json gives other editors such as VS Code the same; filemark settings schema prints it.",
@@ -402,6 +454,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "app-data",
+    guide: "settings#good-to-know",
     area: "The app",
     title: "Filemark's own data",
     text: "Projects, tabs, stars, settings and revisions are kept in one folder. Your files are never copied there.",
@@ -410,6 +463,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "app-window",
+    guide: "command-line#the-app-and-its-windows",
     area: "The app",
     title: "Reload and developer tools",
     text: "Load the window again; its tabs stay. The developer tools are for finding problems.",
@@ -418,6 +472,7 @@ export const appFeatures: Feature[] = [
   },
   {
     id: "website",
+    guide: "getting-started#find-help",
     area: "The app",
     title: "Website and issues",
     text: "Open the Filemark website, or report a problem.",

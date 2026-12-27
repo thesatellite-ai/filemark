@@ -12,6 +12,7 @@ import { keepHistory, markPlace } from "./history";
 import { keepLinkPreviews } from "./linkPreview";
 import { keepProjectRead, MAX_READ_BYTES } from "./projectReader";
 import { boxesTouched, pageOf, shownPages, type ShownPage } from "./reading/page";
+import { picturesOfCopy } from "./github/state";
 import { openBeside } from "./split";
 import { useWindow } from "./windowState";
 import "./links.css";
@@ -380,8 +381,9 @@ export function assetsFor(file: LibraryFile): AssetResolver {
       const link = parseLink(src);
       let url: string | null = null;
       if (source && link.kind === "path") {
-        for (const base of linkBases(link.path, source)) {
-          const at = pictureIn(links.folders, base);
+        const places = linkBases(link.path, source).map((base) => pictureIn(links.folders, base));
+        // The rest of its repository, when the folder is one of GitHub's.
+        for (const at of [...places, ...picturesOfCopy(file, link.path)]) {
           if (!at?.relPath) continue;
           try {
             const handle = await dirHandle(at.folderId, "").getFileHandle(at.relPath);

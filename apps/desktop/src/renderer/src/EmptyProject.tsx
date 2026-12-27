@@ -1,4 +1,4 @@
-import { FolderPlus } from "lucide-react";
+import { FolderGit2, FolderPlus } from "lucide-react";
 import { useLibrary } from "@/app/store";
 import { useSettings } from "@/app/settings";
 import { Button } from "@/components/ui/button";
@@ -29,12 +29,18 @@ export function EmptyProject() {
         <>
           <div className="text-center">
             <h1 className="text-foreground text-[15px] font-semibold break-words">{name}</h1>
-            <p className="mt-1">Drop folders or files here</p>
+            <p className="mt-1">Drop folders or files here, or paste a link to GitHub</p>
           </div>
-          <Button size="sm" className="h-7 text-xs" onClick={() => void attempt(bridge.pickFolder())}>
-            <FolderPlus className="size-3.5" />
-            Add folder
-          </Button>
+          <div className="flex gap-2">
+            <Button size="sm" className="h-7 text-xs" onClick={() => void attempt(bridge.pickFolder())}>
+              <FolderPlus className="size-3.5" />
+              Add folder
+            </Button>
+            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => useWindow.getState().show({ kind: "github" })}>
+              <FolderGit2 className="size-3.5" />
+              From GitHub
+            </Button>
+          </div>
         </>
       ) : (
         <>

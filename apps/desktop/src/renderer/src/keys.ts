@@ -85,7 +85,7 @@ export function listenForKeys(): void {
     if (!command) return;
     const { overlay } = useWindow.getState();
     if (!e.metaKey && (isTyping(e) || overlay || useShellUi.getState().searchOpen)) return;
-    if (overlay?.kind === "new-project" && !command.inDialogs) {
+    if ((overlay?.kind === "new-project" || overlay?.kind === "github") && !command.inDialogs) {
       e.preventDefault(); // the menu would run it otherwise
       return;
     }

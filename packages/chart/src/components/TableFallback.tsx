@@ -1,5 +1,6 @@
 import type { Column, Row } from "@filemark/datagrid";
 import { DataGrid } from "@filemark/datagrid";
+import { EXPORT_SKIP_ATTR } from "@filemark/core";
 import type { ChartOptions } from "../types";
 
 /**
@@ -22,7 +23,7 @@ export function TableFallback({
   options: ChartOptions;
 }) {
   return (
-    <div className="-mx-3 mt-3 border-t border-border/60 pt-3">
+    <div {...{ [EXPORT_SKIP_ATTR]: "" }} className="-mx-3 mt-3 border-t border-border/60 pt-3">
       <DataGrid
         columns={columns}
         rows={rows}

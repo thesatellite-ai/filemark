@@ -7,7 +7,8 @@ import {
   type CSSProperties,
 } from "react";
 import type { MermaidConfig } from "mermaid";
-import { isDarkTheme, useThemeOptional } from "@filemark/core";
+import { isDarkTheme, SaveMenu, useThemeOptional, VISUAL_SVG_ATTR, visualProps, type VisualState } from "@filemark/core";
+import { mermaidName } from "./mermaidName";
 import { recolorMermaidLabels } from "./mermaidContrast";
 
 /**
@@ -15,7 +16,7 @@ import { recolorMermaidLabels } from "./mermaidContrast";
  *
  * - Lazy-loads `mermaid` on first use (~800 KB one-time chunk).
  * - Theme follows the host `ThemeProvider` (dark / neutral / default).
- * - Built-in toolbar: zoom in / out, reset (100%), fullscreen, copy SVG.
+ * - Built-in toolbar: zoom in / out, reset (100%), fullscreen, copy source, export.
  * - Wheel to zoom, click-and-drag to pan, double-click to reset.
  * - Fullscreen renders a modal overlay; `Esc` or the ✕ button exits.
  * - Falls back to a styled error card on syntax errors.
@@ -84,7 +85,8 @@ function setCachedSvg(source: string, theme: string, svg: string): void {
   }
 }
 
-export function Mermaid({ source }: { source: string }) {
+/** `name`: what to call the saved image of a diagram without a title. */
+export function Mermaid({ source, name }: { source: string; name?: string }) {
   const appTheme = useThemeOptional()?.theme ?? null;
   const mode = appTheme?.mode ?? "light";
   const mermaidTheme =
@@ -98,6 +100,10 @@ export function Mermaid({ source }: { source: string }) {
   const [error, setError] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const idRef = useRef<string>(nextId());
+  const visual = (state: VisualState) => {
+    const own = mermaidName(source);
+    return visualProps({ kind: "diagram", state, title: own.title, name: name ?? own.name });
+  };
 
   useEffect(() => {
     const cached = getCachedSvg(source, mermaidTheme);
@@ -145,7 +151,7 @@ export function Mermaid({ source }: { source: string }) {
 
   if (error) {
     return (
-      <div className="fv-mermaid-error">
+      <div className="fv-mermaid-error" {...visual("error")}>
         <div className="fv-mermaid-error-title">Mermaid diagram error</div>
         <pre className="fv-mermaid-error-body">{error}</pre>
         <details>
@@ -158,7 +164,7 @@ export function Mermaid({ source }: { source: string }) {
 
   if (!svg) {
     return (
-      <div className="fv-mermaid-loading" aria-live="polite">
+      <div className="fv-mermaid-loading" aria-live="polite" {...visual("loading")}>
         Rendering diagram…
       </div>
     );
@@ -167,6 +173,7 @@ export function Mermaid({ source }: { source: string }) {
   return (
     <SharedCanvas
       svg={svg}
+      marks={visual("ready")}
       source={source}
       fullscreen={fullscreen}
       onRequestFullscreen={() => setFullscreen((v) => !v)}
@@ -224,11 +231,13 @@ function saveViewState(
 
 function SharedCanvas({
   svg,
+  marks,
   source,
   fullscreen,
   onRequestFullscreen,
 }: {
   svg: string;
+  marks: ReturnType<typeof visualProps>;
   source: string;
   fullscreen: boolean;
   onRequestFullscreen: () => void;
@@ -245,6 +254,7 @@ function SharedCanvas({
   return (
     <MermaidCanvas
       svg={svg}
+      marks={marks}
       source={source}
       fullscreen={fullscreen}
       onRequestFullscreen={onRequestFullscreen}
@@ -258,6 +268,7 @@ function SharedCanvas({
 
 function MermaidCanvas({
   svg,
+  marks,
   fullscreen,
   onRequestFullscreen,
   source,
@@ -267,6 +278,7 @@ function MermaidCanvas({
   setTranslate,
 }: {
   svg: string;
+  marks: ReturnType<typeof visualProps>;
   fullscreen: boolean;
   onRequestFullscreen: () => void;
   source: string;
@@ -279,6 +291,7 @@ function MermaidCanvas({
 }) {
   const dragRef = useRef<{ x: number; y: number } | null>(null);
   const innerRef = useRef<HTMLDivElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
   // Live transform state — mutated imperatively in wheel/drag handlers
   // so we don't pay React reconciliation per pointer event. The toolbar
   // % display reads from React `scale` state, which we sync via rAF.
@@ -419,6 +432,8 @@ function MermaidCanvas({
 
   const container = (
     <div
+      ref={boxRef}
+      {...marks}
       className={
         fullscreen
           ? "fv-mermaid fv-mermaid--fullscreen"
@@ -449,6 +464,7 @@ function MermaidCanvas({
         >
           Copy
         </MermaidBtn>
+        <SaveMenu className="fv-mermaid-btn" target={() => boxRef.current} />
         <MermaidBtn
           onClick={onRequestFullscreen}
           title={fullscreen ? "Close fullscreen (Esc)" : "Fullscreen"}
@@ -468,6 +484,7 @@ function MermaidCanvas({
         <div
           ref={innerRef}
           className="fv-mermaid-inner"
+          {...{ [VISUAL_SVG_ATTR]: "" }}
           style={innerStyle}
           dangerouslySetInnerHTML={{ __html: svg }}
         />

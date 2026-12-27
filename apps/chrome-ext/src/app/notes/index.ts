@@ -25,6 +25,8 @@ export {
 export type {
   Note,
   NotesApi,
+  NoteReply,
+  NotesStore,
   NotesProviderProps,
   NotesLayerProps,
   NotesPanelProps,

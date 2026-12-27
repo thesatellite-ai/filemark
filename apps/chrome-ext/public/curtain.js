@@ -105,6 +105,33 @@
     /* chrome.runtime unavailable — the safety timeout still covers us */
   }
 
+  // The worker takes a page over when Chrome tells it the page has loaded.
+  // Right after Chrome starts or Filemark is installed or updated, that can be
+  // before the worker listens, and then nobody would ever show the document.
+  // So a page that nobody took asks for itself, until the worker answers.
+  // Being asked twice does no harm: content/main.js runs once per page.
+  var TAKEN = "data-filemark-injected"; // SENTINEL in content/main.tsx
+  var ASK_AFTER_MS = 300;
+  var ASK_TIMES = 7; // each wait is twice the last: about 40 s in all
+  function ask(n) {
+    if (root.hasAttribute(TAKEN) || n >= ASK_TIMES) return;
+    var again = function () {
+      setTimeout(ask, ASK_AFTER_MS * Math.pow(2, n + 1), n + 1);
+    };
+    try {
+      chrome.runtime.sendMessage({ type: "fv:take-over" }).then(function (heard) {
+        if (!heard) again();
+      }, again); // "Receiving end does not exist": the worker is not there yet
+    } catch (e) {
+      /* the extension was reloaded or removed: this script is an orphan */
+    }
+  }
+  function askSoon() {
+    setTimeout(ask, ASK_AFTER_MS, 0);
+  }
+  if (document.readyState === "complete") askSoon();
+  else window.addEventListener("load", askSoon, { once: true });
+
   // Last-resort backstop only — every real outcome (mount, or SW skip signal)
   // reveals well before this. Guards against a genuine crash leaving the page
   // stuck hidden.

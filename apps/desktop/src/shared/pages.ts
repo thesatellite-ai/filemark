@@ -1,4 +1,5 @@
 import { fileId, type FileAddress } from "./contract";
+import { GUIDE_TITLES, isGuide, type GuideId } from "./guideNames";
 
 /**
  * Tabs that are not files of the project: the pages Settings, Help and its
@@ -7,7 +8,7 @@ import { fileId, type FileAddress } from "./contract";
  * random UUIDs. So such a tab is pinned, moved to a group or to the other side
  * and saved with the session the way a file is, and 0.1.1, which does not know
  * them, drops it like a file of a removed folder and keeps the other tabs.
- * A compare tab is one too (compareAddress below).
+ * Compare tabs, changes tabs and the how-to guides are such tabs too (compareAddress, changesAddress and guideTabId below).
  */
 export const APP_FOLDER = "filemark";
 
@@ -20,6 +21,8 @@ export const PAGES = {
   settings: "Settings",
   help: "Help",
   shortcuts: "Keyboard shortcuts",
+  needs: "Needs you",
+  check: "Document check",
 } as const;
 
 export type PageId = keyof typeof PAGES;
@@ -83,12 +86,43 @@ export function compareName(pair: ComparePair): string {
   return a === b ? `${pathOfId(pair.left)} ↔ ${pathOfId(pair.right)}` : `${a} ↔ ${b}`;
 }
 
-/** What an app tab that is no file shows: a page, or a compare. Null for a file, settings.jsonc too. */
-export type AppView = { kind: "page"; page: PageId } | { kind: "compare"; pair: ComparePair };
+/** A changes tab: what was changed in a file outside Filemark. Its address holds the file's id, as a compare tab's does. */
+const CHANGES = "changes";
+
+export const changesAddress = (file: string): FileAddress => ({ folderId: APP_FOLDER, relPath: `${CHANGES}\n${file}` });
+export const changesTabId = (file: string): string => fileId(changesAddress(file));
+
+/** The file of a changes tab id, or null for any other tab. */
+export function changesOfId(id: string | null | undefined): string | null {
+  const prefix = `${APP_FOLDER}:${CHANGES}\n`;
+  const file = id?.startsWith(prefix) ? id.slice(prefix.length) : "";
+  return file && !file.includes("\n") ? file : null;
+}
+
+export const changesName = (file: string): string => `${baseOf(file)} (changes)`;
+
+/** A how-to guide (guides.ts). */
+const GUIDE = "guide";
+
+export const guideTabId = (name: GuideId): string => fileId({ folderId: APP_FOLDER, relPath: `${GUIDE}\n${name}` });
+
+/** The guide of a tab id, or null for any other tab. */
+export function guideOfId(id: string | null | undefined): GuideId | null {
+  const prefix = `${APP_FOLDER}:${GUIDE}\n`;
+  const name = id?.startsWith(prefix) ? id.slice(prefix.length) : "";
+  return isGuide(name) ? name : null;
+}
+
+/** What an app tab that is no file shows. Null for a file, settings.jsonc too. */
+export type AppView = { kind: "page"; page: PageId } | { kind: "guide"; guide: GuideId } | { kind: "compare"; pair: ComparePair } | { kind: "changes"; file: string };
 
 export function appViewOfId(id: string | null | undefined): AppView | null {
   const page = pageOfId(id);
   if (page) return { kind: "page", page };
+  const guide = guideOfId(id);
+  if (guide) return { kind: "guide", guide };
+  const file = changesOfId(id);
+  if (file) return { kind: "changes", file };
   const pair = compareOfId(id);
   return pair && { kind: "compare", pair };
 }
@@ -99,6 +133,8 @@ export const appViewOf = (address: FileAddress | null | undefined): AppView | nu
 export function appViewName(id: string | null | undefined): string | null {
   const view = appViewOfId(id);
   if (!view) return null;
+  if (view.kind === "changes") return changesName(view.file);
+  if (view.kind === "guide") return GUIDE_TITLES[view.guide];
   return view.kind === "page" ? PAGES[view.page] : compareName(view.pair);
 }
 

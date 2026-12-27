@@ -1,6 +1,6 @@
 import { app, ipcMain } from "electron";
 import { basename } from "node:path";
-import type { CliResponse, DesktopBridge, FileAddress, Project, ProjectSession } from "../shared/contract";
+import type { CliResponse, DesktopBridge, FileAddress, FolderSnapshot, Project, ProjectSession } from "../shared/contract";
 import { allCommands } from "../cli/commands";
 import { commandData } from "../cli/help";
 import { ANSWER_CHANNEL, CALL_PREFIX, LISTENING_CHANNEL } from "./channels";
@@ -10,9 +10,13 @@ import { isRenderable } from "./fileRules";
 import { readProjectFile, resolveInFolder } from "./files";
 import { isWebUrl } from "./navigation";
 import { APP_URL } from "./rendererProtocol";
-import { chooseFolders, copyText, openOutside, openWithDefaultApp, showInFinder } from "./screen";
+import { fromPage } from "./ui/acting";
+import { imagesReady, readPicture, saveImages, writeImages } from "./images";
+import { chooseFolders, copyImage, copyText, openOutside, openWithDefaultApp, showInFinder, showNotice } from "./screen";
+import { githubCall, pictureOfCopy } from "./github/calls";
 import { linkCall } from "./links";
 import { editCall } from "./edit/calls";
+import { reviewCall, type ReviewWatch } from "./review";
 import { searchCall } from "./commands/find";
 import { STORED_KEYS, type Stored } from "./settings";
 import { settingsPath, settingsSchema } from "./settingsFile";
@@ -23,16 +27,42 @@ import { appearanceChanged } from "./zoom";
 import { systemDigitKeys } from "./systemKeys";
 import { isAppTab } from "../shared/pages";
 import { APPEARANCE_KEY } from "../shared/appearance";
-import type { AppWindow, WindowManager } from "./windows";
+import { READ_KEY } from "../shared/shelfKeys";
+import { changed as readChanged } from "./review/events";
+import type { AppWindow, Drawing, WindowManager } from "./windows";
 
 const PICK_FOLDERS: Electron.OpenDialogOptions["properties"] = ["openDirectory", "multiSelections"];
 const OPEN_AS_PROJECT = "Open as project";
 
+/** What a window that only draws a file may ask for. It saves nothing but the
+ *  images, so the user's tabs, settings and unsaved text are never touched. */
+const DRAWING_CALLS = new Set<string>(["boot", "readFile", "listProjects", "storageGet", "commandHelp", "settingsFile", "saveImages", "readPicture"] satisfies (keyof DesktopBridge)[]);
+
+/** The answer to a call that is not carried out for such a window; null when it is. */
+function whileDrawing(name: string, args: unknown[]): { value: unknown } | null {
+  if (DRAWING_CALLS.has(name)) return null;
+  const cmd = (args[0] as { cmd?: string } | undefined)?.cmd;
+  if (name === "links" && cmd === "check") return null;
+  // Lists of unsaved text and of the files in the sidebar: it has none.
+  return { value: name === "edit" && (cmd === "unsaved-list" || cmd === "listing") ? [] : null };
+}
+
+/** The window shows this one file, whatever the project's own window shows. */
+function drawingBoot({ project, file, entry }: Drawing): { project: Project; folders: FolderSnapshot[]; session: ProjectSession } {
+  const session = emptySession();
+  return {
+    project,
+    folders: project.folders.map((folder) => ({ folder, missing: false, files: folder.id === file.folderId ? [entry] : [] })),
+    session: { ...session, tabs: [file], active: file },
+  };
+}
+
 type Calls = Omit<DesktopBridge, "pathForDrop" | "onEvent" | "answerRequest">;
 type Handlers = { [K in keyof Calls]: (win: AppWindow, ...args: Parameters<Calls[K]>) => ReturnType<Calls[K]> };
 
-export function registerIpc(state: AppState, windows: WindowManager, commands: Commands): void {
+export function registerIpc(state: AppState, windows: WindowManager, commands: Commands, review: ReviewWatch): void {
   const projectOf = (win: AppWindow): Project => {
+    if (win.drawing) return win.drawing.project;
     const project = win.projectId ? state.project(win.projectId) : undefined;
     if (!project) throw new UserError("invalid", "This window has no project.");
     return project;
@@ -44,6 +74,8 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
   };
   /** A window can only name files in its own project. */
   const pathOf = (win: AppWindow, file: FileAddress): string => {
+    const picture = pictureOfCopy(commands, projectOf(win), file);
+    if (picture) return picture;
     const folder = projectOf(win).folders.find((f) => f.id === file?.folderId);
     const path = folder && typeof file.relPath === "string" ? resolveInFolder(folder, file.relPath) : null;
     if (!path) throw new UserError("invalid", "This file is not in the project.");
@@ -62,6 +94,8 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
     shelf.save();
     // A project's own text size changes the zoom of its window.
     if (scope === "project" && key === APPEARANCE_KEY) appearanceChanged(state, win);
+    // A file that was read no longer needs the user.
+    if (scope === "project" && key === READ_KEY && win.projectId) readChanged(win.projectId);
     if (scope === "global") windows.broadcast({ type: "settings-changed", key }, win);
   };
 
@@ -95,11 +129,13 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
   const handlers: Handlers = {
     async boot(win) {
       win.page.started();
+      if (win.drawing) return { ...drawingBoot(win.drawing), version: app.getVersion(), systemKeys: [] };
       const project = win.projectId ? projectOf(win) : null;
       const folders = project ? await win.snapshots(project) : [];
       const session: ProjectSession = project
         ? state.session(project.id).value
         : emptySession();
+      if (project) review.opened(project);
       return { project, folders, session, version: app.getVersion(), systemKeys: await systemDigitKeys() };
     },
     readFile: async (win, file) => readProjectFile(isSettingsFile(file) ? settingsPath(state.home) : pathOf(win, file)),
@@ -114,8 +150,11 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
       const folders = paths.filter(isFolder);
       return { folders: folders.map((path) => ({ path, name: basename(path) || path })), existing: projectWith(commands, folders) ?? null };
     },
-    async createProject(_win, paths, name) {
-      windows.openProject(addProject(commands, paths, name).project, { raise: true });
+    async createProject(_win, paths, name, links = []) {
+      const repos = links.map((link) => commands.github.link(link));
+      const { project } = addProject(commands, paths, name ?? (paths.length === 0 ? repos[0]?.repo : undefined));
+      windows.openProject(project, { raise: true });
+      for (const link of links) commands.github.start(project, link);
     },
     async openFolderAsProject(win) {
       const paths = await chooseFolders({ properties: PICK_FOLDERS, buttonLabel: OPEN_AS_PROJECT }, win.browser);
@@ -128,9 +167,14 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
       windows.openProject(byId(id), { raise: true });
     },
     renameProject: (_win, id, name) => renameProject(commands, byId(id), String(name)),
-    async removeProject(_win, id) {
-      removeProject(commands, byId(id));
+    async removeProject(win, id) {
+      const kept = await removeProject(commands, byId(id));
+      if (!kept || win.projectId !== id) return kept;
+      // Its own window is closing and can't say it.
+      showNotice("Filemark", kept);
+      return null;
     },
+    github: (win, call) => githubCall(commands, win.projectId ? projectOf(win) : null, call),
     removeFolder: (_win, id, folderId) => removeFolder(commands, byId(id), folderId),
     async windowAction(win, action) {
       // After the answer, because the page may be gone by then.
@@ -164,6 +208,8 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
     },
     links: (win, call) => linkCall(commands, projectOf(win), call),
     edit: (win, call) => editCall(commands, projectOf(win), call),
+    // "Needs you" is about every project, so the window without one can ask too.
+    review: (win, call) => reviewCall(commands, String(call?.cmd).startsWith("needs") ? null : projectOf(win), call),
     search: (win, call) => searchCall(commands, win, projectOf(win), call),
     async groups(win, request) {
       if (!/^(group|tab)\./.test(String(request?.cmd))) throw new UserError("invalid", "Not a group or tab change.");
@@ -192,6 +238,14 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
     async copyText(_win, text) {
       copyText(text);
     },
+    imagesReady: async (_win, to) => imagesReady(to),
+    async saveImages(win, files) {
+      if (!win.drawing) return saveImages(state, win, files);
+      const { dir, replace } = win.drawing;
+      return { paths: await writeImages(dir, files, replace), where: dir };
+    },
+    copyImage: (_win, png) => copyImage(png),
+    readPicture: (_win, url) => readPicture(url),
     async revealInFinder(win, file) {
       showInFinder(pathOf(win, file));
     },
@@ -217,7 +271,8 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
   for (const [name, handler] of Object.entries(handlers) as [string, (win: AppWindow, ...args: unknown[]) => Promise<unknown>][]) {
     ipcMain.handle(CALL_PREFIX + name, async (event, ...args: unknown[]) => {
       const win = senderWindow(event);
-      const result = await handler(win, ...args);
+      const answer = win.drawing && whileDrawing(name, args);
+      const result = answer ? answer.value : await fromPage(event.sender, () => handler(win, ...args));
       // After this answer is on its way, so events never arrive before it.
       if (name === "boot") setImmediate(() => win.markBooted());
       return result;

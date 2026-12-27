@@ -15,10 +15,14 @@ export const folderPaths = (project: Project): string =>
 
 /** Asks first. */
 export async function removeProject(project: Project): Promise<void> {
-  const sure = confirm(
-    `Remove "${project.name}" from Filemark?\n\nIts tabs, stars and saved revisions are forgotten. The folders and files on disk are not touched.`,
-  );
-  if (sure) await attempt(bridge.removeProject(project.id));
+  const copies = project.folders.some((f) => f.source.kind === "github");
+  const onDisk = copies
+    ? "Your own folders are not touched. Folders from GitHub are deleted from this Mac, unless you changed something in them or another project uses them."
+    : "The folders and files on disk are not touched.";
+  const sure = confirm(`Remove "${project.name}" from Filemark?\n\nIts tabs, stars and saved revisions are forgotten. ${onDisk}`);
+  if (!sure) return;
+  const kept = await attempt(bridge.removeProject(project.id));
+  if (kept) useWindow.getState().notify(kept);
 }
 
 export async function renameProject(project: Project, name: string): Promise<void> {

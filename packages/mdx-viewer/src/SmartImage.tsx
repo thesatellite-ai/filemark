@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import type { AssetResolver } from "@filemark/core";
+import { PICTURE_SRC_ATTR, PICTURE_STATE_ATTR, type AssetResolver } from "@filemark/core";
+
+const ABSOLUTE = /^(https?:|data:|blob:|chrome-extension:)/;
 
 export function SmartImage({
   src,
@@ -13,22 +15,33 @@ export function SmartImage({
     typeof src === "string" ? src : undefined
   );
 
+  const [looking, setLooking] = useState(() => Boolean(assets) && typeof src === "string" && !!src && !ABSOLUTE.test(src));
+
   useEffect(() => {
     if (!src || typeof src !== "string") return;
     if (!assets) return;
-    if (/^(https?:|data:|blob:|chrome-extension:)/.test(src)) {
+    if (ABSOLUTE.test(src)) {
       setResolved(src);
+      setLooking(false);
       return;
     }
     let cancelled = false;
+    setLooking(true);
     assets
       .resolve(src)
       .then((r) => !cancelled && r && setResolved(r))
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => !cancelled && setLooking(false));
     return () => {
       cancelled = true;
     };
   }, [src, assets]);
 
-  return <img {...rest} src={resolved} alt={alt ?? ""} loading="lazy" />;
+  // For saving the document's images: whether the address is known yet, and the
+  // name the picture has in the document, which a blob: address no longer says.
+  const marks = {
+    [PICTURE_STATE_ATTR]: looking ? "loading" : undefined,
+    [PICTURE_SRC_ATTR]: typeof src === "string" && !src.startsWith("data:") ? src : undefined,
+  };
+  return <img {...rest} {...marks} src={resolved} alt={alt ?? ""} loading="lazy" />;
 }

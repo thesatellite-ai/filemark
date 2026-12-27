@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { DocsHeader, NextPrev, Note } from "../components/docs-ui";
 import { docsHead, DOCS_PROSE } from "../lib/docs";
 

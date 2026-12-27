@@ -138,7 +138,7 @@ export const fileCommands: CommandSpec[] = [
   },
 ];
 
-const TOPICS = "features, shortcuts, cli, markdown, new, about";
+const TOPICS = "guides, features, shortcuts, cli, markdown, new, about";
 const SHOWN: OptionSpec = { summary: "Show it without bringing the window to the front." };
 
 interface WindowRow {
@@ -198,12 +198,12 @@ export const appCommands: CommandSpec[] = [
   {
     name: "window help",
     runs: "starts",
-    summary: "Show the help page in a project's window",
-    args: [{ name: "TOPIC", summary: `One of: ${TOPICS}.`, optional: true }],
+    summary: "Show the help page or a how-to guide in a project's window",
+    args: [{ name: "TOPIC", summary: `One of: ${TOPICS}. Or a guide (filemark guide list), also at one heading: github#add-from-a-link.`, optional: true }],
     options: { project: PROJECT_OPTION, background: SHOWN },
     output: "Which project shows the help, and its topic. --json: {project, page, part}.",
-    errors: [NO_PROJECT, NOT_OPEN, "No such topic: it lists them."],
-    examples: ["filemark window help", "filemark window help cli --background"],
+    errors: [NO_PROJECT, NOT_OPEN, "No such topic, guide or heading: it lists them."],
+    examples: ["filemark window help", "filemark window help cli --background", "filemark window help edit-files"],
     request: (typed) => ({ cmd: "window.help", project: toProject(option(typed, "project")), ...(typed.args[0] !== undefined && { topic: typed.args[0] }), background: flag(typed, "background") }),
     render: (r: { project: string; part: string | null }) => `Help${r.part ? ` (${r.part})` : ""} is open in ${r.project}.`,
   },

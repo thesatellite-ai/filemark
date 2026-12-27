@@ -50,7 +50,9 @@
 // Spec: docsi/TASKS_PLAN.md §10.5.
 // ─────────────────────────────────────────────────────────────────────────
 
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
+import { VISUAL_SVG_ATTR, visualProps } from "@filemark/core";
+import { HoverSave } from "./HoverSave";
 import {
   useTasks,
   filterTasks,
@@ -68,6 +70,7 @@ export function TaskTimeline(props: Record<string, unknown>) {
   const from = asString(props.from);
   const to = asString(props.to);
   const title = asString(props.title);
+  const box = useRef<HTMLDivElement>(null);
   const heightAttr = asString(props.height);
 
   const lane = laneAttr as LaneKey;
@@ -196,10 +199,17 @@ export function TaskTimeline(props: Record<string, unknown>) {
         </h3>
       )}
       <div
+        ref={box}
+        {...visualProps({ kind: "chart", state: "ready", title, name: "task-timeline" })}
+        className="group/visual relative"
+      >
+      <HoverSave of={box} />
+      <div
         className="rounded-md border bg-card overflow-auto"
         style={{ height: containerHeight }}
       >
         <svg
+          {...{ [VISUAL_SVG_ATTR]: "" }}
           width={width}
           height={svgHeight}
           viewBox={`0 0 ${width} ${svgHeight}`}
@@ -314,6 +324,7 @@ export function TaskTimeline(props: Record<string, unknown>) {
             );
           })}
         </svg>
+      </div>
       </div>
     </section>
   );

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useDrawAll } from "@filemark/core";
 import { collectMarkers, isMarker } from "./markerWalk";
 
 /**
@@ -65,6 +66,7 @@ export function DecisionTree(
 
 function BranchNode({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(true);
+  const drawAll = useDrawAll();
   return (
     <div className="flex flex-col items-start">
       <button
@@ -83,7 +85,7 @@ function BranchNode({ label, children }: { label: string; children: ReactNode })
         </span>
         {label}
       </button>
-      {open && <div className="pl-4">{children}</div>}
+      {(open || drawAll) && <div className="pl-4">{children}</div>}
     </div>
   );
 }

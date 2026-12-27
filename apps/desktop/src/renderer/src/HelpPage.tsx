@@ -1,4 +1,4 @@
-import { Check, ChevronRight, Copy, FolderOpen, Keyboard, Pencil, Play, Printer, Search, X } from "lucide-react";
+import { BookOpen, Check, ChevronRight, Copy, FolderOpen, Keyboard, Pencil, Play, Printer, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { StorageAdapter } from "@filemark/core";
 import { MDXViewer } from "@filemark/mdx";
@@ -14,6 +14,8 @@ import type { CommandData } from "../../cli/help";
 import { FEATURE_AREAS, FEATURES, type Feature } from "../../shared/features";
 import { prettyKey } from "../../shared/features/keys";
 import { keyOrText, matcher, type Matches } from "../../shared/features/search";
+import { guidePlace } from "../../shared/guideNames";
+import { findGuides } from "../../shared/guides";
 import { attempt, bridge } from "./bridge";
 import {
   commandsOf,
@@ -22,6 +24,7 @@ import {
   rankedCommands,
   rankedFeatures,
   rankedShortcuts,
+  SEARCH_TOPICS,
   shortcutRows,
   shownKeys,
   TOPICS,
@@ -70,7 +73,7 @@ export function HelpPage({ topic, request = 0, only }: { topic?: HelpTopic; requ
 
   return (
     <>
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2">
+      <div className="@container flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2">
         <div className="flex h-7 min-w-48 flex-1 items-center gap-2">
           <Search className="text-muted-foreground size-4 shrink-0" />
           {pressed && (
@@ -85,7 +88,7 @@ export function HelpPage({ topic, request = 0, only }: { topic?: HelpTopic; requ
             ref={inputRef}
             autoFocus
             value={query}
-            placeholder={listening ? "Press the keys…" : only ? "Search keys…" : "Search features, keys and commands…"}
+            placeholder={listening ? "Press the keys…" : only ? "Search keys…" : "Search guides, features, keys and commands…"}
             aria-label="Search help"
             onChange={(e) => {
               setQuery(e.target.value);
@@ -134,6 +137,7 @@ export function HelpPage({ topic, request = 0, only }: { topic?: HelpTopic; requ
 /** Every section; one without a match has no [data-hit] in it and disappears. */
 function Sections({ matches, query = "", searching, only }: { matches: Matches; query?: string; searching: boolean; only?: Section }) {
   const parts: Record<Section, ReactNode> = {
+    guides: <Guides matches={matches} searching={searching} />,
     features: <Features matches={matches} query={query} searching={searching} />,
     shortcuts: <Shortcuts matches={matches} />,
     cli: <CommandLine matches={matches} query={query} searching={searching} />,
@@ -141,7 +145,7 @@ function Sections({ matches, query = "", searching, only }: { matches: Matches; 
     new: <WhatIsNew matches={matches} searching={searching} />,
     about: <About matches={matches} />,
   };
-  return TOPICS.filter(({ id }) => !only || id === only).map(({ id, title }) => (
+  return (searching ? SEARCH_TOPICS : TOPICS).filter(({ id }) => !only || id === only).map(({ id, title }) => (
     <section key={id} data-topic={id} className="hidden pt-5 has-[[data-hit]]:block">
       <h2 className="mb-2 text-sm font-semibold">{title}</h2>
       {parts[id]}
@@ -181,7 +185,7 @@ function KeyButton({ listening, onListen, onKey }: { listening: boolean; onListe
       )}
     >
       <Keyboard className="size-3.5" />
-      <span className="hidden sm:inline">{listening ? "Press keys…" : "Keys"}</span>
+      <span className="hidden @xl:inline">{listening ? "Press keys…" : "Keys"}</span>
     </button>
   );
 }
@@ -198,6 +202,50 @@ const SETTING_SECTIONS: Record<string, SectionId> = { shortcuts: "shortcuts", js
 function sectionOf(setting: string): SectionId | undefined {
   const section = SETTING_SECTIONS[setting.split(".")[0]!];
   return section && !BROWSER_ONLY.includes(section) ? section : undefined;
+}
+
+const openGuide = (place: string): void => {
+  const at = guidePlace(place);
+  if (at) useWindow.getState().show({ kind: "guide", ...at });
+};
+
+/** The text of a guide without its markdown marks. */
+const plain = (markdown: string): string => markdown.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*`]/g, "");
+
+/** How many parts of a guide a search shows; the guide itself has the rest. */
+const SHOWN_PARTS = 4;
+
+/** The how-to guides; while searching, the parts of them that fit. */
+function Guides({ matches, searching }: { matches: Matches; searching: boolean }) {
+  const found = findGuides(matches);
+  if (found.length === 0) return null;
+  return (
+    <div data-hit className="@container">
+      <div className={searching ? "divide-y" : "grid grid-cols-1 gap-x-6 @xl:grid-cols-2"}>
+      {found.map(({ guide, sections }) => (
+        <div key={guide.name} className="py-1.5">
+          <GuideLink place={guide.name} title={guide.title} strong />
+          <p className="text-muted-foreground max-w-[75ch] text-xs">{plain(guide.summary)}</p>
+          {searching && sections.length > 0 && (
+            <div className="mt-0.5 flex flex-wrap gap-x-3">
+              {sections.slice(0, SHOWN_PARTS).map((s) => (
+                <GuideLink key={s.slug} place={`${guide.name}#${s.slug}`} title={s.title} />
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+      </div>
+    </div>
+  );
+}
+
+function GuideLink({ place, title, strong = false }: { place: string; title: string; strong?: boolean }) {
+  return (
+    <button type="button" data-guide-link={place} onClick={() => openGuide(place)} className={cn("w-fit rounded-sm text-left hover:underline", strong ? "font-medium" : "text-primary text-xs")}>
+      {title}
+    </button>
+  );
 }
 
 function Features({ matches, query = "", searching }: { matches: Matches; query?: string; searching: boolean }) {
@@ -254,6 +302,10 @@ function FeatureRow({ feature, showArea = false }: { feature: Feature; showArea?
             </p>
           ))}
         </div>
+        <Button variant="ghost" size="sm" className="text-muted-foreground h-6 shrink-0 gap-1 px-2 text-xs" title={`How to: ${feature.title}`} data-guide-link={feature.guide} onClick={() => openGuide(feature.guide)}>
+          <BookOpen className="size-3" />
+          Guide
+        </Button>
         {tryIt && (
           <Button
             variant="outline"
@@ -363,7 +415,7 @@ function Shortcuts({ matches }: { matches: Matches }) {
   return (
     <div data-hit data-print-sheet>
       <div className="mb-2 flex flex-wrap items-center gap-2 print:hidden">
-        <p className="text-muted-foreground flex-1 text-xs">
+        <p className="text-muted-foreground min-w-56 flex-1 text-xs">
           Only the keys marked <Pencil className="inline size-3 align-[-1px]" aria-label="can be changed" /> can be changed: click one to change it in Settings. The others are fixed. Keys without ⌘ work while you are not typing in a field.
         </p>
         <CopyButton text={sheetText(rows)} label="Copy all" />
@@ -378,7 +430,8 @@ function Shortcuts({ matches }: { matches: Matches }) {
           Print
         </button>
       </div>
-      <div className="columns-1 gap-x-8 sm:columns-2">
+      <div className="@container">
+      <div className="columns-1 gap-x-8 @xl:columns-2">
         {areas.map((area) => (
           <div key={area} className="mb-3 break-inside-avoid">
             <h3 className="text-muted-foreground mb-1 text-[11px] font-medium tracking-wide uppercase">{area}</h3>
@@ -409,6 +462,7 @@ function Shortcuts({ matches }: { matches: Matches }) {
               })}
           </div>
         ))}
+      </div>
       </div>
     </div>
   );
@@ -593,12 +647,12 @@ function Markdown({ matches }: { matches: Matches }) {
   return (
     <div className="flex flex-col gap-5">
       {MARKDOWN_EXAMPLES.filter((e) => matches(["markdown writing documents component", e.title, e.source])).map(({ title, source }, i) => (
-        <div key={title} data-hit>
+        <div key={title} data-hit className="@container">
           <div className="mb-1 flex items-center justify-between">
             <h3 className="font-medium">{title}</h3>
             <CopyButton text={source} />
           </div>
-          <div className="grid gap-2 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div className="grid gap-2 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <pre className="bg-muted max-h-80 overflow-auto rounded-md p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">{source}</pre>
             <WhenSeen>
               <Rendered name={`example-${i}`} source={source} />

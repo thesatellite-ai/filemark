@@ -33,7 +33,7 @@ try {
   for (const part of ["main", "preload"]) cpSync(join(root, "out", part), join(stage, "out", part), { recursive: true });
   cpSync(renderer, join(stage, "out/renderer"), { recursive: true });
   cpSync(join(root, "out/cli/cli.cjs"), join(stage, "resources/cli.cjs"));
-  cpSync(join(root, "out/cli/searchWorker.cjs"), join(stage, "resources/searchWorker.cjs"));
+  for (const file of ["searchWorker.cjs", "diagramCheck.cjs"]) cpSync(join(root, "out/cli", file), join(stage, "resources", file));
   cpSync(join(root, "build/filemark.sh"), join(stage, "resources/bin/filemark"));
   chmodSync(join(stage, "resources/bin/filemark"), 0o755);
   writeSkill(join(stage, "resources/skills/filemark-desktop"));

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { AssetResolver } from "@filemark/core";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { VISUAL_SVG_ATTR, visualProps, type AssetResolver } from "@filemark/core";
+import { HoverSave } from "./HoverSave";
 import { collectText } from "../collectText";
 import { explainError, loadText } from "../DataBlock";
 
@@ -22,6 +23,7 @@ import { explainError, loadText } from "../DataBlock";
 export function Treemap(
   props: Record<string, unknown> & { children?: ReactNode; assets?: AssetResolver }
 ) {
+  const box = useRef<HTMLElement>(null);
   const src = asString(props.src);
   const heightProp = asString(props.height);
   const height = heightProp ? Number(heightProp) || 320 : 320;
@@ -52,14 +54,14 @@ export function Treemap(
   const rows = inline ? inlineRows : (loaded ?? []);
   if (error) {
     return (
-      <div className="bg-muted/30 my-4 rounded-md border p-4 text-sm text-rose-600">
+      <div {...visualProps({ kind: "chart", state: "error", name: "treemap" })} className="bg-muted/30 my-4 rounded-md border p-4 text-sm text-rose-600">
         <strong>Treemap</strong> — {error}
       </div>
     );
   }
   if (!inline && src && !loaded) {
     return (
-      <div className="bg-muted/30 my-4 rounded-md border p-4 text-sm italic">
+      <div {...visualProps({ kind: "chart", state: "loading", name: "treemap" })} className="bg-muted/30 my-4 rounded-md border p-4 text-sm italic">
         <strong>Treemap</strong> — loading {src}…
       </div>
     );
@@ -100,8 +102,15 @@ export function Treemap(
   };
 
   return (
-    <figure className="fv-treemap bg-card my-6 overflow-x-auto rounded-lg border p-3">
+    <figure
+      ref={box}
+      {...visualProps({ kind: "chart", state: "ready", name: "treemap" })}
+      className="group/visual relative fv-treemap bg-card my-6 rounded-lg border p-3"
+    >
+      <HoverSave of={box} />
+      <div className="overflow-x-auto">
       <svg
+        {...{ [VISUAL_SVG_ATTR]: "" }}
         width={containerW}
         height={height}
         viewBox={`0 0 ${containerW} ${height}`}
@@ -147,6 +156,7 @@ export function Treemap(
           );
         })}
       </svg>
+      </div>
     </figure>
   );
 }
