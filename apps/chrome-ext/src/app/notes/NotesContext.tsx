@@ -52,6 +52,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { SCROLL_CLAIM_EVENT } from "@filemark/core";
 import { getBody, resolveRange } from "./highlight";
 import {
   ACTIVE_HIGHLIGHT_NAME,
@@ -84,6 +85,14 @@ function formatNote(n: Note, index: number): string[] {
 
 let seq = 0;
 const nextId = () => `note-${++seq}`;
+
+/** New file id → old one, for a file the host renamed while it was shown. */
+const renamed = new Map<string, string>();
+
+/** The host renamed or moved the shown file: its notes stay with it. */
+export function noteFileMoved(from: string, to: string): void {
+  renamed.set(to, from);
+}
 
 export function NotesProvider({ fileId, fileName, children }: NotesProviderProps) {
   const [notes, setNotes] = useState<Note[]>([]);
@@ -144,8 +153,15 @@ export function NotesProvider({ fileId, fileName, children }: NotesProviderProps
     };
   }, [notes, rebuild]);
 
-  // Per-view: clear notes + highlight when the active file changes.
+  // Per-view: clear notes + highlight when the active file changes, but not
+  // when the same file only got a new name.
+  const shownId = useRef(fileId);
   useEffect(() => {
+    const was = shownId.current;
+    shownId.current = fileId;
+    const from = fileId === null ? undefined : renamed.get(fileId);
+    if (fileId !== null) renamed.delete(fileId);
+    if (from !== undefined && from === was) return;
     setNotes([]);
     rangeMap.current = new Map();
     if (hasHighlights()) {
@@ -190,6 +206,8 @@ export function NotesProvider({ fileId, fileName, children }: NotesProviderProps
         range.startContainer.nodeType === Node.TEXT_NODE
           ? range.startContainer.parentElement
           : (range.startContainer as Element);
+      // A jump the reader asked for: a long document draws all of it first.
+      el?.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT, { bubbles: true }));
       el?.scrollIntoView({ behavior: "smooth", block: "center" });
       flash(range);
     },

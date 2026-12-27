@@ -143,6 +143,18 @@
     "keys": []
   },
   {
+    "id": "toggle-search-tree",
+    "title": "Search results: list or tree",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "fold-results",
+    "title": "Search results: fold or unfold all",
+    "group": "File",
+    "keys": []
+  },
+  {
     "id": "next-result",
     "title": "Next search result",
     "group": "File",
@@ -157,6 +169,164 @@
     "keys": [
       "⇧F4"
     ]
+  },
+  {
+    "id": "new-file",
+    "title": "New file…",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "new-folder",
+    "title": "New folder…",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "rename-file",
+    "title": "Rename this file…",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "duplicate-file",
+    "title": "Duplicate this file",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "trash-file",
+    "title": "Move this file to the Trash",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "undo-file-change",
+    "title": "Undo the last file change",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "redo-file-change",
+    "title": "Redo the last file change",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "open-in-terminal",
+    "title": "Open in Terminal",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "share-file",
+    "title": "Share this file…",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "open-with",
+    "title": "Open this file with…",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "show-all-files",
+    "title": "Show all files in the sidebar",
+    "group": "View",
+    "keys": []
+  },
+  {
+    "id": "edit",
+    "title": "Edit the file",
+    "group": "File",
+    "keys": [
+      "⌘E"
+    ]
+  },
+  {
+    "id": "edit-with-preview",
+    "title": "Edit with preview",
+    "group": "File",
+    "keys": [
+      "⇧⌘E"
+    ]
+  },
+  {
+    "id": "save",
+    "title": "Save",
+    "group": "File",
+    "keys": [
+      "⌘S"
+    ]
+  },
+  {
+    "id": "save-all",
+    "title": "Save all",
+    "group": "File",
+    "keys": [
+      "⌥⌘S"
+    ]
+  },
+  {
+    "id": "revert",
+    "title": "Revert file",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "compare-with-disk",
+    "title": "Compare with the saved file",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "compare-select",
+    "title": "Select for compare",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "compare-with-selected",
+    "title": "Compare with selected",
+    "group": "File",
+    "keys": []
+  },
+  {
+    "id": "editor-text-size",
+    "title": "Editor text size…",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "editor-word-wrap",
+    "title": "Editor: stop wrapping lines",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "editor-minimap",
+    "title": "Editor: show the minimap",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "editor-whitespace",
+    "title": "Editor: show spaces and tabs…",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "editor-tab-size",
+    "title": "Editor tab size…",
+    "group": "Appearance",
+    "keys": []
+  },
+  {
+    "id": "editor-auto-save",
+    "title": "Auto save…",
+    "group": "Appearance",
+    "keys": []
   },
   {
     "id": "focus-breadcrumbs",
@@ -344,7 +514,17 @@
     "group": "Tabs",
     "keys": [
       "⌃1…⌃9"
-    ]
+    ],
+    "shortcut": "groupKeysCtrl"
+  },
+  {
+    "id": "go-to-group-alt",
+    "title": "Go to tab group 1 to 9 (second keys)",
+    "group": "Tabs",
+    "keys": [
+      "⌥⌘1…⌥⌘9"
+    ],
+    "shortcut": "groupKeysAltCmd"
   },
   {
     "id": "new-group",
@@ -788,6 +968,12 @@
     "keys": []
   },
   {
+    "id": "settings-editor",
+    "title": "Settings: Editor",
+    "group": "App",
+    "keys": []
+  },
+  {
     "id": "settings-shortcuts",
     "title": "Settings: Shortcuts",
     "group": "App",
@@ -802,6 +988,12 @@
   {
     "id": "settings-reset",
     "title": "Settings: Reset",
+    "group": "App",
+    "keys": []
+  },
+  {
+    "id": "settings-file",
+    "title": "Open settings file",
     "group": "App",
     "keys": []
   },

@@ -3,6 +3,9 @@ import { flag, folderKey, option, splitLine, toPath, toProject, UsageError } fro
 import type { EntryChoices, PaletteEntry, PaneInfo, RunResult, SideAction, SideInfo } from "../../shared/requests/core";
 import { addedText, columns, plural, projectLines, short, type ProjectInfo } from "../render";
 import { appFiles } from "../connection";
+import { readSettingsFile } from "../../main/settingsFile";
+import type { SettingsFileCheck } from "../../shared/contract";
+import { settingsNotesText, settingsProblemText } from "./settingsFile";
 import type { ArgSpec, CommandSpec, OptionSpec } from "../spec";
 import { fromFileUrl } from "../../shared/linkRules";
 
@@ -113,21 +116,26 @@ export const windowText = (w: WindowInfo): string =>
 export const coreCommands: CommandSpec[] = [
   {
     name: "status",
+    runs: "reads",
     summary: "Is the app running, its version and which projects are open",
-    details: ["Never starts the app."],
-    output: "Version, process id, open projects and the log file. --json: {running, version, pid, projects (count), open: [project], log}; {running: false, log} when it is not running.",
+    details: ["Never starts the app.", "It also says when settings.jsonc has a mistake: the line and why (more: filemark settings check)."],
+    output:
+      "Version, process id, open projects, the log file, and the settings file when something in it is wrong. --json: {running, version, pid, projects (count), open: [project], log, settings: {path, ok, errors, warnings, notes}}; {running: false, log, settings} when it is not running. errors and warnings: [{line, column, name, reason}]; notes: what this start changed in the file by itself (values Filemark 0.1.1 set after the move), left out when none.",
     examples: ["filemark status", "filemark status --json"],
     request: () => ({ cmd: "status" }),
-    notRunning: () => ({ running: false, log: appFiles.log }),
-    render(s: { running: boolean; version: string; pid: number; projects: number; open: ProjectInfo[]; log: string }) {
+    notRunning: () => ({ running: false, log: appFiles.log, settings: readSettingsFile(appFiles.path).check }),
+    render(s: { running: boolean; version: string; pid: number; projects: number; open: ProjectInfo[]; log: string; settings?: SettingsFileCheck }) {
       const log = `Log: ${short(s.log)}`;
-      if (!s.running) return `Filemark is not running.\n${log}`;
+      const settings = s.settings ? [settingsProblemText(s.settings), settingsNotesText(s.settings)].filter(Boolean).join("\n") : "";
+      const tail = settings ? `\n${settings}` : "";
+      if (!s.running) return `Filemark is not running.\n${log}${tail}`;
       const open = s.open.length ? `Open:\n${s.open.map(projectLines).join("\n")}` : "No project is open.";
-      return `Filemark ${s.version} is running (pid ${s.pid}), ${s.projects} project${s.projects === 1 ? "" : "s"}.\n${open}\n${log}`;
+      return `Filemark ${s.version} is running (pid ${s.pid}), ${s.projects} project${s.projects === 1 ? "" : "s"}.\n${open}\n${log}${tail}`;
     },
   },
   {
     name: "open",
+    runs: "starts",
     summary: "Show a file in its project's window",
     args: [{ name: "FILE[:LINE]", summary: "The file, and a line to scroll to. A folder opens as a project and is added if it is new." }],
     options: {
@@ -171,6 +179,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "files",
+    runs: "reads",
     summary: "List the files Filemark can show in a project",
     args: [PROJECT_ARG],
     output: "One path per line. --json: [{path, relPath, size, mtimeMs}].",
@@ -181,6 +190,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "project list",
+    runs: "reads",
     summary: "List all projects",
     output: "● open or ○ closed, name, id and folders. --json: [{id, name, open, folders: [{path, label, missing}], lastOpenedAt}].",
     examples: ["filemark project list", "filemark project list --json"],
@@ -189,6 +199,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "project add",
+    runs: "starts",
     summary: "Make a project and open it; it can have several folders, or none yet",
     args: [{ name: "FOLDER", summary: "Its folders.", optional: true, many: true }],
     options: {
@@ -209,6 +220,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "project open",
+    runs: "starts",
     summary: "Open a project's window",
     args: [PROJECT_ARG],
     options: { background: BACKGROUND },
@@ -220,16 +232,19 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "project close",
+    runs: "window",
     summary: "Close a project's window; its tabs are kept",
     args: [PROJECT_ARG],
+    details: ["With unsaved text the window asks Save, Don't Save or Cancel first, and the command waits for the answer. Cancel keeps it open: the command then fails with canceled (exit 1)."],
     output: "Closed NAME, or that it was not open. --json: the project, with wasOpen.",
-    errors: [NO_PROJECT],
+    errors: [NO_PROJECT, "Cancel was pressed: the window stayed open (canceled)."],
     examples: ["filemark project close site", "filemark project close --json"],
     request: (typed) => ({ cmd: "project.close", project: toProject(typed.args[0]) }),
     render: (p: ProjectInfo) => (p.wasOpen ? `Closed ${p.name}` : `${p.name} was not open`),
   },
   {
     name: "project rename",
+    runs: "starts",
     summary: "Change a project's name",
     args: [PROJECT_NAMED, { name: "NAME", summary: "The new name." }],
     output: "Renamed to NAME. --json: the project.",
@@ -240,6 +255,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "project remove",
+    runs: "starts",
     summary: "Make Filemark forget a project; its folders are not touched",
     // Always named: forgetting "the project I am in" by accident is too easy.
     args: [PROJECT_NAMED],
@@ -252,6 +268,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "project show",
+    runs: "reads",
     summary: "Show everything about a project: folders, groups, tabs and its window",
     args: [PROJECT_ARG],
     output: "Folders with their file counts, groups (▸ shown, locked), the tabs of the shown group and the window's state. --json: the project with folders: [{id, name, ownName, path, missing, files}], groups: [{id, name, number, locked, shown, tabs}], tabs: [{path, active}], window: {focused, visible, fullScreen, bounds, zoom} or null when closed.",
@@ -273,6 +290,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "folder add",
+    runs: "starts",
     summary: "Add a folder to a project",
     args: [{ name: "FOLDER", summary: "The folder to add." }],
     options: { project: PROJECT_OPTION },
@@ -284,6 +302,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "folder remove",
+    runs: "starts",
     summary: "Take a folder out of a project; the folder is not touched",
     args: [{ name: "FOLDER", summary: "The folder to take out." }],
     options: { project: PROJECT_OPTION },
@@ -296,6 +315,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "folder list",
+    runs: "reads",
     summary: "List a project's folders with their names in the sidebar",
     args: [PROJECT_ARG],
     output: "Name in the sidebar, path and number of files per folder. --json: [{id, name, ownName, path, missing, files}].",
@@ -306,6 +326,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "folder rename",
+    runs: "starts",
     summary: "Change the name a folder has in the sidebar; the folder on disk keeps its name",
     args: [
       { name: "FOLDER", summary: "Its path, or its name in the sidebar now." },
@@ -320,6 +341,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "folder rescan",
+    runs: "window",
     summary: "Look at every folder of an open project again, for changes the app missed",
     args: [PROJECT_ARG],
     details: ["A closed project needs none: its files are read from disk each time."],
@@ -332,6 +354,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "side show",
+    runs: "reads",
     summary: "Show both sides of the window: each side's tabs, and which is active",
     options: { project: PROJECT_OPTION },
     details: ["Works with the window closed: it reads the saved tabs."],
@@ -343,6 +366,7 @@ export const coreCommands: CommandSpec[] = [
   },
   ...SIDE_ACTIONS.map(({ name, summary, args, details, examples, action }): CommandSpec => ({
     name: `side ${name}`,
+    runs: "window",
     summary,
     ...(args && { args }),
     options: { project: PROJECT_OPTION },
@@ -355,6 +379,7 @@ export const coreCommands: CommandSpec[] = [
   })),
   {
     name: "commands",
+    runs: "window",
     summary: "List every entry of the command palette, with its id for filemark run",
     options: { project: PROJECT_OPTION },
     details: ["Asks the project's window, which must be open. Entries that are not available right now are listed too."],
@@ -379,6 +404,7 @@ export const coreCommands: CommandSpec[] = [
   },
   {
     name: "run",
+    runs: "starts",
     summary: "Run one entry of the command palette, by its id",
     args: [
       { name: "ID", summary: "The entry's id, from filemark commands." },

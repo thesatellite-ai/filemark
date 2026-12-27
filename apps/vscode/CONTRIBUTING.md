@@ -8,7 +8,7 @@ This is the VS Code host for [filemark](https://khanakia.com/apps/filemark/) —
 
 ## Prerequisites
 
-- **Node** ≥ 20 and **pnpm** (the monorepo package manager — `corepack enable` or install pnpm globally).
+- **Node** ≥ 24.15 (or 22.22+) and **pnpm** ≥ 10 (the monorepo package manager — `corepack enable` or install pnpm globally).
 - **VS Code** ≥ 1.90 (the extension's `engines.vscode`).
 - Optional: [`task`](https://taskfile.dev) (Taskfile) for the packaging/publishing shortcuts in `Taskfile.yml`.
 

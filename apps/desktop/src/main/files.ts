@@ -18,18 +18,32 @@ export interface Walk {
   /** Places reached through a symlink. macOS reports changes for the real
    *  location only, so each needs its own watcher. */
   links: { relPath: string; realPath: string; kind: "dir" | "file" }[];
+  /** Every folder reached, relative paths: an empty one can still be shown. */
+  dirs: Set<string>;
 }
 
-export async function walkFolder(folder: ProjectFolder): Promise<Walk> {
-  const walk: Walk = { files: new Map(), links: [] };
+/** `all`: every file, not only the ones Filemark can show (the "show all files" switch). */
+export async function walkFolder(folder: ProjectFolder, all = false): Promise<Walk> {
+  const walk: Walk & { all: boolean } = { files: new Map(), links: [], dirs: new Set(), all };
   const root = await realpath(folder.path);
   await visit(folder, walk, folder.path, "", [root], 0);
-  return walk;
+  const { all: _all, ...out } = walk;
+  return out;
+}
+
+/** Folders with no shown file anywhere below. */
+export function emptyFolders(files: Iterable<string>, dirs: Iterable<string>): string[] {
+  const full = new Set<string>();
+  for (const relPath of files) {
+    const parts = relPath.split("/");
+    for (let i = 1; i < parts.length; i++) full.add(parts.slice(0, i).join("/"));
+  }
+  return [...dirs].filter((d) => !full.has(d)).sort();
 }
 
 async function visit(
   folder: ProjectFolder,
-  walk: Walk,
+  walk: Walk & { all: boolean },
   dir: string,
   prefix: string,
   ancestors: string[],
@@ -50,9 +64,10 @@ async function visit(
       const relPath = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         if (isNoiseDir(entry.name)) return;
+        walk.dirs.add(relPath);
         await visit(folder, walk, path, relPath, [...ancestors, join(ancestors[ancestors.length - 1]!, entry.name)], hops);
       } else if (entry.isFile()) {
-        if (isRenderable(entry.name)) await addFile(folder, walk, path, relPath);
+        if (walk.all || isRenderable(entry.name)) await addFile(folder, walk, path, relPath);
       } else if (entry.isSymbolicLink()) {
         if (isNoiseDir(entry.name)) return;
         try {
@@ -62,8 +77,9 @@ async function visit(
             const loops = ancestors.some((a) => a === real || a.startsWith(real + sep));
             if (loops || hops >= MAX_LINK_HOPS) return;
             walk.links.push({ relPath, realPath: real, kind: "dir" });
+            walk.dirs.add(relPath);
             await visit(folder, walk, path, relPath, [...ancestors, real], hops + 1);
-          } else if (target.isFile() && isRenderable(entry.name)) {
+          } else if (target.isFile() && (walk.all || isRenderable(entry.name))) {
             walk.links.push({ relPath, realPath: real, kind: "file" });
             await addFile(folder, walk, path, relPath);
           }

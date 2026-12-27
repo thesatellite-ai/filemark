@@ -4,6 +4,7 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 
 import viteReact from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { thirdPartyNotices } from '../../scripts/noticesPlugin.mjs'
 import { EXAMPLE_IDS } from './src/playground/examples/ids'
 
 // SPA + prerender. EVERY route is prerendered to a static HTML file at build
@@ -39,6 +40,7 @@ const config = defineConfig({
       ],
     }),
     viteReact(),
+    thirdPartyNotices(),
   ],
 })
 

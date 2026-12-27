@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { highlight, getCachedHighlight, highlightSync } from "./shiki";
-import { useTheme } from "@filemark/core";
+import { isDarkTheme, useTheme } from "@filemark/core";
 
 const IconCopy = () => (
   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -42,7 +42,7 @@ export function CodeBlock({
   children?: React.ReactNode;
 } & React.HTMLAttributes<HTMLElement>) {
   const { theme } = useTheme();
-  const isDark = theme.mode === "dark";
+  const isDark = isDarkTheme(theme.mode);
   const raw = String(children ?? "");
   const lang = /language-(\w+)/.exec(className ?? "")?.[1] ?? "";
   const trimmed = raw.replace(/\n$/, "");

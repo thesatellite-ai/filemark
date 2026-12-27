@@ -11,6 +11,8 @@ interface ShellUi {
   searchOpen: boolean;
   /** Folder the search is limited to. Null = all files. */
   searchScope: string | null;
+  /** Several files were dropped in this window: keep the tabs in sight, also over a plain JSON view. */
+  droppedSeveral: boolean;
   notes: NotesApi | null;
   revision: RevisionApi | null;
   /** Asks the sidebar to show a folder's filter field and focus it. */
@@ -21,6 +23,7 @@ interface ShellUi {
 export const useShellUi = create<ShellUi>((set, get) => ({
   searchOpen: false,
   searchScope: null,
+  droppedSeveral: false,
   notes: null,
   revision: null,
   folderFilter: null,

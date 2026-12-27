@@ -28,7 +28,8 @@ describe("ways a window reaches the Mac's screen", () => {
     [/\bdialog\.\w+/, "main/screen.ts"],
     [/\bshell\.\w+/, "main/screen.ts"],
     [/\bapp\.dock\b/, "main/screen.ts"],
-    [/\bMenu\.popup|\.popup\(/, null],
+    // The share menu, recorded instead in a hidden app.
+    [/\bMenu\.popup|\.popup\(|new ShareMenu\b/, "main/screen.ts"],
     [/new (Notification|Tray|TouchBar)\b/, null],
     [/setBadge|setContextMenu|dock\.setMenu|showAboutPanel|desktopCapturer|startDrag|showDefinitionForSelection|\.print\(\{|contents\.print\(/, null],
   ];

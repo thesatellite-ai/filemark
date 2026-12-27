@@ -6,7 +6,7 @@ import { OptionsPanel } from "@/options/OptionsApp";
 import { allCommands } from "../../src/cli/commands";
 import { commandData } from "../../src/cli/help";
 import { HelpPage } from "../../src/renderer/src/HelpPage";
-import { useWindow } from "../../src/renderer/src/windowState";
+import { handlePages, useWindow } from "../../src/renderer/src/windowState";
 
 // A click on a key in Help opens Settings on that key, waiting for the new one;
 // Esc ends the wait and changes nothing.
@@ -52,11 +52,13 @@ afterEach(async () => {
 
 describe("changing a key from Help", () => {
   it("opens Settings on the clicked key", async () => {
+    const openPage = vi.fn();
+    handlePages(openPage);
     const host = await draw(createElement(HelpPage, { topic: "shortcuts" }));
     const row = [...host.querySelectorAll<HTMLButtonElement>("button[title^='Change this key']")].find((b) => /^(Hide|Show) sidebar/.test(b.textContent ?? ""));
     expect(row, "a sidebar key in Help").toBeDefined();
     await act(async () => row!.click());
-    expect(useWindow.getState().overlay).toEqual({ kind: "settings", section: "shortcuts", shortcut: "toggleSidebar" });
+    expect(openPage).toHaveBeenCalledWith({ kind: "settings", section: "shortcuts", shortcut: "toggleSidebar" });
   });
 
   it("shows that key scrolled into view and waiting, and Esc keeps the old key", async () => {

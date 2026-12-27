@@ -37,6 +37,7 @@ const bridge: DesktopBridge = {
   saveSession: (session) => call("saveSession", session),
   groups: (request) => call("groups", request),
   links: (linkCall) => call("links", linkCall),
+  edit: (editCall) => call("edit", editCall),
   search: (searchCall) => call("search", searchCall),
   storageGet: (scope, key) => call("storageGet", scope, key),
   storageSet: (scope, key, value) => call("storageSet", scope, key, value),
@@ -47,6 +48,7 @@ const bridge: DesktopBridge = {
   openInEditor: (file) => call("openInEditor", file),
   openExternal: (url) => call("openExternal", url),
   commandHelp: () => call("commandHelp"),
+  settingsFile: () => call("settingsFile"),
   onEvent(listener) {
     const handler = (_event: unknown, payload: WindowEvent): void => listener(payload);
     ipcRenderer.on(EVENT_CHANNEL, handler);

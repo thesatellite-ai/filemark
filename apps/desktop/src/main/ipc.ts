@@ -12,11 +12,16 @@ import { isWebUrl } from "./navigation";
 import { APP_URL } from "./rendererProtocol";
 import { chooseFolders, copyText, openOutside, openWithDefaultApp, showInFinder } from "./screen";
 import { linkCall } from "./links";
+import { editCall } from "./edit/calls";
 import { searchCall } from "./commands/find";
-import { STORED_KEYS } from "./settings";
+import { STORED_KEYS, type Stored } from "./settings";
+import { settingsPath, settingsSchema } from "./settingsFile";
+import { isSettingsFile } from "../shared/settingsAddress";
 import type { AppState } from "./state";
 import { emptySession, knownSplit, recordShown } from "./tabGroups";
 import { appearanceChanged } from "./zoom";
+import { systemDigitKeys } from "./systemKeys";
+import { isAppTab } from "../shared/pages";
 import { APPEARANCE_KEY } from "../shared/appearance";
 import type { AppWindow, WindowManager } from "./windows";
 
@@ -55,11 +60,28 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
     const shelf = shelfOf(win, scope, key);
     change(shelf.value);
     shelf.save();
-    // Settings go to the file at once: `filemark shortcuts` reads them there.
-    if (scope === "global" && (Object.values(STORED_KEYS) as string[]).includes(key)) shelf.flush();
     // A project's own text size changes the zoom of its window.
     if (scope === "project" && key === APPEARANCE_KEY) appearanceChanged(state, win);
     if (scope === "global") windows.broadcast({ type: "settings-changed", key }, win);
+  };
+
+  /** The theme and the settings live in settings.jsonc, not in the shelf. */
+  const settingsPart = (scope: string, key: string): keyof Stored | null =>
+    scope === "global" ? ((Object.keys(STORED_KEYS) as (keyof Stored)[]).find((part) => STORED_KEYS[part] === key) ?? null) : null;
+  /** The window that saved: it has the values already. */
+  let settingsWriter: AppWindow | undefined;
+  /** Settles once the file holds the change; fails when it could not be written, so the window says so. */
+  const writeSettings = (win: AppWindow, part: keyof Stored, value: unknown): Promise<void> => {
+    settingsWriter = win;
+    try {
+      return state.settings.writePart(part, value);
+    } finally {
+      settingsWriter = undefined;
+    }
+  };
+  state.onSettingsChanged = (parts) => {
+    for (const part of parts) windows.broadcast({ type: "settings-changed", key: STORED_KEYS[part] }, settingsWriter);
+    windows.broadcast({ type: "settings-file", check: state.settings.status() });
   };
 
   /** Folders from a drop or the picker. Files are opened when a project has them. */
@@ -78,9 +100,9 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
       const session: ProjectSession = project
         ? state.session(project.id).value
         : emptySession();
-      return { project, folders, session, version: app.getVersion() };
+      return { project, folders, session, version: app.getVersion(), systemKeys: await systemDigitKeys() };
     },
-    readFile: async (win, file) => readProjectFile(pathOf(win, file)),
+    readFile: async (win, file) => readProjectFile(isSettingsFile(file) ? settingsPath(state.home) : pathOf(win, file)),
     dropPaths: (win, paths) => take(win, paths),
     async pickFolder(win) {
       const buttonLabel = win.projectId ? "Add to project" : OPEN_AS_PROJECT;
@@ -126,7 +148,8 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
       if (win.projectRemoved) return;
       const project = projectOf(win);
       const file = state.session(project.id);
-      const known = (a: FileAddress): boolean => project.folders.some((f) => f.id === a.folderId);
+      // A page tab (Settings) is kept like a file.
+      const known = (a: FileAddress): boolean => isAppTab(a) || project.folders.some((f) => f.id === a.folderId);
       const shown = {
         tabs: session.tabs.filter(known),
         active: session.active && known(session.active) ? session.active : null,
@@ -140,6 +163,7 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
       windows.updateTitle(project);
     },
     links: (win, call) => linkCall(commands, projectOf(win), call),
+    edit: (win, call) => editCall(commands, projectOf(win), call),
     search: (win, call) => searchCall(commands, win, projectOf(win), call),
     async groups(win, request) {
       if (!/^(group|tab)\./.test(String(request?.cmd))) throw new UserError("invalid", "Not a group or tab change.");
@@ -147,11 +171,19 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
       return commands.run({ ...request, project: projectOf(win).id });
     },
     commandHelp: async () => allCommands.map(commandData),
-    storageGet: async (win, scope, key) => shelfOf(win, scope, key).value[key] ?? null,
+    settingsFile: async () => ({ path: state.settings.path, schema: settingsSchema(), check: state.settings.status() }),
+    storageGet: async (win, scope, key) => {
+      const part = settingsPart(scope, key);
+      return part ? state.settings.stored[part] : (shelfOf(win, scope, key).value[key] ?? null);
+    },
     async storageSet(win, scope, key, value) {
+      const part = settingsPart(scope, key);
+      if (part) return writeSettings(win, part, value);
       store(win, scope, key, (values) => (values[key] = value));
     },
     async storageDelete(win, scope, key) {
+      const part = settingsPart(scope, key);
+      if (part) return writeSettings(win, part, null);
       store(win, scope, key, (values) => delete values[key]);
     },
     async copyPath(win, file) {

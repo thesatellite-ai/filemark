@@ -1,6 +1,8 @@
-import { useLibrary, type LibraryFile } from "@/app/store";
+import { getHost } from "@/app/host";
+import { useLibrary } from "@/app/store";
 import type { TabGroup } from "../../shared/contract";
 import type { Command } from "./commands";
+import { groupKey, groupKeyOf } from "./groupKeys";
 import { shownGroup, useGroups } from "./groupState";
 import {
   canMoveGroup,
@@ -15,26 +17,33 @@ import {
   saveTabsToGroup,
   tabCount,
   tabToNewGroup,
+  type TabRef,
 } from "./groups";
 import type { Choice, ListPage, Page } from "./palette";
 import { closeTabsToRight, hasTabsToRight, isPinned, isPreview, keepTab, pinTab } from "./tabActions";
 import { showTabSwitcher } from "./TabSwitcher";
 import { markRead, useUnread } from "./unread";
 
-/** The id of the ⌃1 … ⌃9 keys; keys.ts gives them to it. */
+/** The ids of the ⌃1 … ⌃9 and ⌥⌘1 … ⌥⌘9 keys; keys.ts gives the keys to them. */
 export const GROUP_KEYS_ID = "go-to-group";
-const GROUP_DIGIT = /^Digit[1-9]$/;
+export const GROUP_KEYS_ALT_ID = "go-to-group-alt";
 
-/** ⌃ and a digit 1 to 9, nothing else held. */
-export const isGroupDigit = (e: KeyboardEvent): boolean => e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && GROUP_DIGIT.test(e.code);
+/** Shows the group of a ⌃ or ⌥⌘ digit. */
+function goToGroup(e?: KeyboardEvent): void {
+  const key = e && groupKeyOf(e);
+  const group = key ? groups()[key.number - 1] : undefined;
+  if (group) openGroup(group);
+}
 
 const groups = (): TabGroup[] => useGroups.getState().groups;
 const several = (): boolean => groups().length > 1;
 const shown = (): TabGroup | undefined => shownGroup();
 const isOwn = (): boolean => (shown()?.id ?? "default") !== "default";
-const activeFile = (): LibraryFile | undefined => {
+/** The shown tab: a file, or a page such as Settings, which can be pinned and moved too. */
+const activeFile = (): TabRef | undefined => {
   const { activeFileId, files } = useLibrary.getState();
-  return activeFileId ? files[activeFileId] : undefined;
+  const page = activeFileId ? getHost().pages?.tabOf(activeFileId) : null;
+  return activeFileId ? (files[activeFileId] ?? (page ? { id: activeFileId, name: page.name } : undefined)) : undefined;
 };
 
 /** "3 tabs, locked" */
@@ -54,7 +63,7 @@ function groupsPage(placeholder: string, pick: (group: TabGroup) => Pick<Choice,
         title: g.name,
         detail: about(g),
         mark: g.id === useGroups.getState().current ? "shown" : undefined,
-        keys: groups().indexOf(g) < 9 ? [`⌃${groups().indexOf(g) + 1}`] : undefined,
+        keys: groupKey(groups().indexOf(g) + 1) ? [groupKey(groups().indexOf(g) + 1)!] : undefined,
         ...pick(g),
       })),
       ...more(),
@@ -95,16 +104,8 @@ export const GROUP_COMMANDS: Command[] = [
     when: several,
     page: () => groupsPage("Switch to group…", (g) => ({ run: () => openGroup(g) })),
   },
-  {
-    id: GROUP_KEYS_ID,
-    title: "Go to tab group 1 to 9",
-    group: "Tabs",
-    listed: false,
-    run(e) {
-      const group = e && GROUP_DIGIT.test(e.code) ? groups()[Number(e.code.slice(5)) - 1] : undefined;
-      if (group) openGroup(group);
-    },
-  },
+  { id: GROUP_KEYS_ID, title: "Go to tab group 1 to 9", group: "Tabs", listed: false, shortcut: "groupKeysCtrl", run: goToGroup },
+  { id: GROUP_KEYS_ALT_ID, title: "Go to tab group 1 to 9 (second keys)", group: "Tabs", listed: false, shortcut: "groupKeysAltCmd", run: goToGroup },
   {
     id: "new-group",
     title: "New group…",

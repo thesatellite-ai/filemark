@@ -1,4 +1,6 @@
 import { useLibrary } from "@/app/store";
+import { appViewOfId } from "../../shared/pages";
+import { moveId, type AddressMove } from "../../shared/rekey";
 import { useGroups } from "./groupState";
 
 /** Tabs that were closed in this window, for "Reopen closed tab". They survive
@@ -39,18 +41,24 @@ export function rememberClosedTabs(): void {
     if (now.openTabs === before.openTabs || quiet) return;
     const open = new Set(now.openTabs);
     const { current } = useGroups.getState();
-    const gone = before.openTabs.flatMap((id, index) => (!open.has(id) && now.files[id] ? [{ id, index, group: current }] : []));
+    const gone = before.openTabs.flatMap((id, index) => (!open.has(id) && (now.files[id] || appViewOfId(id)) ? [{ id, index, group: current }] : []));
     if (gone.length === 0) return;
     closed.push(...gone);
     keep();
   });
 }
 
+/** Closed tabs of files Filemark renamed or moved reopen under the new name. */
+export function followClosedTabs(moves: AddressMove[]): void {
+  for (const tab of closed) tab.id = moveId(tab.id, moves);
+  keep();
+}
+
 /** The last tab closed in this group that can still be opened. */
 function last(): ClosedTab | undefined {
   const { files, openTabs } = useLibrary.getState();
   const { current } = useGroups.getState();
-  return closed.filter(({ id, group = "default" }) => group === current && files[id] && !openTabs.includes(id)).at(-1);
+  return closed.filter(({ id, group = "default" }) => group === current && (files[id] || appViewOfId(id)) && !openTabs.includes(id)).at(-1);
 }
 
 export const canReopenTab = (): boolean => last() !== undefined;

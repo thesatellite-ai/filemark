@@ -1,3 +1,4 @@
+import type { TreeFiles } from "./treeFiles";
 import type { ComponentType } from "react";
 import type { AssetResolver, FileLinks, StorageAdapter, ThemeSettings } from "@filemark/core";
 import type { LibraryFile, LibraryState } from "../store";
@@ -129,6 +130,38 @@ export interface Host {
   sidebar?: SidebarParts;
   /** Two documents side by side. Without it there is one. */
   split?: SplitParts;
+  /** Editing files. Without it the shell only reads. */
+  editor?: EditorParts;
+  /** On the Settings page, under its title: the host keeps every setting in a
+   *  file the user can open and edit. Without it the page is all there is. */
+  SettingsFile?: ComponentType;
+  /** Tabs that show a page of the host, such as Settings, instead of a file.
+   *  Without it every tab is a file. */
+  pages?: PageParts;
+}
+
+/** A tab of the host's own: in the open tabs, never in the library's files. */
+export interface PageParts {
+  /** The name and icon of a page tab, and its tooltip when not the name; null when the id is a file's. */
+  tabOf(id: string): { name: string; Icon: ComponentType<{ className?: string }>; title?: string } | null;
+  /** Draws the page of a tab, in place of a document. */
+  View: ComponentType<{ id: string; active: boolean }>;
+}
+
+/** The text of a file, typed into and saved by the host. */
+export interface EditorParts {
+  /** True while this side shows the file's text for editing instead of its page. */
+  useEditing(fileId: string | null, side: PaneSide): boolean;
+  /** The editor of one file on one side. */
+  Editor: ComponentType<{ fileId: string; side: PaneSide; active: boolean }>;
+  /** Text typed and not saved yet, which the page shows instead of the disk's; null: none. */
+  useUnsavedText(fileId: string | null): string | null;
+  /** Files with unsaved text, for a dot on their tab and in the sidebar. */
+  useUnsaved(): ReadonlySet<string>;
+  /** Asked before tabs close; false keeps them open. */
+  canClose(fileIds: readonly string[]): Promise<boolean>;
+  /** Its own section of the Settings page. */
+  Settings: ComponentType;
 }
 
 /** Where the reader is in each file. */
@@ -215,4 +248,7 @@ export interface SidebarParts {
    *  tree (`dir` "" for the folder itself). Without it the folder's search
    *  button opens quick search on the folder. */
   searchFolder?(folderId: string, dir: string): void;
+  /** New, rename, move, copy, delete and the rest in the tree. Without it
+   *  the tree only reads. */
+  files?: TreeFiles;
 }

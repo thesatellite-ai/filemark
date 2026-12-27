@@ -6,6 +6,9 @@ export type LinksRequest =
   /** `from`: the files that link to it, instead of its own links. */
   | { cmd: "file.links"; path: string; from: boolean }
   | { cmd: "links.check"; project: string }
+  /** After `from` was moved or renamed to `to` outside Filemark: the links that
+   *  still point at the old place. `dryRun`: only list them. */
+  | { cmd: "links.update"; from: string; to: string; dryRun: boolean }
   /** Back (-1) or Forward (1) in the shown group's history. */
   | { cmd: "tab.history"; project: string; step: 1 | -1 };
 
@@ -30,9 +33,42 @@ export type LinkCall =
    *  the user agreed to add its folder to this project first. */
   | { cmd: "open"; paths: string[]; target: OpenTarget; addFolder: boolean; background: boolean }
   /** Shows it in Finder. Nothing is ever opened or run. */
-  | { cmd: "reveal"; paths: string[] };
+  | { cmd: "reveal"; paths: string[] }
+  /** After a rename or move: the links in this project's documents that
+   *  pointed at the old places, and what they would become. Nothing is written. */
+  | { cmd: "moved"; moves: PathMove[] }
+  /** The user agreed: those links are changed on disk, worked out again first. */
+  | { cmd: "update"; moves: PathMove[] };
 
-export type LinkCallAnswer = { check: PathAnswer[]; open: PathAnswer; reveal: PathAnswer };
+export type LinkCallAnswer = { check: PathAnswer[]; open: PathAnswer; reveal: PathAnswer; moved: LinksUpdate; update: LinksUpdate };
+
+/** A file or folder that is now at `to`; absolute paths. */
+export interface PathMove {
+  from: string;
+  to: string;
+}
+
+/** One link to change, as written in the document. */
+export interface LinkFix {
+  line: number;
+  from: string;
+  to: string;
+}
+
+export interface LinkFileUpdate {
+  path: string;
+  project: string;
+  fixes: LinkFix[];
+  /** Why it was left as it is, e.g. unsaved text in a window; null when changed or to change. */
+  skipped: string | null;
+}
+
+export interface LinksUpdate {
+  files: LinkFileUpdate[];
+  /** Links changed, or to change in a dry run; skipped files not counted. */
+  count: number;
+  written: boolean;
+}
 
 /** Where one link of a document goes, as `file links` prints it. */
 export interface LinkRow {

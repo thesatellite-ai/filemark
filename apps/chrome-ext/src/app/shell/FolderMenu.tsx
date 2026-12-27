@@ -2,6 +2,8 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { Search } from "lucide-react";
 import { Popover, PopoverPositioner } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
+import { MENU_KEYS, MENU_POPUP, MENU_ROW, MENU_ROW_ACTIVE, MENU_SEPARATOR, MENU_TITLE } from "@/components/ui/menu-styles";
+import { cn } from "@/lib/utils";
 
 /** Where a folder's right-click menu opens, and for which folder. */
 export interface FolderMenuAt {
@@ -20,22 +22,22 @@ export function FolderMenu({ at, onSearch, onClose }: { at: FolderMenuAt; onSear
   return (
     <Popover open onOpenChange={(open) => !open && onClose()}>
       <PopoverPositioner anchor={anchor} side="bottom" align="start" sideOffset={2}>
-        <PopoverPrimitive.Popup data-folder-menu finalFocus={false} className="bg-popover text-popover-foreground w-56 rounded-md border p-1 shadow-md outline-hidden">
-          <div className="truncate px-2 py-1 text-xs font-medium" title={at.name}>
+        <PopoverPrimitive.Popup data-folder-menu finalFocus={false} className={cn(MENU_POPUP, "w-56")}>
+          <div className={MENU_TITLE} title={at.name}>
             {at.name}
           </div>
-          <Separator className="my-1" />
+          <Separator className={MENU_SEPARATOR} />
           <button
             type="button"
             onClick={() => {
               onClose();
               onSearch();
             }}
-            className="hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left text-[13px] outline-none"
+            className={cn(MENU_ROW, MENU_ROW_ACTIVE)}
           >
             <Search className="text-muted-foreground size-3.5 shrink-0" />
             <span className="min-w-0 flex-1 truncate">Search in this folder</span>
-            <span className="text-muted-foreground shrink-0 text-[11px]">⇧⌥F</span>
+            <span className={MENU_KEYS}>⇧⌥F</span>
           </button>
         </PopoverPrimitive.Popup>
       </PopoverPositioner>

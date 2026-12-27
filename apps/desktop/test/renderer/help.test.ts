@@ -111,7 +111,7 @@ describe("searching the help", () => {
 describe("what is new", () => {
   it("lists what came after the version seen, up to the one running", () => {
     const since = (version: string) => FEATURES.filter((f) => f.since === version).map((f) => f.id);
-    expect(featuresSince("0.1.0", NEXT_VERSION).map((f) => f.id)).toEqual(since(NEXT_VERSION));
+    expect(featuresSince("0.1.1", NEXT_VERSION).map((f) => f.id)).toEqual(since(NEXT_VERSION));
     expect(featuresSince(NEXT_VERSION, NEXT_VERSION)).toEqual([]);
     expect(featuresSince("0.0.1", "0.1.0").map((f) => f.id)).toEqual(since("0.1.0"));
   });

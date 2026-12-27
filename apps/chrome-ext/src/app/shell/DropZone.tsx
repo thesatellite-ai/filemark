@@ -6,12 +6,16 @@ import { useSettings, isFormatEnabled } from "../settings";
 import { folderFromHandle, readDroppedFile, isNoiseDir } from "../fs";
 import { sessionHandles } from "../sessionHandles";
 import { isSupported, SUPPORTED_EXTS } from "../registry";
+import { pairDropped } from "./droppedFiles";
+import { useShellUi } from "../shellUi";
+import { takenDrops } from "./tree/treeState";
 
 export function DropZone() {
   const [dragging, setDragging] = useState(false);
   const addFiles = useLibrary((s) => s.addFiles);
   const addFolder = useLibrary((s) => s.addFolder);
   const setActive = useLibrary((s) => s.setActive);
+  const openTabs = useLibrary((s) => s.openInTabs);
   const settings = useSettings((s) => s.settings);
 
   const acceptExt = (ext: string) =>
@@ -32,14 +36,17 @@ export function DropZone() {
       }
     };
     const onDragOver = (e: DragEvent) => {
-      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      // Over a sidebar folder the drop copies into that folder: no cover then.
+      setDragging(depth > 0 && !takenDrops.has(e));
     };
 
     const onDrop = async (e: DragEvent) => {
       e.preventDefault();
       depth = 0;
       setDragging(false);
-      if (!e.dataTransfer) return;
+      if (!e.dataTransfer || takenDrops.has(e)) return;
 
       const { onDrop: hostDrop } = getHost();
       if (hostDrop) {
@@ -172,37 +179,32 @@ export function DropZone() {
       }
 
       // --- Loose file drops ----------------------------------------------
-      // Iterate `looseFiles` (= dataTransfer.files) directly — same shape as
-      // the pre-handle implementation, no fragile index-alignment with
-      // `items` (which can include folders that don't appear in `files`).
-      // Match each file to its FileSystemFileHandle by file name when one
-      // is available; ties on duplicate names are rare for drag-drop.
-      const looseHandlesByName = new Map<string, FileSystemFileHandle>();
-      for (const h of resolvedHandles) {
-        if (h && h.kind === "file") {
-          looseHandlesByName.set(h.name, h as FileSystemFileHandle);
+      // Read from `looseFiles` (= dataTransfer.files): `items` can include
+      // folders that don't appear in `files`.
+      const supported = pairDropped(looseFiles, resolvedHandles, uriList).filter(
+        ({ file }) => acceptExt(extOf(file.name)),
+      );
+      // One file that can't be read must not take the others down with it.
+      const read = await Promise.allSettled(
+        supported.map(async ({ file, sourceUrl, handle }) => ({
+          file: await readDroppedFile(file, sourceUrl, handle),
+          handle,
+        })),
+      );
+      const parsed = read.flatMap((r) => {
+        if (r.status === "fulfilled") return [r.value];
+        console.warn("DropZone: failed to read a dropped file", r.reason);
+        return [];
+      });
+      if (parsed.length > 0) {
+        await addFiles(parsed.map((p) => p.file));
+        for (const { file, handle } of parsed) {
+          if (handle) sessionHandles.registerLoose(file.id, handle);
         }
-      }
-
-      if (looseFiles.length > 0) {
-        const supported = looseFiles.filter((f) => acceptExt(extOf(f.name)));
-        const parsed = await Promise.all(
-          supported.map((file) =>
-            readDroppedFile(
-              file,
-              uriMatch(uriList, file.name),
-              looseHandlesByName.get(file.name) ?? null,
-            ),
-          ),
-        );
-        if (parsed.length > 0) {
-          await addFiles(parsed);
-          for (const lf of parsed) {
-            const h = looseHandlesByName.get(lf.name);
-            if (h) sessionHandles.registerLoose(lf.id, h);
-          }
-          if (!firstActiveId) firstActiveId = parsed[0].id;
-        }
+        // Every dropped file gets a tab; nothing else in the window lists them.
+        if (parsed.length > 1) useShellUi.setState({ droppedSeveral: true });
+        await openTabs(parsed.map((p) => p.file.id));
+        if (!firstActiveId) firstActiveId = parsed[0]!.file.id;
       }
 
       if (firstActiveId) await setActive(firstActiveId);
@@ -218,7 +220,7 @@ export function DropZone() {
       window.removeEventListener("dragover", onDragOver);
       window.removeEventListener("drop", onDrop);
     };
-  }, [addFiles, addFolder, setActive]);
+  }, [addFiles, addFolder, setActive, openTabs]);
 
   if (!dragging) return null;
   return (
@@ -309,16 +311,6 @@ function readUriList(dt: DataTransfer | null): string[] {
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter((s) => s.startsWith("file://"));
-}
-
-function uriMatch(uris: string[], filename: string): string | undefined {
-  return uris.find((u) => {
-    try {
-      return decodeURIComponent(new URL(u).pathname.split("/").pop() ?? "") === filename;
-    } catch {
-      return false;
-    }
-  });
 }
 
 /**

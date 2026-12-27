@@ -26,7 +26,9 @@ interface TabInfo {
   pinned: boolean;
   preview: boolean;
 }
-interface ListedTab extends TabInfo {
+interface ListedTab extends Omit<TabInfo, "path"> {
+  path: string | null;
+  page: string | null;
   group: string;
   side: "left" | "right" | null;
 }
@@ -57,6 +59,10 @@ function groupLine(g: GroupInfo): string {
 
 const groupList = (d: GroupsData): string => [`Groups of ${d.project}:`, ...d.groups.map(groupLine)].join("\n");
 
+/** A tab of `tab list`: a page shows its name and "(page)". */
+const listedLine = (t: ListedTab): string =>
+  t.page === null ? tabLine({ ...t, path: t.path ?? "" }) : `${t.active ? "▸" : " "} ${t.page}  (page${t.pinned ? ", pinned" : ""})`;
+
 /** "▸ path", with "(pinned)" or "(preview)" after it when it is one. */
 const tabLine = (t: TabInfo): string => `${t.active ? "▸" : " "} ${t.path}${t.pinned ? "  (pinned)" : t.preview ? "  (preview)" : ""}`;
 
@@ -80,6 +86,7 @@ function groupCommand(name: string, summary: string, cmd: "group.open" | "group.
   return {
     name,
     summary,
+    runs: "starts",
     args: [GROUP_ARG],
     options: { project: PROJECT_OPTION },
     output: `${output} ${GROUPS_JSON}}.`,
@@ -95,6 +102,7 @@ function lockCommand(locked: boolean): CommandSpec {
   const word = locked ? "lock" : "unlock";
   return {
     name: `group ${word}`,
+    runs: "starts",
     summary: locked ? "Lock a group: it goes back to its saved tabs each time it is opened" : "Unlock a group; the tabs shown now are kept",
     args: [GROUP_ARG],
     options: { project: PROJECT_OPTION },
@@ -113,6 +121,7 @@ function pinCommand(pinned: boolean): CommandSpec {
   const word = pinned ? "pin" : "unpin";
   return {
     name: `tab ${word}`,
+    runs: "starts",
     summary: pinned ? "Pin a tab: it stays at the left and \"close others\" and \"close all\" keep it" : "Unpin a tab",
     args: [FILE_ARG],
     options: { project: PROJECT_OPTION },
@@ -129,6 +138,7 @@ function stepCommand(step: 1 | -1): CommandSpec {
   const word = step === 1 ? "next" : "previous";
   return {
     name: `tab ${word}`,
+    runs: "starts",
     summary: `Show the ${word} tab of the shown group`,
     options: { project: PROJECT_OPTION },
     details: [`After the ${step === 1 ? "last" : "first"} tab it goes round to the ${step === 1 ? "first" : "last"}.`],
@@ -143,9 +153,10 @@ function stepCommand(step: 1 | -1): CommandSpec {
 export const groupsCommands: CommandSpec[] = [
   {
     name: "group list",
+    runs: "reads",
     summary: "List a project's tab groups",
     args: [PROJECT_ARG],
-    details: ["Default is always number 1. ⌃1 … ⌃9 in the window go to groups 1 … 9."],
+    details: ["Default is always number 1. ⌃1 … ⌃9 or ⌥⌘1 … ⌥⌘9 in the window go to groups 1 … 9 (the Mac may keep ⌃1 for itself)."],
     output: `One group per line: ▸ before the shown one, number, name, tabs, locked. ${GROUPS_JSON}}.`,
     errors: [NO_PROJECT],
     examples: ["filemark group list", "filemark group list site --json"],
@@ -154,6 +165,7 @@ export const groupsCommands: CommandSpec[] = [
   },
   {
     name: "group show",
+    runs: "reads",
     summary: "List the files of a group",
     args: [GROUP_ARG],
     options: { project: PROJECT_OPTION },
@@ -166,6 +178,7 @@ export const groupsCommands: CommandSpec[] = [
   },
   {
     name: "group add",
+    runs: "starts",
     summary: "Make a tab group and show it",
     args: [{ name: "NAME", summary: "1 to 60 characters, not used by another group of the project (capitals don't count), not only a number." }],
     options: {
@@ -197,6 +210,7 @@ export const groupsCommands: CommandSpec[] = [
   ),
   {
     name: "group rename",
+    runs: "starts",
     summary: "Rename a group",
     args: [GROUP_ARG, { name: "NAME", summary: "The new name." }],
     options: { project: PROJECT_OPTION },
@@ -221,6 +235,7 @@ export const groupsCommands: CommandSpec[] = [
   ),
   {
     name: "group move",
+    runs: "starts",
     summary: "Move a group to another place in the list",
     args: [GROUP_ARG, { name: "POSITION", summary: "Its new number, 2 or more: Default is always 1." }],
     options: { project: PROJECT_OPTION },
@@ -235,6 +250,7 @@ export const groupsCommands: CommandSpec[] = [
   lockCommand(false),
   {
     name: "group save",
+    runs: "starts",
     summary: "Save the tabs shown now to the shown group",
     options: { project: PROJECT_OPTION },
     details: ["For a locked group: it gets these tabs back from now on. A group that is not locked saves itself."],
@@ -246,11 +262,16 @@ export const groupsCommands: CommandSpec[] = [
   },
   {
     name: "tab list",
+    runs: "reads",
     summary: "List a project's tabs",
     args: [PROJECT_ARG],
     options: { group: { ...GROUP_OPTION, summary: "Tabs of this group. Default: the shown group." } },
-    details: ["During side by side, the tabs of the group's active side: side show lists both."],
-    output: "The group (and side), then one path per line, ▸ before the one that is shown, (pinned) or (preview) after it. --json: [{path, active, pinned, preview, group (name), side (left, right, or null with one side)}].",
+    details: [
+      "During side by side, the tabs of the group's active side: side show lists both.",
+      "Help, Settings, Keyboard shortcuts, settings.jsonc and compare tabs (\"a.md ↔ b.md\") are tabs too, listed as pages: they are no files of the project.",
+    ],
+    output:
+      "The group (and side), then one tab per line, ▸ before the one that is shown, (pinned), (preview) or (page) after it. --json: [{path, page, active, pinned, preview, group (name), side (left, right, or null with one side)}]; page is the tab's name for Help, Settings, Keyboard shortcuts, settings.jsonc and compare tabs (path null, or settings.jsonc's own path), null for a file.",
     errors: [NO_PROJECT, NO_GROUP],
     examples: ["filemark tab list", "filemark tab list site --group Research --json"],
     request: (typed) => {
@@ -260,11 +281,12 @@ export const groupsCommands: CommandSpec[] = [
     render: (tabs: ListedTab[]) => {
       if (!tabs.length) return "No open tabs.";
       const head = `${tabs[0]!.group}${tabs[0]!.side ? `, ${tabs[0]!.side} side` : ""}:`;
-      return [head, ...tabs.map(tabLine)].join("\n");
+      return [head, ...tabs.map(listedLine)].join("\n");
     },
   },
   {
     name: "tab show",
+    runs: "starts",
     summary: "Show one of the open tabs, or any file in the preview tab",
     args: [FILE_ARG],
     options: {
@@ -287,6 +309,7 @@ export const groupsCommands: CommandSpec[] = [
   stepCommand(-1),
   {
     name: "tab close",
+    runs: "starts",
     summary: "Close a file's tab, or all, or all others",
     args: [{ ...FILE_ARG, optional: true }],
     options: {
@@ -299,8 +322,10 @@ export const groupsCommands: CommandSpec[] = [
       "Only the shown group changes: a file that is also in another group stays open there.",
       "Pinned tabs stay with --all, --others and --right.",
       "Closed tabs can come back with: filemark tab reopen",
+      "A tab with unsaved text closes without asking. The text is not saved and not lost: it stays kept, filemark file unsaved lists it, and it is there again when the file is opened.",
     ],
-    output: "Closed PATH, or with --all, --others or --right the tabs left. --json: {project, projectId, group, tabs: [{path, active, pinned, preview}]}, and path for one file.",
+    output:
+      "Closed PATH, or with --all, --others or --right the tabs left; then each closed file whose unsaved text is kept. --json: {project, projectId, group, tabs: [{path, active, pinned, preview}], unsavedKept: [paths]}, and path for one file.",
     errors: [NO_PROJECT, "The file has no open tab.", "Give a FILE, --all, --others or --right."],
     examples: ["filemark tab close docs/PLAN.md", "filemark tab close --others docs/PLAN.md", "filemark tab close --right", "filemark tab close --all --project site --json"],
     request(typed) {
@@ -316,10 +341,15 @@ export const groupsCommands: CommandSpec[] = [
       if (file === undefined) throw new UsageError("Give a FILE, --all or --others.");
       return { cmd: "tab.close", path: toPath(file), ...inProject(typed) };
     },
-    render: (data: TabsData & { path?: string }) => (data.path !== undefined ? `Closed ${short(data.path)}` : tabLines(data)),
+    render: (data: TabsData & { path?: string; unsavedKept: string[] }) =>
+      [
+        data.path !== undefined ? `Closed ${short(data.path)}` : tabLines(data),
+        ...data.unsavedKept.map((path) => `Not saved, and kept: ${short(path)}. filemark file unsaved lists it; it is there again when the file is opened.`),
+      ].join("\n"),
   },
   {
     name: "tab reopen",
+    runs: "window",
     summary: "Open the tab closed last in the shown group again",
     options: { project: PROJECT_OPTION },
     details: ["Each group has its own closed tabs. They are kept while the window is open, also through a reload."],
@@ -331,6 +361,7 @@ export const groupsCommands: CommandSpec[] = [
   },
   {
     name: "tab move",
+    runs: "starts",
     summary: "Move a tab to another place, or to another group",
     args: [FILE_ARG],
     options: {
@@ -355,6 +386,7 @@ export const groupsCommands: CommandSpec[] = [
   },
   {
     name: "tab add",
+    runs: "starts",
     summary: "Add a file as a tab without showing it",
     args: [FILE_ARG],
     options: { group: { ...GROUP_OPTION, summary: "The group to add it to. Default: the shown group." }, project: PROJECT_OPTION },
@@ -375,6 +407,7 @@ export const groupsCommands: CommandSpec[] = [
   },
   {
     name: "tab copy",
+    runs: "starts",
     summary: "Put a file in another group too",
     args: [FILE_ARG],
     options: { group: { ...GROUP_OPTION, summary: "The group to add it to." }, project: PROJECT_OPTION },
@@ -391,6 +424,7 @@ export const groupsCommands: CommandSpec[] = [
   },
   {
     name: "file unread",
+    runs: "reads",
     summary: "List a project's files that changed since they were last read",
     args: [PROJECT_ARG],
     details: [
@@ -405,6 +439,7 @@ export const groupsCommands: CommandSpec[] = [
   },
   {
     name: "file mark-read",
+    runs: "starts",
     summary: "Mark as read: the files given, or all files of a project (Mark all as read)",
     args: [{ name: "FILE", summary: "Files to mark. Left out: every file of the project.", optional: true, many: true }],
     options: { project: PROJECT_OPTION },

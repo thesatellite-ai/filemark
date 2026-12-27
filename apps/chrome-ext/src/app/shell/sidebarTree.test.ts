@@ -28,6 +28,16 @@ describe("sidebar tree", () => {
     expect(lines(tree)).not.toContain("  sub"); // left empty, so gone
   });
 
+  it("keeps empty folders the host names, also when their last file goes", () => {
+    const tree = new FolderTree(true);
+    tree.update(["docs/a.md", "b.md"].map(file), ["empty", "docs/new/deeper"]);
+    expect(lines(tree)).toEqual(["docs", "  new", "    deeper", "  a.md", "empty", "b.md"]);
+    tree.update(["b.md"].map(file), ["empty", "docs/new/deeper"]);
+    expect(lines(tree)).toEqual(["docs", "  new", "    deeper", "empty", "b.md"]);
+    tree.update(["b.md"].map(file), []);
+    expect(lines(tree)).toEqual(["b.md"]);
+  });
+
   it("the same files leave the tree as it is", () => {
     const tree = new FolderTree(true);
     tree.update(paths.map(file));

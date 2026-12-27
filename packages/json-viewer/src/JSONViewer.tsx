@@ -9,7 +9,7 @@ import { darkTheme } from "@uiw/react-json-view/dark";
 import { lightTheme } from "@uiw/react-json-view/light";
 import { monokaiTheme } from "@uiw/react-json-view/monokai";
 import { gruvboxTheme } from "@uiw/react-json-view/gruvbox";
-import { FIND_OPEN_ATTR, FIND_OPEN_EVENT, useThemeOptional, type ViewerProps } from "@filemark/core";
+import { FIND_OPEN_ATTR, FIND_OPEN_EVENT, isDarkTheme, useThemeOptional, type ViewerProps } from "@filemark/core";
 import { parseJSON } from "./parse";
 import { JSONErrorBoundary } from "./ErrorBoundary";
 
@@ -107,11 +107,8 @@ export function jsonViewTheme(
   appMode: string | undefined
 ): JsonThemeId {
   if (theme && theme !== "auto") return theme;
-  return appMode && DARK_MODES.has(appMode) ? "githubDark" : "classic";
+  return isDarkTheme(appMode) ? "githubDark" : "classic";
 }
-
-/** App themes with a dark page: the dark theme and the neon example theme. */
-const DARK_MODES = new Set(["dark", "neon"]);
 
 /**
  * JSON / JSONC viewer.

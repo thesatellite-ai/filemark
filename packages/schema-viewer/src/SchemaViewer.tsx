@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ViewerProps } from "@filemark/core";
-import { Mermaid, CodeBlock } from "@filemark/mdx";
+import { Mermaid, CodeBlock, withTypeDetails } from "@filemark/mdx";
 
 /**
  * Database schema viewer.
@@ -41,7 +41,7 @@ export function SchemaViewer({ content, file }: ViewerProps) {
           });
           return;
         }
-        const mermaid = exportMod.exportDiagramToMermaid(diagram);
+        const mermaid = exportMod.exportDiagramToMermaid(withTypeDetails(diagram));
         setState({
           phase: "ready",
           mermaid,

@@ -6,11 +6,13 @@ import { Button } from "@/components/ui/button";
 import type { PaneSide, Split } from "../../shared/contract";
 import { MENU_COMMANDS as MENU } from "../../shared/menuCommands";
 import { commandById, runCommand, titleOf, type Command } from "./commands";
+import { appViewOfId } from "../../shared/pages";
 import { useGroups } from "./groupState";
 import { keysOf } from "./keys";
 import { savedScroll } from "./library";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { activeSide, isSwapping, useSplit } from "./split";
+import { moveId, type AddressMove } from "../../shared/rekey";
 
 /**
  * Back and Forward: the places you were, file and scroll position, whatever
@@ -121,7 +123,7 @@ function target(step: 1 | -1): number | null {
   const h = historyOf();
   const { files } = useLibrary.getState();
   // An open tab of a deleted file stays in the library, marked missing.
-  const shows = (id: string): boolean => files[id] !== undefined && !files[id].missing;
+  const shows = (id: string): boolean => (files[id] !== undefined && !files[id].missing) || appViewOfId(id) !== null;
   for (let i = h.at + step; i >= 0 && i < h.places.length; i += step) if (shows(h.places[i]!.fileId)) return i;
   return null;
 }
@@ -220,6 +222,17 @@ function sideClosed(was: Split): void {
     moving = true;
     queueMicrotask(() => (moving = false));
   }
+  changed();
+}
+
+/**
+ * Places in files Filemark renamed or moved take the new name. The active
+ * file changes its id right after: that is no step.
+ */
+export function followHistory(moves: AddressMove[]): void {
+  for (const h of histories.values()) for (const place of h.places) place.fileId = moveId(place.fileId, moves);
+  moving = true;
+  queueMicrotask(() => (moving = false));
   changed();
 }
 

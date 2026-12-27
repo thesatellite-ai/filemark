@@ -3,11 +3,12 @@ import type { CoreRequest, CoreWindowRequest } from "./core";
 import type { GroupRequest, GroupWindowRequest } from "./groups";
 import type { FindRequest, FindWindowRequest } from "./find";
 import type { LinksRequest, LinksWindowRequest } from "./links";
+import type { EditRequest, EditWindowRequest } from "./edit";
 
 /** CLI -> main, one JSON object per line over the local socket.
  *  `project` accepts an id, a name or a path inside the project. */
-export type CliRequest = CoreRequest | GroupRequest | ContentRequest | LinksRequest | FindRequest;
+export type CliRequest = CoreRequest | GroupRequest | ContentRequest | LinksRequest | FindRequest | EditRequest;
 
 /** Main -> window, for what only the window knows or can do. It answers with
  *  the data, or an error that is passed on to the command line as it is. */
-export type WindowRequest = CoreWindowRequest | GroupWindowRequest | ContentWindowRequest | FindWindowRequest | LinksWindowRequest;
+export type WindowRequest = CoreWindowRequest | GroupWindowRequest | ContentWindowRequest | FindWindowRequest | LinksWindowRequest | EditWindowRequest;

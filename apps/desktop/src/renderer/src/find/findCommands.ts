@@ -2,7 +2,7 @@ import { useLibrary } from "@/app/store";
 import type { Command } from "../commands";
 import type { Choice, ListPage } from "../palette";
 import { openFind, step, useFind } from "./findInPage";
-import { closePanel, folderName, hasResults, openFolderSearch, openPanel, stepResult, useSearchPanel } from "./panel";
+import { closePanel, folderName, hasResults, openFolderSearch, openPanel, stepResult, toggleFoldAll, toggleTree, useSearchPanel } from "./panel";
 
 const hasFile = (): boolean => useLibrary.getState().activeFileId !== null;
 
@@ -65,6 +65,8 @@ export const FIND_COMMANDS: Command[] = [
     page: searchFolderPage,
   },
   { id: "close-search-panel", title: "Close the search panel", group: "File", keywords: ["hide", "results"], when: () => useSearchPanel.getState().open, run: closePanel },
+  { id: "toggle-search-tree", title: "Search results: list or tree", group: "File", keywords: ["view", "folders", "panel"], when: () => useSearchPanel.getState().open, run: toggleTree },
+  { id: "fold-results", title: "Search results: fold or unfold all", group: "File", keywords: ["collapse", "expand", "panel"], when: () => useSearchPanel.getState().open && hasResults(), run: toggleFoldAll },
   { id: "next-result", title: "Next search result", group: "File", codes: ["F4"], repeats: true, when: hasResults, run: () => stepResult(1) },
   { id: "previous-result", title: "Previous search result", group: "File", codes: ["Shift+F4"], repeats: true, when: hasResults, run: () => stepResult(-1) },
 ];

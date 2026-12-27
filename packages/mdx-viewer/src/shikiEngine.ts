@@ -8,9 +8,9 @@
  * Engine: the JavaScript regex engine (not WASM Oniguruma) — keeps us off
  * `wasm-unsafe-eval` in the MV3 extension CSP.
  *
- * ⚠️ shiki MUST stay >= 4.3.0 — DO NOT DOWNGRADE. shiki <= 2.5's JS engine
- * backtracked infinitely on far more common Go code. The worker deadline is the
- * real guard now, but an older engine would turn many more blocks plain.
+ * ⚠️ shiki MUST stay >= 4.8.2 — DO NOT DOWNGRADE. Older versions backtracked
+ * without end on ordinary Go code (4.3 on one-line structs, <= 2.5 on far more).
+ * The worker deadline is the real guard, but those blocks would turn plain again.
  */
 
 import type { HighlighterCore } from "shiki/core";

@@ -1,3 +1,12 @@
 packages:
   - "apps/*"
   - "packages/*"
+
+# Which packages may run their own install script. esbuild's puts its program in
+# place of a slower wrapper. sharp's and workerd's only check what is already
+# downloaded, and electron-winstaller's is for making Windows installers.
+allowBuilds:
+  electron-winstaller: false
+  esbuild: true
+  sharp: false
+  workerd: false

@@ -52,6 +52,7 @@ export type CoreRequest =
   | { cmd: "window.settings"; project: string; section?: string; background: boolean }
   | { cmd: "app.data-folder"; show: boolean }
   | { cmd: "app.quit" }
+  | { cmd: "app.start" }
   /** Every palette entry of the project's window. */
   | { cmd: "commands"; project: string }
   /** `choices`: list what it accepts after `values`, without running it. */

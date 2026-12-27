@@ -19,7 +19,9 @@ export type ShortcutId =
   | "nextTab"
   | "prevTab"
   | "closeTab"
-  | "jumpToTab";
+  | "jumpToTab"
+  | "groupKeysCtrl"
+  | "groupKeysAltCmd";
 
 export const ALL_SHORTCUTS: Array<{
   id: ShortcutId;
@@ -31,6 +33,9 @@ export const ALL_SHORTCUTS: Array<{
    *  handler (jumpToTab matches the Digit1–Digit9 range, not a single
    *  code). Modifier combos use a "Mod+<code>" string. */
   defaultCode: string | null;
+  /** Shown only where the host describes it in `text.shortcuts`: the
+   *  extension has no tab groups. */
+  hostOnly?: true;
 }> = [
   { id: "search", label: "Search", chord: "⌘K", defaultCode: "Mod+KeyK", description: "Open search palette" },
   { id: "toggleSidebar", label: "Toggle sidebar", chord: "⌘B", defaultCode: "Mod+KeyB", description: "Show / hide the library sidebar" },
@@ -43,7 +48,13 @@ export const ALL_SHORTCUTS: Array<{
   { id: "closeTab", label: "Close tab", chord: "X", defaultCode: "KeyX", description: "Close the active tab. Plain key — ⌘W closes the Chrome tab, not ours." },
   { id: "jumpToTab", label: "Jump to tab 1–9", chord: "1…9", defaultCode: null, description: "Activate the tab at that position. Bare digit keys — modifier combos conflict with Chrome." },
   { id: "focusFilter", label: "Focus filter", chord: "/", defaultCode: "Slash", description: "Focus the first visible folder filter" },
+  { id: "groupKeysCtrl", label: "Go to tab group 1–9", chord: "⌃1…⌃9", defaultCode: null, hostOnly: true, description: "Show the tab group at that number." },
+  { id: "groupKeysAltCmd", label: "Go to tab group 1–9 (second keys)", chord: "⌥⌘1…⌥⌘9", defaultCode: null, hostOnly: true, description: "Show the tab group at that number." },
 ];
+
+/** The shortcuts this host has. */
+export const shortcutsHere = (): typeof ALL_SHORTCUTS =>
+  ALL_SHORTCUTS.filter((s) => !s.hostOnly || getHost().text.shortcuts?.[s.id] !== undefined);
 
 export const ALL_FORMATS = [
   "md",
@@ -85,6 +96,8 @@ export interface Settings {
     previewTabs: boolean;
     /** The tree opens to the shown file and marks it. Desktop app only. */
     followFile: boolean;
+    /** Asks before files go to the Trash. Only where the host can delete (the desktop app). */
+    askBeforeTrash: boolean;
   };
   /** The line above the document: folder › directory › file › heading.
    *  Only where the host draws it (the desktop app). */
@@ -134,13 +147,40 @@ export interface Settings {
   /** True once a stored JSON theme "classic" was moved to "auto" (see
    *  mergeSettings). Saved with the settings, so it happens only once. */
   jsonThemeMoved: boolean;
+
+  /** The text editor. Only where the host has one (the desktop app). */
+  editor: EditorSettings;
 }
+
+/** When the editor saves by itself: never, after a pause in typing, or on leaving the file. */
+export const AUTO_SAVE = ["off", "pause", "leave"] as const;
+/** Which spaces and tabs the editor draws as dots and arrows. */
+export const WHITESPACE = ["none", "selection", "all"] as const;
+
+export interface EditorSettings {
+  fontSize: number;
+  wordWrap: boolean;
+  minimap: boolean;
+  whitespace: (typeof WHITESPACE)[number];
+  /** Used where the file itself does not show how far it indents. */
+  tabSize: number;
+  autoSave: (typeof AUTO_SAVE)[number];
+  /** The pause, for `autoSave` "pause". */
+  autoSaveMs: number;
+}
+
+export const EDITOR_RANGES = {
+  fontSize: { min: 9, max: 32, step: 1 },
+  tabSize: { min: 1, max: 8, step: 1 },
+  autoSaveMs: { min: 200, max: 10000, step: 100 },
+};
 
 export const DEFAULT_SETTINGS: Settings = {
   sidebar: {
     foldersFirst: true,
     previewTabs: true,
     followFile: true,
+    askBeforeTrash: true,
   },
   breadcrumbs: true,
   formats: {
@@ -176,6 +216,7 @@ export const DEFAULT_SETTINGS: Settings = {
   allShortcutsDisabled: false,
   siteRules: [],
   jsonThemeMoved: true,
+  editor: { fontSize: 13, wordWrap: true, minimap: false, whitespace: "selection", tabSize: 2, autoSave: "off", autoSaveMs: 1000 },
 };
 
 interface SettingsStore {
@@ -208,6 +249,7 @@ export function mergeSettings(stored: Partial<Settings> | null | undefined): Set
     allShortcutsDisabled: s.allShortcutsDisabled ?? false,
     siteRules: Array.isArray(s.siteRules) ? s.siteRules : [],
     jsonThemeMoved: true,
+    editor: { ...DEFAULT_SETTINGS.editor, ...(s.editor ?? {}) },
   };
 }
 

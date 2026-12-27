@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Mermaid } from "./Mermaid";
+import { withTypeDetails } from "./schemaTypes";
 
 /**
  * Inline schema block inside markdown / MDX. Triggered by fences:
@@ -56,7 +57,7 @@ export function SchemaBlock({
           });
           return;
         }
-        const mermaid = exp.exportDiagramToMermaid(diagram);
+        const mermaid = exp.exportDiagramToMermaid(withTypeDetails(diagram));
         setState({ phase: "ready", mermaid });
       } catch (e) {
         if (cancelled) return;

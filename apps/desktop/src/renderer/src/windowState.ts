@@ -12,26 +12,49 @@ export type HelpTopic = (typeof HELP_TOPICS)[number];
 export type Overlay =
   /** Without a page it shows the commands. */
   | { kind: "palette"; page?: Page }
-  | { kind: "new-project" }
+  | { kind: "new-project" };
+
+/** Settings and Help: tabs in a project window, see pages.tsx. */
+export type PageRequest =
   /** With a shortcut, Settings shows that key ready to take a new one. */
   | { kind: "settings"; section?: SectionId; shortcut?: ShortcutId }
+  /** The topic "shortcuts" is a page of its own. */
   | { kind: "help"; topic?: HelpTopic };
+
+const isPageRequest = (shown: Overlay | PageRequest): shown is PageRequest => shown.kind === "settings" || shown.kind === "help";
+
+let openPage: (request: PageRequest) => void = () => {};
+
+/** pages.tsx opens Settings and Help where they go. */
+export function handlePages(open: (request: PageRequest) => void): void {
+  openPage = open;
+}
 
 interface WindowState {
   project: Project | null;
   /** Goes up when any project was added, renamed, removed, opened or closed. */
   projectsRev: number;
   overlay: Overlay | null;
+  /** The latest message, for those who watch what a command said. */
   notice: string | null;
-  show(overlay: Overlay): void;
+  /** Every message still on screen, oldest first: a later one never hides an earlier one. */
+  notices: Notice[];
+  /** Shows a popup, or opens Settings or Help. */
+  show(shown: Overlay | PageRequest): void;
   closeOverlay(): void;
   /** A short message at the bottom of the window. */
   notify(text: string): void;
-  dismissNotice(): void;
+  /** Without an id, closes them all. */
+  dismissNotice(id?: number): void;
+}
+
+export interface Notice {
+  id: number;
+  text: string;
 }
 
 const NOTICE_MS = 6000;
-let noticeTimer = 0;
+let lastNotice = 0;
 
 /** State of this window that the extension's shell doesn't know about. */
 export const useWindow = create<WindowState>((set) => ({
@@ -39,17 +62,26 @@ export const useWindow = create<WindowState>((set) => ({
   projectsRev: 0,
   overlay: null,
   notice: null,
-  show(overlay) {
+  notices: [],
+  show(shown) {
     useShellUi.setState({ searchOpen: false });
-    set({ overlay });
+    if (!isPageRequest(shown)) return set({ overlay: shown });
+    set({ overlay: null });
+    openPage(shown);
   },
   closeOverlay: () => set({ overlay: null }),
   notify(notice) {
-    window.clearTimeout(noticeTimer);
-    noticeTimer = window.setTimeout(() => set({ notice: null }), NOTICE_MS);
-    set({ notice });
+    const id = ++lastNotice;
+    // The same words again move to the end instead of showing twice.
+    set((s) => ({ notice, notices: [...s.notices.filter((n) => n.text !== notice), { id, text: notice }] }));
+    window.setTimeout(() => useWindow.getState().dismissNotice(id), NOTICE_MS);
   },
-  dismissNotice: () => set({ notice: null }),
+  dismissNotice: (id) =>
+    set((s) => {
+      const notices = id === undefined ? [] : s.notices.filter((n) => n.id !== id);
+      // `notice` changes only on a new message, so a watcher never takes an old one for new.
+      return { notices, notice: notices.length ? s.notice : null };
+    }),
 }));
 
 useShellUi.subscribe((now, before) => {

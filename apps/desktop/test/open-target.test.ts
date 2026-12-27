@@ -88,6 +88,7 @@ test("app data-folder and status are answered without starting the app", () => {
   assert.match(render("status", { running: false, log: "/x/filemark.log" }), /^Filemark is not running\.\nLog: \/x\/filemark\.log$/);
   assert.equal(render("app quit", { quitting: false }), "Filemark is not running.");
   // Both answer this way when the app is not running, instead of starting it.
-  assert.deepEqual(specOf("status")!.notRunning!(), { running: false, log: folder.log });
+  const status = specOf("status")!.notRunning!() as { running: boolean; log: string; settings: { path: string } };
+  assert.deepEqual([status.running, status.log, status.settings.path], [false, folder.log, join(folder.path, "settings.jsonc")]);
   assert.deepEqual(specOf("app quit")!.notRunning!(), { quitting: false });
 });

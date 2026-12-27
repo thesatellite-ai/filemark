@@ -51,6 +51,15 @@
   overflow-wrap: break-word;
 }
 .fv-mdx-body > :first-child { margin-top: 0; }
+/* A long document: blocks not drawn yet are laid out only near the screen.
+   Drawn ones are laid out as usual; printing lays out all of them.
+   See drawLazyBlocks in @filemark/core. */
+@media screen {
+  .fv-mdx-body[data-fv-lazy] > :not([data-fv-drawn]) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 80px;
+  }
+}
 .fv-mdx-body h1,
 .fv-mdx-body h2,
 .fv-mdx-body h3,
@@ -183,10 +192,10 @@
   color: var(--fm-prose-link-color-hover, #1d4ed8);
   text-decoration-thickness: 2px;
 }
-[data-theme="dark"] .fv-mdx-body a:not([class]) {
+:is([data-theme="dark"], [data-theme="neon"]) .fv-mdx-body a:not([class]) {
   color: var(--fm-prose-link-color, #60a5fa);
 }
-[data-theme="dark"] .fv-mdx-body a:not([class]):hover {
+:is([data-theme="dark"], [data-theme="neon"]) .fv-mdx-body a:not([class]):hover {
   color: var(--fm-prose-link-color-hover, #93c5fd);
 }
 .fv-mdx-body img {
@@ -286,7 +295,7 @@
   color: var(--fm-tone-danger, var(--destructive));
   border-color: color-mix(in oklab, var(--fm-tone-danger, var(--destructive)) 35%, transparent);
 }
-[data-theme="dark"] .fv-chip--danger {
+:is([data-theme="dark"], [data-theme="neon"]) .fv-chip--danger {
   color: var(--fm-tone-danger-dark, oklch(0.75 0.18 25));
 }
 .fv-chip--warn {
@@ -294,7 +303,7 @@
   color: color-mix(in oklab, var(--fm-tone-warn, oklch(0.82 0.17 85)) 80%, black);
   border-color: color-mix(in oklab, var(--fm-tone-warn, oklch(0.82 0.17 85)) 35%, transparent);
 }
-[data-theme="dark"] .fv-chip--warn {
+:is([data-theme="dark"], [data-theme="neon"]) .fv-chip--warn {
   color: var(--fm-tone-warn-dark, oklch(0.8 0.15 85));
 }
 .fv-chip--info {
@@ -302,7 +311,7 @@
   color: color-mix(in oklab, var(--fm-tone-info, oklch(0.7 0.16 240)) 80%, black);
   border-color: color-mix(in oklab, var(--fm-tone-info, oklch(0.7 0.16 240)) 35%, transparent);
 }
-[data-theme="dark"] .fv-chip--info {
+:is([data-theme="dark"], [data-theme="neon"]) .fv-chip--info {
   color: var(--fm-tone-info-dark, oklch(0.78 0.15 240));
 }
 .fv-chip--success {
@@ -310,7 +319,7 @@
   color: color-mix(in oklab, var(--fm-tone-success, oklch(0.7 0.15 160)) 80%, black);
   border-color: color-mix(in oklab, var(--fm-tone-success, oklch(0.7 0.15 160)) 35%, transparent);
 }
-[data-theme="dark"] .fv-chip--success {
+:is([data-theme="dark"], [data-theme="neon"]) .fv-chip--success {
   color: var(--fm-tone-success-dark, oklch(0.8 0.15 160));
 }
 .fv-chip--owner {
@@ -318,7 +327,7 @@
   color: color-mix(in oklab, var(--fm-tone-owner, oklch(0.7 0.17 290)) 80%, black);
   border-color: color-mix(in oklab, var(--fm-tone-owner, oklch(0.7 0.17 290)) 35%, transparent);
 }
-[data-theme="dark"] .fv-chip--owner {
+:is([data-theme="dark"], [data-theme="neon"]) .fv-chip--owner {
   color: var(--fm-tone-owner-dark, oklch(0.8 0.13 290));
 }
 .fv-chip--tag { background: transparent; }

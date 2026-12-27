@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Project, ProjectFolder, ProjectSession } from "../shared/contract";
 import { realPath } from "./match";
+import { SettingsFile } from "./settingsFile";
 import { StateFile } from "./stateFile";
 import { dropFolder, emptySession, readSession, writeSession } from "./tabGroups";
 
@@ -57,13 +58,22 @@ export class AppState {
   /** Called when projects or their folders are added, renamed or removed. */
   onProjectsChanged: () => void = () => {};
 
+  /** Called when settings.jsonc gives other values or other problems. */
+  onSettingsChanged: (parts: ("theme" | "settings")[]) => void = () => {};
+  private settingsFile: SettingsFile | null = null;
+
   /** No projects file yet: Filemark was never used with this home. */
   readonly isNew: boolean;
 
-  constructor(readonly home: string) {
-    mkdirSync(home, { recursive: true, mode: 0o700 });
+  /** `readOnly`: for the filemark command with the app closed; it reads the
+   *  stored files and never writes one (see StateFile). */
+  constructor(
+    readonly home: string,
+    private readonly readOnly = false,
+  ) {
+    if (!readOnly) mkdirSync(home, { recursive: true, mode: 0o700 });
     this.isNew = !existsSync(join(home, "projects.json"));
-    this.projectsFile = new StateFile<ProjectsFile>(join(home, "projects.json"), { version: 1, projects: [], open: [], unread: [] }, readProjects, writeProjects);
+    this.projectsFile = new StateFile<ProjectsFile>(join(home, "projects.json"), { version: 1, projects: [], open: [], unread: [] }, readProjects, writeProjects, readOnly);
   }
 
   get projects(): Project[] {
@@ -140,21 +150,32 @@ export class AppState {
   session(projectId: string): StateFile<ProjectSession> {
     let file = this.sessions.get(projectId);
     if (!file) {
-      file = new StateFile(join(this.home, "sessions", `${projectId}.json`), emptySession(), readSession, writeSession);
+      file = new StateFile(join(this.home, "sessions", `${projectId}.json`), emptySession(), readSession, writeSession, this.readOnly);
       this.sessions.set(projectId, file);
     }
     return file;
   }
 
   /** Stored values for one project, or the shared ones when id is null. */
+  /** The settings, kept in settings.jsonc; read (and moved from 0.1.1) on first use. */
+  get settings(): SettingsFile {
+    this.settingsFile ??= new SettingsFile(this.home, (parts) => this.onSettingsChanged(parts), this.readOnly);
+    return this.settingsFile;
+  }
+
   shelf(projectId: string | null): StateFile<Shelf> {
     const name = projectId ?? "global";
     let file = this.shelves.get(name);
     if (!file) {
-      file = new StateFile(join(this.home, "storage", `${name}.json`), Object.create(null) as Shelf, parseShelf);
+      file = new StateFile(join(this.home, "storage", `${name}.json`), Object.create(null) as Shelf, parseShelf, undefined, this.readOnly);
       this.shelves.set(name, file);
     }
     return file;
+  }
+
+  /** Stops watching settings.jsonc, when the app quits. */
+  close(): void {
+    this.settingsFile?.close();
   }
 
   flush(): void {

@@ -19,7 +19,11 @@ export const TEST_ANSWER_ENV = "FILEMARK_TEST_ANSWER";
 /** In headless mode: one JSON line {at, action, value} for each thing that
  *  would have reached the Mac, in the state home. */
 export const OUTSIDE_FILE = "outside.jsonl";
-export type OutsideAction = "clipboard" | "browser" | "finder" | "editor" | "full-screen" | "dev-tools" | "error-box" | "notice-box" | "paste" | "context-menu" | "on-screen" | "menu" | PageDialog;
+/** In headless mode, what goes to the Trash goes here in the state home instead. */
+export const TEST_TRASH = "test-trash";
+/** In the home: notes on file changes in progress, settled at the next start (main/edit/journal.ts). */
+export const JOURNAL_DIR = "journal";
+export type OutsideAction = "clipboard" | "browser" | "finder" | "editor" | "full-screen" | "dev-tools" | "error-box" | "notice-box" | "paste" | "context-menu" | "on-screen" | "menu" | "trash" | "terminal" | "open-with" | "share" | PageDialog;
 
 export function stateHome(env: NodeJS.ProcessEnv, home: string): string {
   return env.FILEMARK_HOME || join(home, "Library", "Application Support", "Filemark");

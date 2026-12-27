@@ -7,6 +7,9 @@ import { useSettings } from "@/app/settings";
 import { useLibrary } from "@/app/store";
 import { revealFolded, useReadingHeading } from "../reading";
 import { headingLevel, pageOf, shownPage } from "../reading/page";
+import type { TreeTarget } from "@/app/host/treeFiles";
+import { TreeMenu } from "@/app/shell/tree/TreeMenu";
+import { menuFor } from "../tree/fileTree";
 import { entriesOf, filterEntries, folderName, hiddenDirs, isPart, parentOf, partsOf, placeOf, type Entry, type Part, type Place } from "./crumbs";
 
 /** Asks the shown breadcrumbs to take the keyboard (the palette command). */
@@ -49,6 +52,14 @@ function headingsOf(fileId: string, box: HTMLElement | null | undefined): HTMLEl
   return [...page.body.children].filter((el): el is HTMLElement => headingLevel(el) > 0);
 }
 
+/** The file or folder a part stands for, for its file actions menu. */
+function targetOfPart(part: Part): TreeTarget | null {
+  if (!getHost().sidebar?.files) return null;
+  if (part.kind === "folder") return { kind: "folder", folderId: part.folder.id, path: "" };
+  if (part.kind === "dir") return { kind: "folder", folderId: part.folderId, path: part.dir };
+  return part.file.folderId ? { kind: "file", folderId: part.file.folderId, path: part.file.path } : null;
+}
+
 function openFile(id: string): void {
   const parts = getHost().sidebar;
   if (parts) parts.open(id, "preview");
@@ -82,6 +93,8 @@ export function Breadcrumbs({ fileId, box }: { fileId: string | null; box?: HTML
   // Every directory hidden and still too long: the file and heading names shrink.
   const [squeeze, setSqueeze] = useState(false);
   const [menu, setMenu] = useState<Menu | null>(null);
+  // The file actions menu of a part (right-click, ⇧F10), where the host has them.
+  const [actions, setActions] = useState<{ x: number; y: number; target: TreeTarget; label: string; back: HTMLElement } | null>(null);
 
   const parts = useMemo(() => (file ? partsOf(file, folders) : []), [file, folders]);
   const dirs = useMemo(() => parts.filter((p): p is DirPart => p.kind === "dir"), [parts]);
@@ -251,7 +264,24 @@ export function Breadcrumbs({ fileId, box }: { fileId: string | null; box?: HTML
                 aria-haspopup="listbox"
                 aria-expanded={menu?.at === i}
                 onClick={() => (menu?.at === i ? setMenu(null) : open(i))}
-                onKeyDown={(e) => onPartKey(e, i)}
+                onContextMenu={(e) => {
+                  const target = d.kind === "part" ? targetOfPart(d.part) : null;
+                  if (!target) return;
+                  e.preventDefault();
+                  setMenu(null);
+                  setActions({ x: e.clientX, y: e.clientY, target, label, back: e.currentTarget });
+                }}
+                onKeyDown={(e) => {
+                  // ⇧F10 or the menu key: the same menu as a right-click.
+                  const target = d.kind === "part" ? targetOfPart(d.part) : null;
+                  if (target && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
+                    e.preventDefault();
+                    const box = e.currentTarget.getBoundingClientRect();
+                    setMenu(null);
+                    return setActions({ x: box.left, y: box.bottom, target, label, back: e.currentTarget });
+                  }
+                  onPartKey(e, i);
+                }}
                 className={cn(
                   "hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 flex min-w-0 max-w-[16rem] items-center gap-1 rounded-sm px-1 py-0.5 outline-none focus-visible:ring-2",
                   last || menu?.at === i ? "text-foreground" : "text-muted-foreground",
@@ -265,6 +295,9 @@ export function Breadcrumbs({ fileId, box }: { fileId: string | null; box?: HTML
           );
         })}
       </nav>
+      {actions && (
+        <TreeMenu x={actions.x} y={actions.y} groups={menuFor(actions.target, "crumb")} title={actions.label} back={actions.back} onClose={() => setActions(null)} />
+      )}
       {menu && (
         <div
           className="bg-popover text-popover-foreground absolute top-full z-30 mt-0.5 flex w-72 flex-col rounded-md border shadow-md"
@@ -298,7 +331,7 @@ export function Breadcrumbs({ fileId, box }: { fileId: string | null; box?: HTML
                   onClick={() => choose(row)}
                   onMouseMove={() => i !== menu.cursor && setMenu({ ...menu, cursor: i })}
                   className={cn(
-                    "flex h-6 cursor-default items-center gap-1.5 px-2 text-[12px]",
+                    "flex h-[22px] cursor-default items-center gap-1.5 px-2 text-[12px]",
                     i === menu.cursor && "bg-accent text-accent-foreground",
                     "current" in row && row.current && "font-semibold",
                   )}

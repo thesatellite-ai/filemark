@@ -15,6 +15,7 @@ export const FEATURE_AREAS = [
   "Links",
   "Finding",
   "Reading",
+  "Editing",
   "Side by side",
   "Tasks",
   "Notes",

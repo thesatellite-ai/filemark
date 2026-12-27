@@ -1291,7 +1291,7 @@
 
 
 /* ---- filemark: bind theme to [data-theme], not the OS (see header) ---- */
-[data-theme="light"] .markdown-body {
+[data-theme]:not([data-theme="dark"], [data-theme="neon"]) .markdown-body {
     /*light */
     color-scheme: light;
     --fgColor-danger: #d1242f;
@@ -1346,7 +1346,7 @@
     --borderColor-neutral-muted: var(--borderColor-muted);
 }
 
-[data-theme="dark"] .markdown-body {
+:is([data-theme="dark"], [data-theme="neon"]) .markdown-body {
     /*dark */
     color-scheme: dark;
     --fgColor-accent: #4493f8;
@@ -1430,10 +1430,10 @@
     --fv-github-canvas: #0d1117;
   }
 }
-[data-theme="light"] .fv-github-root {
+[data-theme]:not([data-theme="dark"], [data-theme="neon"]) .fv-github-root {
   --fv-github-canvas: #ffffff;
 }
-[data-theme="dark"] .fv-github-root {
+:is([data-theme="dark"], [data-theme="neon"]) .fv-github-root {
   --fv-github-canvas: #0d1117;
 }
 

@@ -1,25 +1,14 @@
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import type { Settings } from "../../../../chrome-ext/src/app/settings";
-import { readStored } from "../../main/settings";
+import { readSettingsFile } from "../../main/settingsFile";
 import { stateHome } from "../../shared/paths";
 import { FEATURE_AREAS, FEATURES, type Feature } from "../../shared/features";
 import { COMMAND_TABLE, placeKeys, shortcutList, userKeys, type ShortcutListRow } from "../../shared/features/keys";
 import { keyOrText } from "../../shared/features/search";
 import type { CommandSpec, Typed } from "../spec";
 
-/** The user's settings as the app saved them; the defaults when there are none. */
-function savedSettings(): Settings {
-  const file = join(stateHome(process.env, homedir()), "storage", "global.json");
-  let shelf: Record<string, unknown> = {};
-  try {
-    shelf = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-  } catch {
-    /* not saved yet, or unreadable: the app would start from the defaults too */
-  }
-  return readStored(shelf).settings;
-}
+/** The user's settings as settings.jsonc has them; the defaults when there are none. */
+const savedSettings = (): Settings => readSettingsFile(stateHome(process.env, homedir())).stored.settings;
 
 interface KeyInfo {
   keys: string[];
@@ -134,6 +123,7 @@ const TEXT_ARG = { name: "TEXT", summary: "Words or keys to look for, such as gr
 export const helpCommands: CommandSpec[] = [
   {
     name: "features",
+    runs: "reads",
     summary: "List every feature of the app, and how to use it by mouse, key and command line",
     args: [TEXT_ARG],
     details: [
@@ -148,6 +138,7 @@ export const helpCommands: CommandSpec[] = [
   },
   {
     name: "shortcuts",
+    runs: "reads",
     summary: "List every keyboard shortcut, with the keys you changed in Settings",
     args: [TEXT_ARG],
     details: [

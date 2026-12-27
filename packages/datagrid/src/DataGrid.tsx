@@ -8,7 +8,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
-  type AggregationFnOption,
   type ColumnDef,
   type ColumnFiltersState,
   type ColumnSizingState,
@@ -16,14 +15,34 @@ import {
   type GroupingState,
   type RowSelectionState,
   type SortingState,
-  type VisibilityState,
+  type ColumnVisibilityState,
+  aggregationFn_count,
+  aggregationFn_max,
+  aggregationFn_mean,
+  aggregationFn_min,
+  aggregationFn_sum,
+  aggregationFn_uniqueCount,
+  columnFilteringFeature,
+  columnGroupingFeature,
+  columnOrderingFeature,
+  columnResizingFeature,
+  columnSizingFeature,
+  columnVisibilityFeature,
+  createExpandedRowModel,
+  createFilteredRowModel,
+  createGroupedRowModel,
+  createSortedRowModel,
   flexRender,
-  getCoreRowModel,
-  getExpandedRowModel,
-  getFilteredRowModel,
-  getGroupedRowModel,
-  getSortedRowModel,
-  useReactTable,
+  globalFilteringFeature,
+  rowAggregationFeature,
+  rowExpandingFeature,
+  rowSelectionFeature,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  sortFn_datetime,
+  sortFn_text,
+  tableFeatures,
+  useTable,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { FIND_ROWS_ATTR, FIND_ROWS_EVENT, type FindRowsDetail, type StorageAdapter } from "@filemark/core";
@@ -82,13 +101,36 @@ const EXPAND_COL_WIDTH = 32;
 const ROWNO_COL_WIDTH = 50;
 const PAGE_JUMP = 10;
 
-const AGG_FN_MAP: Record<string, AggregationFnOption<Row>> = {
-  sum: "sum",
-  avg: "mean",
-  min: "min",
-  max: "max",
-  count: "count",
-  uniq: "uniqueCount",
+// Only what the grid uses ends up in the bundle.
+const features = tableFeatures({
+  columnFilteringFeature,
+  globalFilteringFeature,
+  rowSortingFeature,
+  columnVisibilityFeature,
+  columnOrderingFeature,
+  columnSizingFeature,
+  columnResizingFeature,
+  rowSelectionFeature,
+  rowAggregationFeature,
+  columnGroupingFeature,
+  rowExpandingFeature,
+  filteredRowModel: createFilteredRowModel(),
+  sortedRowModel: createSortedRowModel(),
+  groupedRowModel: createGroupedRowModel(),
+  expandedRowModel: createExpandedRowModel(),
+  // The ones "auto" picks from. It uses its basic one for everything else.
+  sortFns: { alphanumeric: sortFn_alphanumeric, datetime: sortFn_datetime, text: sortFn_text },
+});
+
+type GridColumnDef = ColumnDef<typeof features, Row>;
+
+const AGG_FN_MAP = {
+  sum: aggregationFn_sum,
+  avg: aggregationFn_mean,
+  min: aggregationFn_min,
+  max: aggregationFn_max,
+  count: aggregationFn_count,
+  uniq: aggregationFn_uniqueCount,
 };
 
 export function DataGrid({
@@ -121,8 +163,8 @@ export function DataGrid({
     widths,
   } = options;
 
-  const initialVisibility: VisibilityState = useMemo(() => {
-    const v: VisibilityState = {};
+  const initialVisibility: ColumnVisibilityState = useMemo(() => {
+    const v: ColumnVisibilityState = {};
     for (const h of hide) v[h] = false;
     for (const c of inputColumns) if (c.hidden) v[c.key] = false;
     return v;
@@ -160,7 +202,7 @@ export function DataGrid({
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
   const [columnVisibility, setColumnVisibility] =
-    useState<VisibilityState>(initialVisibility);
+    useState<ColumnVisibilityState>(initialVisibility);
   const [columnSizing, setColumnSizing] =
     useState<ColumnSizingState>(initialSizes);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -260,8 +302,8 @@ export function DataGrid({
     globalFilter,
   ]);
 
-  const colDefs = useMemo<ColumnDef<Row>[]>(() => {
-    const base: ColumnDef<Row>[] = inputColumns.map((col) => {
+  const colDefs = useMemo<GridColumnDef[]>(() => {
+    const base: GridColumnDef[] = inputColumns.map((col) => {
       const isNumeric =
         col.type === "number" ||
         col.type === "currency" ||
@@ -282,16 +324,18 @@ export function DataGrid({
         size: initialSizes[col.key] ?? DEFAULT_COL_WIDTH,
         minSize: MIN_COL_WIDTH,
         maxSize: 1600,
-        filterFn: filterFns[family] as never,
-        sortingFn: isNumeric ? "alphanumeric" : "auto",
+        filterFn: filterFns[family],
+        sortFn: isNumeric ? "alphanumeric" : "auto",
         aggregationFn: aggFn ? AGG_FN_MAP[aggFn] : undefined,
+        // A group's number is made from its rows, also when groups are nested.
+        maxAggregationDepth: Infinity,
         meta: { column: col, family },
         cell: (ctx) => {
           const rowId = idColumn
             ? coerceId(ctx.row.original[idColumn])
             : undefined;
           const colFilter = filterValueToTerm(ctx.column.getFilterValue());
-          const gf = (ctx.table.getState().globalFilter as string) ?? "";
+          const gf = String(ctx.table.store.state.globalFilter ?? "");
           const highlight = [gf, colFilter].filter(Boolean).join(" ");
           return (
             <CellRenderer
@@ -429,7 +473,7 @@ export function DataGrid({
             type="checkbox"
             checked={table.getIsAllRowsSelected()}
             ref={(el) => {
-              if (el) el.indeterminate = table.getIsSomeRowsSelected();
+              if (el) el.indeterminate = table.getIsSomeRowsSelected() && !table.getIsAllRowsSelected();
             }}
             onChange={table.getToggleAllRowsSelectedHandler()}
             className="h-3.5 w-3.5 cursor-pointer accent-primary"
@@ -471,7 +515,8 @@ export function DataGrid({
     [idColumn],
   );
 
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data: rows,
     columns: colDefs,
     state: {
@@ -497,6 +542,7 @@ export function DataGrid({
     enableMultiRemove: true,
     enableColumnResizing: true,
     enableRowSelection: !!selection,
+    enableRowRangeSelection: false,
     enableGrouping: true,
     enableExpanding: true,
     getRowCanExpand: () => !!expandable,
@@ -512,11 +558,6 @@ export function DataGrid({
     // tokens.
     getColumnCanGlobalFilter: () => true,
     getRowId,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getGroupedRowModel: getGroupedRowModel(),
-    getExpandedRowModel: getExpandedRowModel(),
   });
 
   const tableRows = table.getRowModel().rows;
@@ -1265,7 +1306,7 @@ interface PersistedState {
   _v?: number;
   sorting?: SortingState;
   columnFilters?: ColumnFiltersState;
-  columnVisibility?: VisibilityState;
+  columnVisibility?: ColumnVisibilityState;
   columnSizing?: ColumnSizingState;
   density?: Density;
   grouping?: GroupingState;
@@ -1332,7 +1373,7 @@ function DetailPanel({
 }: {
   row: { original: Row };
   columns: Column[];
-  visibility: VisibilityState;
+  visibility: ColumnVisibilityState;
 }) {
   const visible = columns.filter((c) => visibility[c.key] !== false);
   return (

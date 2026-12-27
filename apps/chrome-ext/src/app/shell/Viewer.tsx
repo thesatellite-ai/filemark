@@ -62,6 +62,8 @@ export function Viewer({
   const setActive = useLibrary((s) => s.setActive);
   const cacheFileContent = useLibrary((s) => s.cacheFileContent);
   const [content, setContent] = useState<string | null>(null);
+  // Typed and not saved: the page shows it; tasks, links and revisions keep the disk's text.
+  const unsaved = (getHost().editor?.useUnsavedText ?? noUnsavedText)(activeId);
   // Tracks which file the current `content` state is actually for.
   // Needed because file switches keep the previous file's `content`
   // mounted until async load completes (to avoid a "Loading…" flash).
@@ -77,6 +79,9 @@ export function Viewer({
   useEffect(() => {
     contentRef.current = content;
   }, [content]);
+  // The text the page is drawn from, for finding a line in it.
+  const drawnRef = useRef<string | null>(null);
+  drawnRef.current = unsaved ?? content;
 
   // Render guard: the file was armed before it became active (store.setActive /
   // guarded hydrate / inject bootstrap). Once its content has committed and
@@ -101,8 +106,9 @@ export function Viewer({
   // change marks); dropped when this viewer draws something else or goes.
   const viewerKey = useId();
   useEffect(() => {
-    showSource(viewerKey, contentFileId && content != null ? { fileId: contentFileId, text: content } : null);
-  }, [viewerKey, content, contentFileId]);
+    const drawn = contentFileId === activeId ? (unsaved ?? content) : content;
+    showSource(viewerKey, contentFileId && drawn != null ? { fileId: contentFileId, text: drawn } : null);
+  }, [viewerKey, content, contentFileId, unsaved, activeId]);
   useEffect(() => () => showSource(viewerKey, null), [viewerKey]);
 
   // Initial / reactive load — runs whenever the active file or the live
@@ -382,7 +388,7 @@ export function Viewer({
       document
         .querySelectorAll<HTMLElement>(".fv-task-flash")
         .forEach((n) => n.classList.remove("fv-task-flash"));
-      const text = contentRef.current ?? "";
+      const text = drawnRef.current ?? "";
       // The shown pane's box (main once held the only one).
       const root = document.querySelector("[data-fv-viewer-scroll]") ?? document;
       const inSource = (at: { line?: number; heading?: string }) => findSourceElement(root, at, text);
@@ -507,7 +513,8 @@ export function Viewer({
 
   // An empty file would draw a blank page. Said only where the host reports
   // file changes, so the text does come as soon as the file gets some.
-  if (getHost().caps.liveReload && !content.trim()) {
+  const drawn = unsaved ?? content;
+  if (getHost().caps.liveReload && !drawn.trim()) {
     return show(
       <StateBlock>
         <FileText className="size-4" />
@@ -523,7 +530,7 @@ export function Viewer({
   if (viewMode === "raw") {
     return show(
       <div key={file.id} className="px-6 pb-16 pt-4" data-fv-raw data-fv-file={file.id}>
-        <RawView content={content} ext={file.ext} />
+        <RawView content={drawn} ext={file.ext} />
       </div>,
       file.id,
     );
@@ -533,7 +540,7 @@ export function Viewer({
   const isMarkdown =
     file.ext === "md" || file.ext === "mdx" || file.ext === "markdown";
   const rendererProps = {
-    content,
+    content: drawn,
     file: mdxFile!,
     storage: hostStorage,
     assets,
@@ -612,6 +619,8 @@ function GithubView({
     </div>
   );
 }
+
+const noUnsavedText = (): string | null => null;
 
 function WelcomeView() {
   const tocOpen = useLibrary((s) => s.tocOpen);

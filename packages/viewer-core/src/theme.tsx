@@ -9,7 +9,7 @@ import {
 } from "react";
 import { DEFAULT_THEME, type ThemeSettings } from "./themeDefaults";
 
-export { DEFAULT_THEME, type ThemeMode, type ThemeSettings } from "./themeDefaults";
+export { DARK_THEMES, DEFAULT_THEME, isDarkTheme, type ThemeMode, type ThemeSettings } from "./themeDefaults";
 
 interface ThemeContextValue {
   theme: ThemeSettings;

@@ -45,6 +45,21 @@ const stubElectron = {
   },
 };
 
+// The command line runs as plain Node, where there is no electron module. It
+// shares the main process's handlers to answer reading commands with the app
+// closed; those never touch electron, so any use of it there is a fault to show.
+const cliElectron = {
+  name: "cli-electron",
+  setup(b) {
+    b.onResolve({ filter: /^electron$/ }, (args) => ({ path: args.path, namespace: "cli-electron" }));
+    b.onLoad({ filter: /.*/, namespace: "cli-electron" }, () => ({
+      contents:
+        'const quiet = new Set(["__esModule", "default", "then"]); module.exports = Object.create(new Proxy({}, { get(_t, key) { if (typeof key === "symbol" || quiet.has(key)) return undefined; throw new Error("A command that only reads needed the running app (electron." + String(key) + ")."); } }));',
+      loader: "js",
+    }));
+  },
+};
+
 const shared = {
   absWorkingDir: root,
   bundle: true,
@@ -71,12 +86,16 @@ if (process.argv.includes("--test")) {
     }),
     // The project search runs in this worker, next to the code that starts it.
     build({ ...shared, entryPoints: ["src/main/searchWorker.ts"], outfile: "out/test/searchWorker.cjs" }),
+    // The command line as it ships, for the test that runs it as its own process.
+    build({ ...shared, entryPoints: ["src/cli/index.ts"], outfile: "out/test/filemark-cli.cjs", plugins: [...shared.plugins, cliElectron] }),
   ]);
 } else {
   await Promise.all([
     build({ ...shared, entryPoints: ["src/main/index.ts"], outfile: "out/main/index.cjs", sourcemap: "inline" }),
     build({ ...shared, entryPoints: ["src/preload/index.ts"], outfile: "out/preload/index.cjs" }),
-    build({ ...shared, entryPoints: ["src/cli/index.ts"], outfile: "out/cli/cli.cjs" }),
+    build({ ...shared, entryPoints: ["src/cli/index.ts"], outfile: "out/cli/cli.cjs", plugins: [...shared.plugins, cliElectron] }),
     build({ ...shared, entryPoints: ["src/main/searchWorker.ts"], outfile: "out/main/searchWorker.cjs" }),
+    // The command searches by itself while the app is closed.
+    build({ ...shared, entryPoints: ["src/main/searchWorker.ts"], outfile: "out/cli/searchWorker.cjs" }),
   ]);
 }

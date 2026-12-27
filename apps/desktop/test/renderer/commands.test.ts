@@ -9,7 +9,7 @@ import { bridge } from "../../src/renderer/src/bridge";
 import { allCommands, commandById, commandsPage, GROUPS, runCommand, titleOf } from "../../src/renderer/src/commands";
 import { keysOf, listenForKeys } from "../../src/renderer/src/keys";
 import type { ListPage } from "../../src/renderer/src/palette";
-import { useWindow } from "../../src/renderer/src/windowState";
+import { handlePages, useWindow } from "../../src/renderer/src/windowState";
 import { contentRequests } from "../../src/renderer/src/requests/content";
 
 const project: Project = { id: "p1", name: "Field notes", folders: [], addedAt: 0, lastOpenedAt: null };
@@ -80,8 +80,10 @@ it("the start window has no project commands", async () => {
 
 describe("keys", () => {
   it("run their command", () => {
+    const openPage = vi.fn();
+    handlePages(openPage);
     expect(press("Slash", { metaKey: true }).defaultPrevented).toBe(true);
-    expect(useWindow.getState().overlay).toEqual({ kind: "help" });
+    expect(openPage).toHaveBeenCalledWith({ kind: "help" });
   });
 
   it("without ⌘ do nothing while the user types", () => {
@@ -95,7 +97,7 @@ describe("keys", () => {
   it("⌘W closes the dialog first, then the tab, then the window", () => {
     const closeTab = vi.fn();
     useLibrary.setState({ activeFileId: "f1", openTabs: ["f1"], closeTab });
-    useWindow.setState({ overlay: { kind: "help" } });
+    useWindow.setState({ overlay: { kind: "palette" } });
     press("KeyW", { metaKey: true });
     expect(useWindow.getState().overlay).toBeNull();
     expect(closeTab).not.toHaveBeenCalled();

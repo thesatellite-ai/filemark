@@ -14,7 +14,7 @@
 //   ::highlight(fv-note) { … }   ::highlight(fv-note-active) { … }
 //
 // Architecture + build history: docsi/NOTES_FEATURE.md.
-export { NotesProvider, useNotes } from "./NotesContext";
+export { NotesProvider, noteFileMoved, useNotes } from "./NotesContext";
 export { NotesLayer } from "./NotesLayer";
 export { NotesPanel } from "./NotesPanel";
 export {

@@ -1,4 +1,5 @@
 import type { CommandSpec } from "../spec";
+import changeSettings from "./playbooks/change-settings.md?raw";
 import findAndRead from "./playbooks/find-and-read.md?raw";
 import reviewWithNotes from "./playbooks/review-with-notes.md?raw";
 import setUpAProject from "./playbooks/set-up-a-project.md?raw";
@@ -27,6 +28,7 @@ const PLAYBOOKS: Record<string, string> = {
   "set-up-a-project": setUpAProject,
   "review-with-notes": reviewWithNotes,
   "find-and-read": findAndRead,
+  "change-settings": changeSettings,
 };
 
 /** Splits "---\nkey: value\n---\nbody". Values are single lines. */

@@ -1,6 +1,6 @@
-import { useMemo, useRef, useEffect, useState } from "react";
+import { useMemo, useRef, useEffect, useState, type ComponentType } from "react";
 import { FileText, Pin, X } from "lucide-react";
-import { useLibrary } from "../store";
+import { useLibrary, type LibraryFile } from "../store";
 import { getHost, type TabSource } from "../host";
 import { cn } from "@/lib/utils";
 import { endTabDrag, startTabDrag, useTabDrag } from "./tabDrag";
@@ -11,7 +11,19 @@ const SCROLLS =
 const noKeep = () => false;
 const noMarks = () => NO_MARKS;
 const noSplit = () => null;
+const NOTHING_UNSAVED: ReadonlySet<string> = new Set();
+const noUnsaved = () => NOTHING_UNSAVED;
 const NO_MARKS = { pinned: [] as readonly string[], preview: null };
+
+/** A tab: a file, or a page of the host such as Settings. */
+type TabItem = Pick<LibraryFile, "id" | "name" | "ext" | "path" | "folderId"> & {
+  Icon?: ComponentType<{ className?: string }>;
+};
+
+function pageItem(id: string): TabItem | undefined {
+  const page = getHost().pages?.tabOf(id);
+  return page ? { id, name: page.name, ext: "", path: page.title ?? page.name, folderId: null, Icon: page.Icon } : undefined;
+}
 
 /** A pinned tab is narrow: its name without .md, cut in the middle to about
  *  ten characters, so "notes-01" and "notes-02" still differ. The full path is
@@ -55,6 +67,7 @@ export function TabStrip({ pane }: { pane?: TabSource } = {}) {
   const keep = pane?.keep ?? bar?.keep;
   // The side this strip is on while it is not the active one.
   const splitView = (getHost().split?.useSplit ?? noSplit)();
+  const unsaved = (getHost().editor?.useUnsaved ?? noUnsaved)();
   const paneSide = pane && splitView ? (splitView.side === "left" ? "right" : "left") : null;
   const takeSide = paneSide ? () => getHost().split?.focus(paneSide) : undefined;
   // Where a file is, after a name two tabs share: its directory, or the
@@ -67,8 +80,8 @@ export function TabStrip({ pane }: { pane?: TabSource } = {}) {
   const items = useMemo(
     () =>
       openTabs
-        .map((id) => files[id])
-        .filter((f): f is NonNullable<typeof f> => !!f),
+        .map((id): TabItem | undefined => files[id] ?? pageItem(id))
+        .filter((f): f is TabItem => !!f),
     [openTabs, files]
   );
 
@@ -241,20 +254,25 @@ export function TabStrip({ pane }: { pane?: TabSource } = {}) {
                 )}
               />
             )}
-            <FileText
-              className={cn(
-                "size-3.5 shrink-0",
-                f.ext === "md" || f.ext === "mdx"
-                  ? "text-blue-400"
-                  : f.ext === "json" || f.ext === "jsonc"
-                    ? "text-amber-400"
-                    : "text-muted-foreground"
-              )}
-            />
+            {f.Icon ? (
+              <f.Icon className="text-muted-foreground size-3.5 shrink-0" />
+            ) : (
+              <FileText
+                className={cn(
+                  "size-3.5 shrink-0",
+                  f.ext === "md" || f.ext === "mdx"
+                    ? "text-blue-400"
+                    : f.ext === "json" || f.ext === "jsonc"
+                      ? "text-amber-400"
+                      : "text-muted-foreground"
+                )}
+              />
+            )}
             <span className={cn("truncate", !pinned && "max-w-[160px] sm:max-w-[220px]", preview && "italic")}>{pinned ? pinnedName(f.name) : f.name}</span>
             {!pinned && shared.has(f.name) && whereOf(f) && (
               <span className="text-muted-foreground max-w-[120px] truncate text-[11px]">{whereOf(f)}</span>
             )}
+            {pinned && unsaved.has(f.id) && <span className="bg-foreground/70 size-2 shrink-0 rounded-full" title="Not saved" data-unsaved />}
             {pinned ? (
               <button
                 type="button"
@@ -277,7 +295,7 @@ export function TabStrip({ pane }: { pane?: TabSource } = {}) {
                   // Mobile + touch: always visible (no hover state). Desktop:
                   // keep the original hover-revealed behavior so non-active
                   // tabs stay visually quiet.
-                  isActive
+                  isActive || unsaved.has(f.id)
                     ? "opacity-60 hover:opacity-100"
                     : "opacity-60 sm:opacity-0 group-hover/tab:opacity-60 group-hover/tab:hover:opacity-100"
                 )}
@@ -286,9 +304,18 @@ export function TabStrip({ pane }: { pane?: TabSource } = {}) {
                   closeTab(f.id);
                 }}
                 aria-label={`Close ${f.name}`}
-                title="Close (⌘W)"
+                title={unsaved.has(f.id) ? "Not saved. Close (⌘W)" : "Close (⌘W)"}
+                data-unsaved={unsaved.has(f.id) || undefined}
               >
-                <X className="size-3" />
+                {unsaved.has(f.id) ? (
+                  <>
+                    {/* A dot for unsaved text; the cross shows under the pointer. */}
+                    <span className="bg-foreground/70 size-2 rounded-full group-hover/tab:hidden" />
+                    <X className="hidden size-3 group-hover/tab:block" />
+                  </>
+                ) : (
+                  <X className="size-3" />
+                )}
               </button>
             )}
             {isActive && (

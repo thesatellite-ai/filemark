@@ -9,7 +9,6 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "ignoreDeprecations": "6.0",
     "noEmit": true
   },
   "include": ["src/webview/**/*", "src/shared/**/*.ts"]

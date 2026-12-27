@@ -1,9 +1,10 @@
 import { useSettings } from "@/app/settings";
 import { useLibrary } from "@/app/store";
-import type { FileAddress } from "../../shared/contract";
+import { fileId, type FileAddress } from "../../shared/contract";
 import { applyTabOp, sameAddress, type TabOp } from "../../shared/tabOps";
+import { canCloseTabs } from "./editor/closeGuard";
 import { useGroups } from "./groupState";
-import { addressOf, showTabs, shownTabs } from "./library";
+import { addressOfId, showTabs, shownTabs } from "./library";
 
 /**
  * Pinned and preview tabs, and closing several tabs, done on the shown group
@@ -11,15 +12,16 @@ import { addressOf, showTabs, shownTabs } from "./library";
  * "close others" whether it comes from the menu, the palette or a command.
  */
 
-function addressOfId(id: string): FileAddress | null {
-  const file = useLibrary.getState().files[id];
-  return file ? addressOf(file) : null;
-}
-
 /** `remember` keeps the tabs that close for "Reopen closed tab". */
 function change(id: string | null, op: (file: FileAddress | null) => TabOp | null, remember: boolean): void {
   const step = op(id ? addressOfId(id) : null);
-  if (step) showTabs(applyTabOp(shownTabs(), step), { remember });
+  if (!step) return;
+  const before = shownTabs();
+  const next = applyTabOp(before, step);
+  const closing = before.tabs.filter((t) => !next.tabs.some((n) => sameAddress(n, t))).map(fileId);
+  if (closing.length === 0) return showTabs(next, { remember });
+  // Unsaved text is asked about first; the tabs are taken again after the answer.
+  void canCloseTabs(closing).then((ok) => ok && showTabs(applyTabOp(shownTabs(), step), { remember }));
 }
 
 export const isPinned = (id: string): boolean => useGroups.getState().pinned.includes(id);

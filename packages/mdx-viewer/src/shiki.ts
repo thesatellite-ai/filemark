@@ -16,7 +16,8 @@
  * thread, so the whole tab froze forever. A try/catch or shiki's
  * `tokenizeTimeLimit` cannot help — the time is spent inside ONE regex exec.
  * (Earlier, shiki <= 2.5 did the same on far more Go code — docsi/INCIDENTS.md
- * 2026-06-29 — so keep shiki >= 4.3.)
+ * 2026-06-29.) Shiki 4.8.2 has a new rule there that colours these lines at once,
+ * so keep shiki >= 4.8.2. The workers stay: any grammar can have such a pattern.
  *
  * Trade-off: a block not yet in the cache first paints as plain text and gains
  * colour a moment later when its worker answers (the old warm main-thread path

@@ -24,6 +24,14 @@ export interface Typed {
 }
 
 /**
+ * What a command needs from the app, which decides whether it may start it:
+ * - reads: answered from the files on disk when Filemark is closed; never starts it.
+ * - window: needs a live window; fails with not_running when Filemark is closed.
+ * - starts: shows or opens something, or changes stored data; starts Filemark when closed.
+ */
+export type Runs = "reads" | "window" | "starts";
+
+/**
  * Everything about one command. The parser, `--help`, `help --json`, the app's
  * Help page and the skill's command reference are all made from it.
  */
@@ -34,6 +42,10 @@ export interface CommandSpec {
   summary: string;
   args?: ArgSpec[];
   options?: Record<string, OptionSpec>;
+  /** What it needs from the app: see Runs. */
+  runs: Runs;
+  /** Options that make a reading command show or change something, so it starts Filemark. */
+  startsWith?: string[];
   /** More help, one line each. */
   details?: string[];
   /** What comes back, and the fields of `data` with --json. */
@@ -46,6 +58,9 @@ export interface CommandSpec {
   request?(typed: Typed): CliRequest;
   /** Answered by the command line itself, without the app; undefined asks the app. */
   local?(typed: Typed): unknown;
+  /** The command takes text on standard input: it goes into the request here,
+   *  after parsing, so help and parsing never wait for input. */
+  input?(request: CliRequest, text: string): CliRequest;
   /** Set when the command must not start the app: the answer when it is not running. */
   notRunning?(): unknown;
   /** The answer as text. */

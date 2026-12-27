@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { useLibrary } from "@/app/store";
 import { fileId } from "../../shared/contract";
+import { rekey, type AddressMove } from "../../shared/rekey";
 import { READ_KEY } from "../../shared/shelfKeys";
 import { allRead, isReadState, isUnread, type ReadState } from "../../shared/unread";
 import { bridge } from "./bridge";
@@ -52,6 +53,13 @@ export async function watchUnread(): Promise<void> {
   });
 }
 
+/** What was read stays read under the new name; the main process moved the stored copy. */
+export function followUnread(moves: AddressMove[]): void {
+  if (!state) return;
+  state = rekey(state, moves);
+  refresh();
+}
+
 /** Marks files as read; null marks all of them. */
 export async function markRead(ids: readonly string[] | null): Promise<void> {
   if (!state) return;
@@ -61,5 +69,13 @@ export async function markRead(ids: readonly string[] | null): Promise<void> {
     for (const entry of filesOnDisk()) if (wanted.has(fileId(entry))) state.read[fileId(entry)] = entry.mtimeMs;
   }
   await save();
+  refresh();
+}
+
+/** Filemark wrote the file itself (a save): it is read as it is now. */
+export function readAt(id: string, mtimeMs: number): void {
+  if (!state) return;
+  state.read[id] = mtimeMs;
+  void save();
   refresh();
 }

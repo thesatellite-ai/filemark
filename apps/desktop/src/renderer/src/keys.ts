@@ -3,8 +3,8 @@ import { ALL_SHORTCUTS, isShortcutEnabled, useSettings } from "@/app/settings";
 import { codesOf, isTabDigit, isTyping, type KeyBinding } from "@/app/shellCommands";
 import { useShellUi } from "@/app/shellUi";
 import { prettyKey } from "../../shared/features/keys";
-import { allCommands, commandById, runCommand, type Command } from "./commands";
-import { GROUP_KEYS_ID, isGroupDigit } from "./groupCommands";
+import { allCommands, runCommand, type Command } from "./commands";
+import { groupKeyOf } from "./groupKeys";
 import { useWindow } from "./windowState";
 
 /** "Ctrl+Mod+Shift+KeyP" in one fixed order, so that equal keys are equal texts. */
@@ -53,23 +53,23 @@ const pretty = (code: string): string => prettyKey(code, labelOf);
 /** The keys that really run this command now, ready to show. */
 export function keysOf(command: Command): string[] {
   const { settings } = useSettings.getState();
-  if (command.shortcut === "jumpToTab") {
-    const { chord: range } = ALL_SHORTCUTS.find((s) => s.id === "jumpToTab")!;
-    return isShortcutEnabled(settings, "jumpToTab") ? [range] : [];
-  }
-  if (command.id === GROUP_KEYS_ID) return ["⌃1…⌃9"];
+  // A row of keys, such as 1…9, has no single key.
+  const row = command.shortcut && ALL_SHORTCUTS.find((s) => s.id === command.shortcut && s.defaultCode === null);
+  if (row) return isShortcutEnabled(settings, row.id) ? [row.chord] : [];
   const map = keyMap();
   const own = codesOf(command, settings).filter((code) => map.get(normalize(code))?.id === command.id);
   return [...own.slice(0, 1), ...(command.alsoKeys ?? [])].map(pretty);
 }
 
 function commandFor(e: KeyboardEvent): Command | undefined {
-  if (isGroupDigit(e)) return commandById(GROUP_KEYS_ID);
   const map = keyMap();
   const exact = map.get(chord(e.ctrlKey, e.metaKey, e.altKey, e.shiftKey, e.code));
-  // Other ⌃ keys belong to text editing and the system.
-  if (e.ctrlKey) return exact;
+  // A key the user chose wins over a row of keys.
   if (exact) return exact;
+  const group = groupKeyOf(e);
+  if (group) return allCommands().find((c) => c.shortcut === group.row.shortcut);
+  // Other ⌃ keys belong to text editing and the system.
+  if (e.ctrlKey) return undefined;
   if (isTabDigit(e) && isShortcutEnabled(useSettings.getState().settings, "jumpToTab")) {
     return allCommands().find((c) => c.shortcut === "jumpToTab");
   }

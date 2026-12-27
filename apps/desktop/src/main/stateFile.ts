@@ -33,6 +33,9 @@ export class StateFile<T> {
     fallback: T,
     parse: ReadState<T>,
     private readonly write: (value: T) => unknown = (value) => value,
+    /** Only reads: a file it can't use is reported, never moved or copied,
+     *  and a save is an error. For the filemark command with the app closed. */
+    private readonly readOnly = false,
   ) {
     this.value = this.load(fallback, parse);
   }
@@ -54,13 +57,18 @@ export class StateFile<T> {
     } catch {
       /* handled below, same as a wrong shape */
     }
+    if (value === null && this.readOnly) {
+      this.note(`Filemark could not read ${this.path}. Start Filemark to have it put aside.`);
+      return fallback;
+    }
     if (value === null) {
       const aside = `${this.path}.corrupt-${Date.now()}`;
       renameSync(this.path, aside);
       this.note(`Filemark could not read ${this.path} and started it fresh. The old file is kept as ${aside}.`);
       return fallback;
     }
-    if (skipped.length) this.keepCopy(skipped, parse);
+    if (skipped.length && this.readOnly) this.note(`Filemark could not read ${skipped.join(", ")} in ${this.path}, maybe made by a newer version. It is left out here.`);
+    else if (skipped.length) this.keepCopy(skipped, parse);
     return value;
   }
 
@@ -90,8 +98,13 @@ export class StateFile<T> {
     stateNotes.push(text);
   }
 
+  private mayWrite(): void {
+    if (this.readOnly) throw new Error(`A command that only reads tried to change ${this.path}.`);
+  }
+
   /** Save soon. Repeated calls within the delay become one write. */
   save(): void {
+    this.mayWrite();
     this.timer ??= setTimeout(() => {
       try {
         this.flush();
@@ -110,6 +123,7 @@ export class StateFile<T> {
   }
 
   saveNow(): void {
+    this.mayWrite();
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
     const temp = `${this.path}.tmp-${process.pid}`;
     const fd = openSync(temp, "w", 0o600);
@@ -123,6 +137,7 @@ export class StateFile<T> {
   }
 
   remove(): void {
+    this.mayWrite();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     rmSync(this.path, { force: true });

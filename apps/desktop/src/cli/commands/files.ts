@@ -19,6 +19,7 @@ const fileList = (empty: string) => (r: FileList) => r.files.map(short).join("\n
 export const fileCommands: CommandSpec[] = [
   {
     name: "file show",
+    runs: "reads",
     summary: "Show what Filemark knows about a file",
     args: [FILE_ARG],
     output: "Project, folder, size, dates, starred, groups that hold it, number of headings and tasks. --json: {path, name, project, projectId, folder, relPath, size, modified, created, starred, groups: [name], headings, tasks}.",
@@ -40,6 +41,7 @@ export const fileCommands: CommandSpec[] = [
   },
   {
     name: "file text",
+    runs: "reads",
     summary: "Print a file's text",
     args: [FILE_ARG],
     output: "The text as it is on disk. --json: {path, text}.",
@@ -50,6 +52,7 @@ export const fileCommands: CommandSpec[] = [
   },
   {
     name: "file headings",
+    runs: "reads",
     summary: "List a file's headings, with their lines",
     args: [FILE_ARG],
     details: ["Use a heading's text with open --heading."],
@@ -63,6 +66,7 @@ export const fileCommands: CommandSpec[] = [
   ...(["star", "unstar"] as const).map(
     (word): CommandSpec => ({
       name: `file ${word}`,
+      runs: "starts",
       summary: word === "star" ? "Star a file, so it shows under Starred in the sidebar" : "Take the star off a file",
       args: [FILE_ARG],
       details: ["Works with the window closed too."],
@@ -75,6 +79,7 @@ export const fileCommands: CommandSpec[] = [
   ),
   {
     name: "file starred",
+    runs: "reads",
     summary: "List a project's starred files",
     args: [PROJECT_ARG],
     output: "One path per line. --json: {project, files: [path]}.",
@@ -85,6 +90,8 @@ export const fileCommands: CommandSpec[] = [
   },
   {
     name: "file recent",
+    runs: "reads",
+    startsWith: ["clear"],
     summary: "List a project's recent files, or clear the list",
     args: [PROJECT_ARG],
     options: { clear: { summary: "Empty the list. It prints what it held." } },
@@ -96,6 +103,7 @@ export const fileCommands: CommandSpec[] = [
   },
   {
     name: "file finder",
+    runs: "starts",
     summary: "Show a file in Finder",
     args: [FILE_ARG],
     output: "The path. --json: {path}.",
@@ -106,6 +114,7 @@ export const fileCommands: CommandSpec[] = [
   },
   {
     name: "file editor",
+    runs: "starts",
     summary: "Open a file in its default app",
     args: [FILE_ARG],
     output: "The path. --json: {path}.",
@@ -116,6 +125,7 @@ export const fileCommands: CommandSpec[] = [
   },
   {
     name: "file link",
+    runs: "starts",
     summary: "Make a link that shows a markdown file in the web playground",
     args: [FILE_ARG],
     details: ["The text is inside the link itself, so anyone with the link can read it."],
@@ -145,6 +155,7 @@ interface WindowRow {
 export const appCommands: CommandSpec[] = [
   {
     name: "window list",
+    runs: "reads",
     summary: "List the open windows",
     output: "Project (or the projects list), the file it shows and its state. --json: [{project, projectId, file, focused, visible, fullScreen, bounds: {x, y, width, height}, zoom}].",
     examples: ["filemark window list", "filemark window list --json"],
@@ -154,6 +165,7 @@ export const appCommands: CommandSpec[] = [
   },
   {
     name: "window reload",
+    runs: "window",
     summary: "Load a project's window again; its tabs stay",
     args: [PROJECT_ARG],
     output: "The project. --json: {project}.",
@@ -164,6 +176,7 @@ export const appCommands: CommandSpec[] = [
   },
   {
     name: "window devtools",
+    runs: "window",
     summary: "Open the developer tools of a project's window",
     args: [PROJECT_ARG],
     output: "The project. --json: {project}.",
@@ -174,6 +187,7 @@ export const appCommands: CommandSpec[] = [
   },
   {
     name: "window projects",
+    runs: "starts",
     summary: "Open the projects window",
     options: { background: BACKGROUND },
     output: "That the projects window is open. --json: {opened}.",
@@ -183,6 +197,7 @@ export const appCommands: CommandSpec[] = [
   },
   {
     name: "window help",
+    runs: "starts",
     summary: "Show the help page in a project's window",
     args: [{ name: "TOPIC", summary: `One of: ${TOPICS}.`, optional: true }],
     options: { project: PROJECT_OPTION, background: SHOWN },
@@ -194,6 +209,7 @@ export const appCommands: CommandSpec[] = [
   },
   {
     name: "window settings",
+    runs: "starts",
     summary: "Show the settings in a project's window",
     args: [{ name: "SECTION", summary: "A section of the settings; a wrong one lists them.", optional: true }],
     options: { project: PROJECT_OPTION, background: SHOWN },
@@ -205,6 +221,8 @@ export const appCommands: CommandSpec[] = [
   },
   {
     name: "app data-folder",
+    runs: "reads",
+    startsWith: ["show"],
     summary: "Print where Filemark keeps projects, tabs and settings",
     details: [`The app's log is the file ${LOG_NAME} in it.`, "Without --show it never starts the app."],
     options: { show: { summary: "Show it in Finder." } },
@@ -216,10 +234,25 @@ export const appCommands: CommandSpec[] = [
     render: (r: { path: string }) => short(r.path),
   },
   {
+    name: "app start",
+    runs: "starts",
+    summary: "Start Filemark without showing a window, for the commands that need it running",
+    details: ["Reading commands never start Filemark: with it closed they read the stored files. Commands that need a live window (view, note, fold and the like) fail with not_running until it runs.", "Projects that were open when it quit open again."],
+    output: "That Filemark is running. --json: {running}.",
+    examples: ["filemark app start", "filemark app start --json"],
+    request: () => ({ cmd: "app.start" }),
+    render: () => "Filemark is running.",
+  },
+  {
     name: "app quit",
+    runs: "reads",
     summary: "Quit Filemark; open projects open again next time",
-    details: ["Never starts the app."],
+    details: [
+      "Never starts the app.",
+      "A window with unsaved text asks Save, Don't Save or Cancel first, and the command waits for the answer. Cancel keeps Filemark open: the command then fails with canceled (exit 1).",
+    ],
     output: "That Filemark is quitting. --json: {quitting}; false when it was not running.",
+    errors: ["Cancel was pressed: Filemark stayed open (canceled)."],
     examples: ["filemark app quit", "filemark app quit --json"],
     request: () => ({ cmd: "app.quit" }),
     notRunning: () => ({ quitting: false }),

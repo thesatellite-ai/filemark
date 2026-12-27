@@ -4,11 +4,13 @@ import { app, session } from "electron";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "node:net";
-import { BACKGROUND_FLAG, LOG_NAME, SOCKET_NAME, stateHome } from "../shared/paths";
+import { BACKGROUND_FLAG, JOURNAL_DIR, LOG_NAME, SOCKET_NAME, stateHome } from "../shared/paths";
 import { MOVED_KEY } from "../shared/shelfKeys";
 import { startCliServer } from "./cliServer";
 import { Commands, openPath } from "./commands";
 import { UserError } from "./errors";
+import { clearUndone } from "./edit/actions";
+import { settle, useJournal } from "./edit/journal";
 import { registerIpc } from "./ipc";
 import { log, setLogPath } from "./log";
 import { buildMenu } from "./menu";
@@ -53,10 +55,15 @@ function run(): void {
     log("info", `Filemark ${app.getVersion()} started (pid ${process.pid})`);
     // Before any window: a hidden app quits if one of its windows shows.
     guardScreen();
+    // Before any change on disk: a save, move or copy cut off last time is settled first.
+    await settleCutOff(home);
     if (state.isNew) {
       state.shelf(null).value[MOVED_KEY] = true;
       state.shelf(null).save();
     }
+    // Before any window: moves 0.1.1's settings into settings.jsonc once, and watches the file.
+    const settings = state.settings.status();
+    if (!settings.ok) log("warn", `${settings.path} can't be read; the settings it last had are in use until it is fixed`, JSON.stringify(settings.errors));
     const windows = new WindowManager(state);
     const commands = new Commands(state, windows);
 
@@ -105,6 +112,7 @@ function run(): void {
     app.on("will-quit", () => {
       server?.close();
       state.flush();
+      state.close();
     });
   }).catch((err: unknown) => {
     log("error", "Filemark could not start", err);
@@ -123,4 +131,19 @@ function allowOnlyHarmlessPermissions(): void {
   const allowed = new Set(headless ? [] : ["clipboard-sanitized-write", "fullscreen"]);
   session.defaultSession.setPermissionRequestHandler((_contents, permission, done) => done(allowed.has(permission)));
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => allowed.has(permission));
+}
+
+/** A save cut off by a crash leaves its old text in the app's home; the user is told where. */
+async function settleCutOff(home: string): Promise<void> {
+  const dir = join(home, JOURNAL_DIR);
+  useJournal(dir);
+  try {
+    for (const left of await settle(dir)) {
+      log("warn", `A save of ${left.path} was cut off; its text before the save is in ${left.backup}`);
+      showNotice("Filemark", `Saving ${left.path} was cut off last time, so the file may be incomplete. Its text from before that save is kept in ${left.backup}.`);
+    }
+  } catch (err) {
+    log("error", "Settling cut-off file changes failed", err);
+  }
+  await clearUndone(home).catch((err: unknown) => log("error", "Moving undone files to the Trash failed", err));
 }

@@ -20,6 +20,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
+import { MENU_LABEL, MENU_ROW, MENU_ROW_ACTIVE, MENU_SEPARATOR } from "@/components/ui/menu-styles";
 import { cn } from "@/lib/utils";
 
 /** How long a button says what happened before it goes back to its label. */
@@ -112,7 +113,7 @@ export function FileActions({ file }: { file: LibraryFile }) {
       </PopoverTrigger>
       <PopoverContent className="w-56 p-1" align="end">
         <SectionLabel>{file.name}</SectionLabel>
-        <Separator className="my-1" />
+        <Separator className={MENU_SEPARATOR} />
 
         <ActionRow
           icon={viewMode === "raw" ? <Sparkles className="size-4" /> : <FileCode2 className="size-4" />}
@@ -146,7 +147,7 @@ export function FileActions({ file }: { file: LibraryFile }) {
           </ActionRow>
         )}
 
-        <Separator className="my-1" />
+        <Separator className={MENU_SEPARATOR} />
 
         <ActionRow
           icon={copied ? <Check className="size-4 text-green-500" /> : <ClipboardCopy className="size-4" />}
@@ -157,7 +158,7 @@ export function FileActions({ file }: { file: LibraryFile }) {
 
         {isMarkdown && (
           <>
-            <Separator className="my-1" />
+            <Separator className={MENU_SEPARATOR} />
             <ActionRow
               icon={
                 shareState === "copied" ? (
@@ -191,7 +192,7 @@ export function FileActions({ file }: { file: LibraryFile }) {
 
         {hostActions ? (
           <>
-            <Separator className="my-1" />
+            <Separator className={MENU_SEPARATOR} />
             <ActionRow
               icon={<FileCode2 className="size-4" />}
               onClick={() => {
@@ -213,7 +214,7 @@ export function FileActions({ file }: { file: LibraryFile }) {
           </>
         ) : (
           <>
-            <Separator className="my-1" />
+            <Separator className={MENU_SEPARATOR} />
             <SectionLabel>Open in editor</SectionLabel>
 
             <ActionRow icon={<FileCode2 className="size-4" />} disabled={!hasAbsolute} onClick={() => openIn("vscode")}>
@@ -226,7 +227,7 @@ export function FileActions({ file }: { file: LibraryFile }) {
               Windsurf
             </ActionRow>
 
-            <Separator className="my-1" />
+            <Separator className={MENU_SEPARATOR} />
 
             <ActionRow icon={<FolderOpen className="size-4" />} disabled={!hasAbsolute} onClick={revealInFinder}>
               Reveal in Finder
@@ -234,7 +235,7 @@ export function FileActions({ file }: { file: LibraryFile }) {
 
             {!hasAbsolute && (
               <>
-                <Separator className="my-1" />
+                <Separator className={MENU_SEPARATOR} />
                 <div className="text-muted-foreground flex items-start gap-1.5 px-2 py-1.5 text-[11px] leading-snug">
                   <Eye className="mt-0.5 size-3 shrink-0" />
                   <span>
@@ -254,7 +255,7 @@ export function FileActions({ file }: { file: LibraryFile }) {
 
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <div className="text-muted-foreground truncate px-2 py-1 text-[10px] font-semibold uppercase tracking-wider">
+    <div className={MENU_LABEL}>
       {children}
     </div>
   );
@@ -277,7 +278,9 @@ function ActionRow({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none transition-colors disabled:pointer-events-none disabled:opacity-50"
+        MENU_ROW,
+        MENU_ROW_ACTIVE,
+        "disabled:pointer-events-none disabled:opacity-50",
       )}
     >
       <span className="text-muted-foreground">{icon}</span>

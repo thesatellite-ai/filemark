@@ -2,9 +2,11 @@
 /**
  * Regression: one pathological code block must not freeze the page.
  *
- * Shiki 4.3's Go grammar backtracks exponentially inside a single RegExp exec on
- * struct fields followed by a comment/quote (see shiki.ts). These tests drive the
- * REAL path — `highlight()` → HighlightPool → the worker bundle built from
+ * Shiki 4.3's Go grammar backtracked exponentially inside a single RegExp exec on
+ * struct fields followed by a comment/quote (see shiki.ts); 4.8.2 has a rule that
+ * doesn't, so those blocks must now come out coloured. Any other grammar can still
+ * have such a rule, so the deadline is tested with a regex that never ends, run
+ * where the grammar's would be. These tests drive the REAL path — `highlight()` → HighlightPool → the worker bundle built from
  * src/shiki.worker.ts (same tsup settings as the shipped dist/shiki.worker.js) —
  * with the worker hosted on node `worker_threads` instead of a DOM Worker.
  */
@@ -20,14 +22,24 @@ import { highlight, setHighlightWorkerFactory } from "./shiki";
 import type { WorkerLike } from "./shikiPool";
 import type { FromWorker as FromWorkerMsg } from "./shikiProtocol";
 
+// A block with this text gets stuck in the worker, inside one RegExp exec.
+const RUNAWAY = "runaway-block";
+
 // Runs the classic-script worker bundle in a node worker with a DOM-ish `self`.
+// The runaway block announces its start as the bundle does, then never returns.
 const BOOT = `
 const { parentPort, workerData } = require("node:worker_threads");
 const fs = require("node:fs");
 const vm = require("node:vm");
 globalThis.self = globalThis;
 globalThis.postMessage = (m) => parentPort.postMessage(m);
-parentPort.on("message", (d) => globalThis.onmessage && globalThis.onmessage({ data: d }));
+parentPort.on("message", (d) => {
+  if (d.type === "highlight" && d.code.includes("${RUNAWAY}")) {
+    parentPort.postMessage({ type: "start", id: d.id });
+    /^(a+)+$/.exec("a".repeat(60) + "!");
+  }
+  if (globalThis.onmessage) globalThis.onmessage({ data: d });
+});
 vm.runInThisContext(fs.readFileSync(workerData.file, "utf8"));
 `;
 
@@ -105,29 +117,35 @@ describe("shiki highlighting off the main thread", () => {
     expect(isColoured(html)).toBe(true);
   }, 30_000);
 
-  it("falls back to plain text for the two core triggers in under 2s", async () => {
+  it("colours the two core triggers in under 2s", async () => {
     const t0 = performance.now();
-    const [a, b] = await Promise.all([
-      highlight(BAD_GO, "go", true),
-      highlight(BAD_GO_16A, "go", false),
-    ]);
-    const elapsed = performance.now() - t0;
-    expect(elapsed).toBeLessThan(2000);
-    expect(a).toContain("fv-shiki-plain");
-    expect(a).toContain("/* or &quot;process&quot; */");
-    expect(b).toContain("fv-shiki-plain");
-    expect(b).toContain("aaaaaaaaaaaaaaaa b; c d; e f /* x */");
+    const out = await Promise.all([highlight(BAD_GO, "go", true), highlight(BAD_GO_16A, "go", false)]);
+    expect(performance.now() - t0).toBeLessThan(2000);
+    for (const html of out) expect(isColoured(html)).toBe(true);
   }, 30_000);
 
-  it("bounds every trigger fence in the regression doc", async () => {
+  it("colours every trigger fence in the regression doc", async () => {
     // Fresh theme so nothing comes from the cache filled above.
     const t0 = performance.now();
     const out = await Promise.all(FREEZE.map((code) => highlight(code, "go", false)));
-    const elapsed = performance.now() - t0;
+    expect(performance.now() - t0).toBeLessThan(5000);
+    for (const html of out) expect(isColoured(html)).toBe(true);
+  }, 30_000);
+
+  it("falls back to plain text for blocks that never finish, and colours the ones behind them", async () => {
+    const stuck = [1, 2, 3, 4, 5].map((n) => `x := "${RUNAWAY} ${n}" /* <b> */`);
+    const t0 = performance.now();
+    // The good block is sent last, so it waits behind the stuck ones.
+    const out = await Promise.all([...stuck, GOOD_GO + "\n// queued"].map((code) => highlight(code, "go", true)));
+    const good = out.pop() ?? "";
     // 2 workers, ~0.75 s deadline each: a handful of runaway blocks settle in
     // a few seconds instead of minutes-to-hours.
-    expect(elapsed).toBeLessThan(5000);
-    for (const html of out) expect(html).toContain("fv-shiki-plain");
+    expect(performance.now() - t0).toBeLessThan(5000);
+    for (const html of out) {
+      expect(html).toContain("fv-shiki-plain");
+      expect(html).toContain("/* &lt;b&gt; */");
+    }
+    expect(isColoured(good)).toBe(true);
   }, 30_000);
 
   it("keeps colouring after workers were recycled", async () => {

@@ -67,6 +67,11 @@ async function answerOf(line: string, commands: Commands): Promise<CliResponse> 
   } catch {
     return { ok: false, error: { code: "invalid", message: "The request is not valid JSON." } };
   }
+  return answerRequest(request, commands);
+}
+
+/** The answer to one request, as the app and the command with the app closed give it. */
+export async function answerRequest(request: CliRequest, commands: Commands): Promise<CliResponse> {
   try {
     return { ok: true, data: await commands.run(request) };
   } catch (err) {
