@@ -4,7 +4,7 @@ import { didYouMean } from "../shared/nearest";
 import { UsageError } from "./args";
 import { allCommands as COMMANDS } from "./commands";
 import { commandData, commandHelp, overview } from "./help";
-import type { CommandSpec, Typed } from "./spec";
+import type { CommandSpec, Runs, Typed } from "./spec";
 
 export { UsageError } from "./args";
 
@@ -30,7 +30,7 @@ for (const spec of COMMANDS) {
 export type Parsed =
   | { kind: "text"; text: string }
   | { kind: "data"; command: string; data: unknown }
-  | { kind: "request"; command: string; request: CliRequest };
+  | { kind: "request"; command: string; request: CliRequest; runs: Runs };
 
 const text = (value: string): Parsed => ({ kind: "text", text: value });
 
@@ -109,7 +109,9 @@ export function parseCommandLine(argv: string[]): Parsed {
     const data = spec.local?.(typed);
     if (data !== undefined) return { kind: "data", command: spec.name, data };
     if (!spec.request) throw new UsageError(`"${spec.name}" does nothing on its own.`);
-    return { kind: "request", command: spec.name, request: spec.request(typed) };
+    // An option such as --show or --clear makes a reading command show or change something.
+    const runs = spec.startsWith?.some((name) => typed.options[name] !== undefined && typed.options[name] !== false) ? "starts" : spec.runs;
+    return { kind: "request", command: spec.name, request: spec.request(typed), runs };
   } catch (err) {
     if (err instanceof UsageError) err.command = spec.name;
     throw err;

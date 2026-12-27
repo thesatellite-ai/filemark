@@ -148,6 +148,8 @@ export interface LibraryState {
   requestScopedSearch(folderId: string): void;
 
   setActive(id: string | null): Promise<void>;
+  /** Give each file a tab and a place in Recent, without switching to any. */
+  openInTabs(ids: string[]): Promise<void>;
   closeTab(id: string): Promise<void>;
   nextTab(): void;
   prevTab(): void;
@@ -365,13 +367,14 @@ export const useLibrary = create<LibraryState>((set, get) => ({
       hostStorage.get<string[]>(KEYS.tabs),
       hostStorage.get<UIPrefs>(KEYS.ui),
     ]);
-    // Filter saved tabs to those whose file still exists.
+    // Filter saved tabs to those whose file still exists, or a page of the host.
     const allFiles = files ?? {};
-    const savedTabs = (tabs ?? []).filter((id) => allFiles[id]);
+    const isTab = (id: string) => !!allFiles[id] || !!getHost().pages?.tabOf(id);
+    const savedTabs = (tabs ?? []).filter(isTab);
     let savedActive: string | null =
-      active && allFiles[active] ? active : savedTabs[0] ?? null;
+      active && isTab(active) ? active : savedTabs[0] ?? null;
     let skippedFile: { id: string; name: string } | null = null;
-    if (opts?.guardRestore && savedActive) {
+    if (opts?.guardRestore && savedActive && allFiles[savedActive]) {
       const frozen = await renderGuard.takeFrozen(savedActive);
       if (frozen) {
         skippedFile = { id: savedActive, name: allFiles[savedActive].name };
@@ -442,7 +445,8 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     // Recent is a stable list — a file keeps its slot once added. Only brand
     // new files are prepended. Clicking around in Recent never reshuffles.
     let recent = state.recentIds;
-    if (!recent.includes(id)) {
+    // A page of the host (Settings) is no file to come back to.
+    if (!recent.includes(id) && !getHost().pages?.tabOf(id)) {
       recent = [id, ...recent].slice(0, 20);
       await hostStorage.set(KEYS.recent, recent);
     }
@@ -460,7 +464,20 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     }
   },
 
+  async openInTabs(ids) {
+    const state = get();
+    const add = (list: string[]) => [...new Set(ids)].filter((id) => !list.includes(id));
+    const openTabs = [...state.openTabs, ...add(state.openTabs)];
+    const recentIds = [...add(state.recentIds), ...state.recentIds].slice(0, 20);
+    set({ openTabs, recentIds });
+    await Promise.all([hostStorage.set(KEYS.tabs, openTabs), hostStorage.set(KEYS.recent, recentIds)]);
+  },
+
   async closeTab(id) {
+    if (!get().openTabs.includes(id)) return;
+    // Unsaved text: the host asks first, and may keep the tab.
+    const editor = getHost().editor;
+    if (editor && !(await editor.canClose([id]))) return;
     const state = get();
     const idx = state.openTabs.indexOf(id);
     if (idx < 0) return;

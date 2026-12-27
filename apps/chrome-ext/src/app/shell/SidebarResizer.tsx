@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef } from "react";
-import { useLibrary } from "../store";
+import { cn } from "@/lib/utils";
+import { SIDEBAR_DEFAULT_WIDTH, useLibrary } from "../store";
 
 /**
- * 4px wide vertical drag handle that lives in place of the old fixed
- * `<Separator orientation="vertical" />` between Sidebar and main.
+ * The drag handle on the right edge of a panel: the sidebar, or a host's side
+ * panel. It stands where the panel's border would be.
  *
- * Drag → updates `sidebarWidth` in the store (clamped + persisted).
- * Double-click → resets to the default 256px width.
+ * Drag → `setWidth` (which clamps and saves). Double-click → `defaultWidth`.
  *
  * The handle is full-height + has an extended invisible hit area on the
  * right edge so the user doesn't have to pixel-hunt. While dragging, a
@@ -22,9 +22,16 @@ function dragLayer(): HTMLDivElement {
   layer.style.cssText = "position:fixed;inset:0;z-index:2147483647;cursor:col-resize;user-select:none";
   return document.body.appendChild(layer);
 }
-export function SidebarResizer() {
-  const sidebarWidth = useLibrary((s) => s.sidebarWidth);
-  const setSidebarWidth = useLibrary((s) => s.setSidebarWidth);
+
+interface WidthResizerProps {
+  label: string;
+  width: number;
+  setWidth: (px: number) => void;
+  defaultWidth: number;
+  className?: string;
+}
+
+export function WidthResizer({ label, width, setWidth, defaultWidth, className }: WidthResizerProps) {
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const layerRef = useRef<HTMLDivElement | null>(null);
 
@@ -35,9 +42,9 @@ export function SidebarResizer() {
       // Only once it moves: a click or double-click stays on the handle.
       layerRef.current ??= dragLayer();
       const dx = e.clientX - drag.startX;
-      setSidebarWidth(drag.startWidth + dx);
+      setWidth(drag.startWidth + dx);
     },
-    [setSidebarWidth],
+    [setWidth],
   );
 
   const stopDragging = useCallback(() => {
@@ -54,24 +61,24 @@ export function SidebarResizer() {
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
-    dragRef.current = { startX: e.clientX, startWidth: sidebarWidth };
+    dragRef.current = { startX: e.clientX, startWidth: width };
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", stopDragging);
   };
 
   const onDoubleClick = () => {
-    setSidebarWidth(256);
+    setWidth(defaultWidth);
   };
 
   return (
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize sidebar"
+      aria-label={label}
       title="Drag to resize · double-click to reset"
       onPointerDown={onPointerDown}
       onDoubleClick={onDoubleClick}
-      className="group/resizer relative z-10 hidden w-px shrink-0 cursor-col-resize touch-none select-none bg-border hover:bg-primary/40 active:bg-primary/60 md:flex"
+      className={cn("group/resizer relative z-10 flex w-px shrink-0 cursor-col-resize touch-none select-none bg-border hover:bg-primary/40 active:bg-primary/60", className)}
     >
       {/* Wider invisible hit zone on the right side so the user doesn't
           have to pixel-target the 1px line. */}
@@ -81,4 +88,11 @@ export function SidebarResizer() {
       />
     </div>
   );
+}
+
+/** The sidebar's. Below `md` the sidebar is a drawer with a fixed width. */
+export function SidebarResizer() {
+  const width = useLibrary((s) => s.sidebarWidth);
+  const setWidth = useLibrary((s) => s.setSidebarWidth);
+  return <WidthResizer label="Resize sidebar" width={width} setWidth={setWidth} defaultWidth={SIDEBAR_DEFAULT_WIDTH} className="hidden md:flex" />;
 }

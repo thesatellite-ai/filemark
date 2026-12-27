@@ -10,7 +10,7 @@ import { sameFile } from "../match";
 import { CURRENT, revisionInfo, revisionNamed, storedRevisions, textOf, unifiedDiff } from "../revisions";
 import { headless, setFullScreen } from "../screen";
 import { MAX_SEARCH_BYTES } from "../search";
-import { defaults, describe, parseValue, readStored, SETTINGS, settingNamed, STORED_KEYS, type SettingInfo, type SettingSpec, type Stored } from "../settings";
+import { defaults, describe, parseValue, SETTINGS, settingNamed, STORED_KEYS, type SettingInfo, type SettingSpec, type Stored } from "../settings";
 import { findTasks, TaskCache } from "../tasks";
 import { appearanceChanged, changeZoom, MAX_ZOOM_PERCENT, MIN_ZOOM_PERCENT } from "../zoom";
 import type { CommandContext, Handlers } from "./handlers";
@@ -39,7 +39,7 @@ export const contentHandlers: Handlers<ContentRequest> = {
     return SETTINGS.map(view);
   },
   "settings.get": (r, c) => settingsView(c, r.project)(settingNamed(r.name)),
-  "settings.set"(r, c) {
+  async "settings.set"(r, c) {
     const spec = settingNamed(r.name);
     const value = parseValue(spec, r.value);
     if (r.project !== undefined) {
@@ -49,10 +49,10 @@ export const contentHandlers: Handlers<ContentRequest> = {
     }
     const stored = storedSettings(c);
     spec.write(stored, value);
-    saveSettings(c, stored, [spec]);
+    await saveSettings(c, stored, [spec]);
     return describe(stored, spec);
   },
-  "settings.reset"(r, c) {
+  async "settings.reset"(r, c) {
     if (r.project !== undefined) {
       const project = c.find(r.project);
       const specs = r.name === undefined ? SETTINGS.filter((s) => ownable(s) !== null) : [settingNamed(r.name)];
@@ -65,7 +65,7 @@ export const contentHandlers: Handlers<ContentRequest> = {
     const stored = storedSettings(c);
     const fresh = defaults();
     for (const spec of specs) spec.write(stored, spec.read(fresh));
-    saveSettings(c, stored, specs);
+    await saveSettings(c, stored, specs);
     return specs.map((spec) => describe(stored, spec));
   },
 
@@ -195,15 +195,12 @@ async function setWindowView(c: CommandContext, project: Project, name: Extract<
   }
 }
 
-const storedSettings = (c: CommandContext): Stored => readStored(c.state.shelf(null).value);
+/** A copy of the settings in use, to change and save. */
+const storedSettings = (c: CommandContext): Stored => structuredClone(c.state.settings.stored);
 
-/** Saves the parts these settings belong to; open windows read them again. */
-function saveSettings(c: CommandContext, stored: Stored, specs: SettingSpec[]): void {
-  const shelf = c.state.shelf(null);
-  const parts = new Set(specs.map((s) => s.part));
-  for (const part of parts) shelf.value[STORED_KEYS[part]] = stored[part];
-  shelf.save();
-  for (const part of parts) c.windows.broadcast({ type: "settings-changed", key: STORED_KEYS[part] });
+/** Writes these settings to settings.jsonc; open windows read them again. */
+function saveSettings(c: CommandContext, stored: Stored, specs: SettingSpec[]): Promise<void> {
+  return c.state.settings.write(new Map(specs.map((spec) => [spec, spec.read(stored)])));
 }
 
 /** The theme value a project can keep for itself, or null. */

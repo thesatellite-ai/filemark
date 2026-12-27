@@ -2,18 +2,21 @@ import { DEFAULT_THEME, type ThemeSettings } from "../../../../packages/viewer-c
 import {
   ALL_FORMATS,
   ALL_SHORTCUTS,
+  AUTO_SAVE,
   DEFAULT_SETTINGS,
+  EDITOR_RANGES,
   getShortcutCode,
   isShortcutEnabled,
   JSON_THEMES,
   mergeSettings,
   type Settings,
   type ShortcutId,
+  WHITESPACE,
 } from "../../../chrome-ext/src/app/settings";
 import { FONTS, THEME_RANGES, THEMES } from "../../../chrome-ext/src/app/themeOptions";
 import { fixedKeysOn, prettyKey, usLabel, type FixedKeyUse } from "../shared/features/keys";
 import { menuItemOnKey } from "../shared/menuCommands";
-import { DESKTOP_SHORTCUT_TEXT } from "../shared/shortcutText";
+import { DESKTOP_SHORTCUT_TEXT, rowOfKey } from "../shared/shortcutText";
 import { UserError } from "./errors";
 
 /**
@@ -35,7 +38,8 @@ export const STORED_KEYS = { theme: "theme", settings: "settings" } as const;
 export type SettingValue = string | number | boolean;
 
 export type SettingKind =
-  | { type: "choice"; choices: readonly string[] }
+  /** `about`: a line for a value, where its name alone does not say it. */
+  | { type: "choice"; choices: readonly string[]; about?: Readonly<Record<string, string>> }
   | { type: "number"; min: number; max: number; step: number }
   | { type: "on-off" }
   /** A key such as "Mod+Shift+KeyF", or "off". */
@@ -115,6 +119,20 @@ function jsonValue(name: string, key: JsonKey, summary: string, kind: SettingKin
   };
 }
 
+type EditorKey = keyof Settings["editor"];
+
+function editorValue(name: string, key: EditorKey, summary: string, kind: SettingKind): SettingSpec {
+  return {
+    name,
+    summary,
+    kind,
+    part: "settings",
+    fields: [`editor.${key}`],
+    read: (s) => s.settings.editor[key],
+    write: (s, v) => void (s.settings = { ...s.settings, editor: { ...s.settings.editor, [key]: v } }),
+  };
+}
+
 /** "toggleReadingMode" -> "toggle-reading-mode". */
 const kebab = (id: string): string => id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
@@ -158,7 +176,7 @@ function shortcut(s: (typeof ALL_SHORTCUTS)[number]): SettingSpec {
 const width = THEME_RANGES.width;
 
 export const SETTINGS: SettingSpec[] = [
-  themeValue("theme.mode", "mode", "Colours of the app and the documents.", { type: "choice", choices: THEMES.map((t) => t.id) }),
+  themeValue("theme.mode", "mode", "Colours of the app and the documents.", { type: "choice", choices: THEMES.map((t) => t.id), about: Object.fromEntries(THEMES.map((t) => [t.id, `${t.label}: ${t.description}`])) }),
   themeValue("theme.font", "fontFamily", "Font of the documents.", { type: "choice", choices: FONTS }),
   themeValue("theme.text-size", "fontSize", "Text size of the documents, in px.", { type: "number", ...THEME_RANGES.fontSize }),
   themeValue("theme.line-height", "lineHeight", "Space between lines, times the text size.", { type: "number", ...THEME_RANGES.lineHeight }),
@@ -192,6 +210,15 @@ export const SETTINGS: SettingSpec[] = [
     write: (s, v) => void (s.settings = { ...s.settings, sidebar: { ...s.settings.sidebar, followFile: v === true } }),
   },
   {
+    name: "sidebar.ask-before-trash",
+    summary: "Delete in the sidebar asks before files go to the Trash.",
+    kind: ON_OFF,
+    part: "settings",
+    fields: ["sidebar.askBeforeTrash"],
+    read: (s) => s.settings.sidebar.askBeforeTrash,
+    write: (s, v) => void (s.settings = { ...s.settings, sidebar: { ...s.settings.sidebar, askBeforeTrash: v === true } }),
+  },
+  {
     name: "breadcrumbs",
     summary: "The line above the document: folder, directory, file and the heading being read.",
     kind: ON_OFF,
@@ -212,7 +239,7 @@ export const SETTINGS: SettingSpec[] = [
   // jsonThemeMoved belongs to this setting: it keeps a "classic" picked after "auto" came.
   { ...jsonValue("json.theme", "theme", "Colours of the JSON view. auto: same as the app (light or dark).", { type: "choice", choices: JSON_THEMES }), fields: ["json.theme", "jsonThemeMoved"] },
   {
-    ...jsonValue("json.collapse-depth", "collapsedDepth", "How deep JSON opens. none: all of it.", { type: "choice", choices: ["none", "1", "2", "3", "4", "5"] }),
+    ...jsonValue("json.collapse-depth", "collapsedDepth", "How deep JSON opens. none: all of it.", { type: "choice", choices: ["none", "1", "2", "3", "4", "5"], about: { none: "Open all of it.", "1": "Only the top level open." } }),
     read: (s) => (s.settings.json.collapsedDepth === false ? "none" : String(s.settings.json.collapsedDepth)),
     write: (s, v) => void (s.settings = { ...s.settings, json: { ...s.settings.json, collapsedDepth: v === "none" ? false : Number(v) } }),
   },
@@ -223,6 +250,13 @@ export const SETTINGS: SettingSpec[] = [
   jsonValue("json.clipboard", "enableClipboard", "Copy buttons on JSON values.", ON_OFF),
   jsonValue("json.hide-indices", "hideArrayIndices", "Hide the 0: 1: 2: labels in JSON lists.", ON_OFF),
   jsonValue("json.bare-view", "bareView", "JSON without its toolbar and frame.", ON_OFF),
+  editorValue("editor.font-size", "fontSize", "Text size in the editor, in px.", { type: "number", ...EDITOR_RANGES.fontSize }),
+  editorValue("editor.word-wrap", "wordWrap", "Long lines wrap in the editor. Off: they scroll sideways.", ON_OFF),
+  editorValue("editor.minimap", "minimap", "A small map of the whole text at the editor's right edge.", ON_OFF),
+  editorValue("editor.whitespace", "whitespace", "Show spaces and tabs as dots and arrows: none, in the selection, or all.", { type: "choice", choices: WHITESPACE, about: { none: "Draw no dots or arrows.", selection: "Only in the selected text.", all: "Everywhere." } }),
+  editorValue("editor.tab-size", "tabSize", "Spaces a tab is wide, when the file does not show its own.", { type: "number", ...EDITOR_RANGES.tabSize }),
+  editorValue("editor.auto-save", "autoSave", "Save by itself: off, after a pause in typing, or when you leave the file.", { type: "choice", choices: AUTO_SAVE, about: { off: "Save only with ⌘S.", pause: "Save after a pause in typing.", leave: "Save when you leave the file or the window." } }),
+  editorValue("editor.auto-save-delay", "autoSaveMs", "The pause before auto save, in milliseconds.", { type: "number", ...EDITOR_RANGES.autoSaveMs }),
   {
     name: "shortcuts.all",
     summary: "All keyboard shortcuts below. Off turns every one off.",
@@ -293,7 +327,7 @@ export function parseValue(spec: SettingSpec, text: string): SettingValue {
   }
 }
 
-const KEY_NAMES: Record<string, string> = {
+export const KEY_NAMES: Record<string, string> = {
   "]": "BracketRight",
   "[": "BracketLeft",
   "\\": "Backslash",
@@ -357,9 +391,9 @@ function clashesOf(stored: Stored, spec: SettingSpec): string[] {
   const code = own && getShortcutCode(stored.settings, own.id as ShortcutId);
   if (!own || !code) return [];
   const same = ALL_SHORTCUTS.filter((s) => s.id !== own.id && getShortcutCode(stored.settings, s.id) === code).map((s) => `shortcuts.${kebab(s.id)}`);
-  // The digits 1 to 9 go to a tab while that is on.
-  const digit = /^Digit[1-9]$/.test(code) && own.id !== "jumpToTab" && isShortcutEnabled(stored.settings, "jumpToTab");
-  return digit ? [...same, "shortcuts.jump-to-tab"] : same;
+  // A key of a row, such as 1…9 or ⌥⌘1…⌥⌘9, while that row is on.
+  const row = rowOfKey(code);
+  return row && row !== own.id && isShortcutEnabled(stored.settings, row) ? [...same, `shortcuts.${kebab(row)}`] : same;
 }
 
 /** Keys Settings can't change on the same key, from the shortcut list Help shows. */

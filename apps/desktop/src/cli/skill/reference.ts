@@ -1,4 +1,4 @@
-import { areaOf, usageOf } from "../help";
+import { areaOf, usageOf, whenClosed } from "../help";
 import type { CommandSpec } from "../spec";
 
 /** Markdown table cells can't hold a bare "|". */
@@ -25,6 +25,8 @@ function section(spec: CommandSpec): string[] {
       ? ["", "| Option | |", "|---|---|", ...options.map(([name, o]) => `| \`--${name}${o.value ? ` ${o.value}` : ""}\`${o.many ? " (more than once)" : ""} | ${cell(o.summary)} |`)]
       : []),
     ...(spec.details?.length ? ["", ...spec.details.map((d) => `- ${d}`)] : []),
+    "",
+    `**With Filemark closed:** ${whenClosed(spec)}`,
     "",
     `**Prints:** ${spec.output}`,
     ...(spec.errors?.length ? ["", "**Can go wrong:**", "", ...spec.errors.map((e) => `- ${e}`)] : []),

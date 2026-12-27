@@ -9,6 +9,7 @@ import { didYouMean } from "../../shared/nearest";
 import { flag, option, toPath, toProject, UsageError, wholeNumber } from "../args";
 import { columns, plural, short } from "../render";
 import type { ArgSpec, CommandSpec, OptionSpec, Typed } from "../spec";
+import { settingsFileCommands } from "./settingsFile";
 import { FILE_ARG, NO_PROJECT, NOT_OPEN, PROJECT_ARG, PROJECT_OPTION } from "./core";
 
 /* The answers of src/main/commands/content.ts. */
@@ -168,6 +169,7 @@ function noteWords(words: string[]): string {
 export const contentCommands: CommandSpec[] = [
   {
     name: "view show",
+    runs: "window",
     summary: "Show what the project's window shows: file, line, mode, panels, zoom",
     options: { project: PROJECT_OPTION, side: SIDE_OPTION },
     details: [
@@ -183,6 +185,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "view scroll",
+    runs: "window",
     summary: "Scroll the view: to a line, a heading, the top or bottom, or a page",
     args: [{ name: "WHERE", summary: "top, bottom, page-up, page-down, a line number of the file, or a heading's text (a leading # is dropped, so #top is a heading called top).", many: true }],
     options: { project: PROJECT_OPTION, side: SIDE_OPTION },
@@ -199,6 +202,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "view set",
+    runs: "window",
     summary: "Change what the window shows, and wait until it does",
     args: [
       { name: "NAME", summary: `One of: ${Object.keys(VIEW_VALUES).join(", ")}.` },
@@ -220,6 +224,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "settings list",
+    runs: "reads",
     summary: "List every setting of the Settings page and the theme menu, with its value",
     details: [
       "Works with no window open. Settings that only matter in a web browser (site rules) are left out, as on the app's Settings page.",
@@ -233,6 +238,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "settings get",
+    runs: "reads",
     summary: "Show one setting: its value, what it allows and its default",
     args: [{ name: "NAME", summary: "Its dotted name from settings list, such as theme.mode or json.indent." }],
     output: "Value, what it does, allowed values and default. --json: the setting, as settings list gives it.",
@@ -244,6 +250,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "settings set",
+    runs: "starts",
     summary: "Change a setting; open windows follow at once",
     args: [
       { name: "NAME", summary: "Its dotted name from settings list." },
@@ -252,17 +259,19 @@ export const contentCommands: CommandSpec[] = [
     options: { project: { value: "PROJECT", summary: `Only this project gets the value. Works for ${OWN_NAMES}.` } },
     details: [
       "Works with no window open.",
+      "The value is written to settings.jsonc (settings path); its comments and other lines stay as they are. Without --project, a value back at its default is taken out of the file.",
       "A shortcut can share its key with another one, as on the Settings page; it says so. In --json, clashes names the other shortcuts you can change on that key, and sameKey lists the keys on it you can't change: fixed keys, menu keys, and keys that work only in one place (place says where).",
       PROJECT_OWN,
     ],
     output: "The setting afterwards, as settings get prints it. --json: the same.",
-    errors: ["No setting has that name.", "The value is not allowed: it lists what is.", "--project with a setting every project shares."],
+    errors: ["No setting has that name.", "The value is not allowed: it lists what is.", "--project with a setting every project shares.", "settings.jsonc has a mistake: nothing is written; it says the line and why (settings check)."],
     examples: ["filemark settings set theme.mode dark", "filemark settings set json.indent 4", "filemark settings set shortcuts.toggle-sidebar cmd+b", "filemark settings set formats.csv off", "filemark settings set theme.text-size 18 --project site"],
     request: (typed) => ({ cmd: "settings.set", name: typed.args[0]!, value: typed.args[1]!, ...projectOf(typed) }),
     render: settingText,
   },
   {
     name: "settings reset",
+    runs: "starts",
     summary: "Put one setting, or all of them, back to the default",
     args: [{ name: "NAME", summary: "Its dotted name. Left out: every setting.", optional: true }],
     options: { project: { value: "PROJECT", summary: "The project follows the shared value again, for NAME or (left out) for all its own values." } },
@@ -272,8 +281,10 @@ export const contentCommands: CommandSpec[] = [
     request: (typed) => ({ cmd: "settings.reset", ...(typed.args[0] !== undefined && { name: typed.args[0] }), ...projectOf(typed) }),
     render: (list: SettingInfo[]) => (list.length === 1 ? `${list[0]!.name} is back to ${valueOf(list[0]!)}.` : `${plural(list.length, "setting")} are back to their defaults.`),
   },
+  ...settingsFileCommands,
   {
     name: "note list",
+    runs: "window",
     summary: "List the review notes on a file",
     args: [FILE_ARG],
     details: [NOTES_IN_MEMORY, "Only the file the window shows has notes."],
@@ -285,6 +296,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "note add",
+    runs: "window",
     summary: "Add a note to the text at a line",
     args: [FILE_ARG, { name: "TEXT", summary: "The note.", many: true }],
     options: { line: { value: "N", summary: "The line it is about. The note is put on the paragraph (or list item, table row) that holds the line, quotes it, and shows its first line." } },
@@ -301,6 +313,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "note edit",
+    runs: "window",
     summary: "Change what a note says",
     args: [FILE_ARG, NOTE_ARG, { name: "TEXT", summary: "The new words.", many: true }],
     details: [NOTES_IN_MEMORY],
@@ -312,6 +325,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "note remove",
+    runs: "window",
     summary: "Remove one note",
     args: [FILE_ARG, NOTE_ARG],
     details: [NOTES_IN_MEMORY, "The notes after it move up one number."],
@@ -323,6 +337,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "note clear",
+    runs: "window",
     summary: "Remove every note on a file",
     args: [FILE_ARG],
     details: [NOTES_IN_MEMORY],
@@ -334,6 +349,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "note export",
+    runs: "window",
     summary: "Print the notes as the text the window's Copy all gives",
     args: [FILE_ARG],
     details: [NOTES_IN_MEMORY],
@@ -345,6 +361,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "fold list",
+    runs: "window",
     summary: "List the sections of a file that can be folded",
     args: [FILE_ARG],
     details: [FOLDS_KEPT, "A section is a heading and what follows it, up to the next heading of the same or a higher level."],
@@ -356,6 +373,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "fold close",
+    runs: "window",
     summary: "Fold sections of a file, as the arrow beside a heading does",
     args: [FILE_ARG, SECTION_ARG],
     details: [FOLDS_KEPT],
@@ -367,6 +385,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "fold open",
+    runs: "window",
     summary: "Unfold sections of a file",
     args: [FILE_ARG, SECTION_ARG],
     details: [FOLDS_KEPT],
@@ -378,6 +397,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "revision on",
+    runs: "starts",
     summary: "Keep revisions of a file; saves one of it as it is now",
     args: [FILE_ARG],
     details: ["Works with the window closed. A window that shows the file follows at once.", "While revisions are on, the window saves one each time the file changes while it shows the file; the last 5 are kept."],
@@ -389,6 +409,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "revision off",
+    runs: "starts",
     summary: "Stop keeping revisions of a file; the saved ones stay",
     args: [FILE_ARG],
     output: "As revision on. --json: the same fields.",
@@ -399,6 +420,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "revision save",
+    runs: "starts",
     summary: "Save a revision of the file as it is now, even when nothing changed",
     args: [FILE_ARG],
     output: "As revision on, with the number saved. --json: {path, tracked, revisions, saved}.",
@@ -409,6 +431,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "revision list",
+    runs: "reads",
     summary: "List the saved revisions of a file, oldest first",
     args: [FILE_ARG],
     output: "Number (#1 is the oldest, as in the history panel), when it was saved, and its length. --json: {path, tracked, revisions: [{number, savedAt, lines}]}.",
@@ -419,6 +442,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "revision show",
+    runs: "reads",
     summary: "Print the text of a saved revision",
     args: [FILE_ARG, REVISION_ARG],
     output: "The text as it was. --json: {path, revision, text}.",
@@ -429,6 +453,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "revision diff",
+    runs: "reads",
     summary: "Print what changed between two revisions, as a plain unified diff",
     args: [
       FILE_ARG,
@@ -448,6 +473,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "revision view",
+    runs: "window",
     summary: "Show a saved revision in the window, in place of the text",
     args: [FILE_ARG, REVISION_NUMBER],
     details: ["The window must show the file. Go back to the text: filemark revision restore-view FILE"],
@@ -459,6 +485,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "revision restore-view",
+    runs: "window",
     summary: "Show the file's current text again after revision view",
     args: [FILE_ARG],
     output: "Done. --json: {path, revision: null}.",
@@ -469,6 +496,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "revision remove",
+    runs: "starts",
     summary: "Delete one saved revision",
     args: [FILE_ARG, REVISION_NUMBER],
     details: ["The revisions after it move up one number, as in the history panel."],
@@ -480,6 +508,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "revision clear",
+    runs: "starts",
     summary: "Delete every saved revision; when revisions are on, start again from the text now",
     args: [FILE_ARG],
     output: "As revision list. --json: {path, tracked, revisions}.",
@@ -490,6 +519,7 @@ export const contentCommands: CommandSpec[] = [
   },
   {
     name: "tasks",
+    runs: "reads",
     summary: "List the tasks in the project's documents, with the task panel's filter words",
     args: [PROJECT_ARG],
     options: {

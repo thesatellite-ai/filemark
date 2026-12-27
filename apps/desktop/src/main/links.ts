@@ -10,6 +10,7 @@ import type { CommandContext } from "./commands/handlers";
 import { UserError } from "./errors";
 import { isRenderable } from "./fileRules";
 import { readProjectFile } from "./files";
+import { updateLinks } from "./linkMoves";
 import { log } from "./log";
 import { showInFinder } from "./screen";
 
@@ -115,6 +116,13 @@ export async function linkCall<C extends LinkCall>(c: CommandContext, project: P
       if (answer.kind === "missing") throw new UserError("not_found", notShown(answer));
       showInFinder(answer.path);
       return answer as Out;
+    }
+    case "moved":
+    case "update": {
+      // A window speaks only for moves into its own folders.
+      const inside = (path: unknown) => typeof path === "string" && project.folders.some((f) => path === f.path || path.startsWith(`${f.path}/`));
+      if (!Array.isArray(call.moves) || !call.moves.every((m: { to?: unknown } | null) => inside(m?.to))) throw new UserError("invalid", "A move must end in this project.");
+      return (await updateLinks(c, call.moves, call.cmd === "update")) as Out;
     }
     default:
       throw new UserError("invalid", "Unknown link call.");

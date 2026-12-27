@@ -1,16 +1,16 @@
 import type {
   ColumnFiltersState,
+  ColumnVisibilityState,
   ExpandedState,
   GroupingState,
   SortingState,
-  VisibilityState,
 } from "@tanstack/react-table";
 import type { Density } from "./types";
 
 export interface UrlState {
   sorting?: SortingState;
   columnFilters?: ColumnFiltersState;
-  columnVisibility?: VisibilityState;
+  columnVisibility?: ColumnVisibilityState;
   density?: Density;
   grouping?: GroupingState;
   expanded?: ExpandedState;

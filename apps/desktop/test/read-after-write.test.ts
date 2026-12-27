@@ -55,7 +55,7 @@ test("a read right after each write sees the write", async () => {
     const commands = new Commands(state, windows);
     const run = (request: CliRequest) => commands.run(request);
     // What the app holds now; the local reads must say the same.
-    const expected = (): ShortcutListRow[] => shortcutList(readStored(state.shelf(null).value).settings);
+    const expected = (): ShortcutListRow[] => shortcutList(state.settings.stored.settings);
     const check = (after: string): void => {
       for (const argv of LOCAL_READS) {
         const data = localData(...argv);
@@ -126,6 +126,7 @@ test("settings set warns about every key on the same key, saying where it works"
   const regex = await set("option+cmd+r");
   assert.deepEqual(regex.clashes, []);
   assert.deepEqual(regex.sameKey, [
+    { title: "Change files in the sidebar: reveal in Finder", command: null, place: "Change files in the sidebar", menu: false },
     { title: "Find in page: regular expression", command: null, place: "Find in page", menu: false },
     { title: "Search panel: regular expression", command: null, place: "Search panel", menu: false },
   ]);

@@ -1,8 +1,9 @@
 import { app, BrowserWindow, nativeTheme, screen, type WebContents } from "electron";
 import { join } from "node:path";
-import type { CliResponse, FileChange, FolderSnapshot, Project, WindowEvent, WindowRequest } from "../shared/contract";
+import { fileId, type CliResponse, type FileChange, type FolderSnapshot, type Project, type WindowEvent, type WindowRequest } from "../shared/contract";
 import type { WindowAction } from "../shared/menuCommands";
 import { EVENT_CHANNEL, HEADLESS_ARG } from "./channels";
+import { folderView } from "./edit/view";
 import { FolderWatcher } from "./folderWatcher";
 import { guardNavigation } from "./navigation";
 import { log } from "./log";
@@ -12,6 +13,7 @@ import type { AppState } from "./state";
 import { WindowRequests } from "./windowRequests";
 import { reopenShown } from "./tabGroups";
 import { changeZoom, prepareZoom, type ZoomChange } from "./zoom";
+import { appViewName } from "../shared/pages";
 
 const DEFAULT_SIZE = { width: 1280, height: 860 };
 const START_SIZE = { width: 900, height: 640 };
@@ -23,6 +25,10 @@ export class AppWindow {
   readonly page: PageLoad;
   /** The project was removed; whatever the closing page still wants to save is moot. */
   projectRemoved = false;
+  /** The page holds text that is not saved; main keeps a copy of it. */
+  private unsaved = false;
+  /** The page answered the Save question, or has nothing to ask: the next close goes through. */
+  private closeAnswered = false;
   /** Events wait here until the page has booted and is listening. */
   private queue: WindowEvent[] = [];
   private booted = false;
@@ -56,6 +62,39 @@ export class AppWindow {
   /** The page runs and answers events. */
   get answering(): boolean {
     return this.booted && this.listening;
+  }
+
+  /** The window's close button shows a dot while it holds unsaved text. */
+  holdsUnsaved(on: boolean): void {
+    this.unsaved = on;
+    if (!this.browser.isDestroyed()) this.browser.setDocumentEdited(on);
+  }
+
+  /**
+   * Before the window closes: with unsaved text the page asks Save / Don't
+   * Save / Cancel first. True: close now. A page that can't answer closes
+   * anyway; its text is kept in main and comes back with the window.
+   */
+  /** Asks as `needsAnswer` does; true when the window may close (also when nothing needed asking). */
+  mayClose(why: "window" | "quit"): Promise<boolean> {
+    return new Promise((done) => {
+      if (!this.needsAnswer(why, done)) done(true);
+    });
+  }
+
+  /** After a Cancel elsewhere: a window that was answered but stays open asks again next time. */
+  askAgain(): void {
+    this.closeAnswered = false;
+  }
+
+  needsAnswer(why: "window" | "quit", then: (close: boolean) => void): boolean {
+    if (this.closeAnswered || !this.unsaved || this.projectRemoved || !this.answering) return false;
+    void this.request({ ask: "edit.closing", why }).then((response) => {
+      const close = !response.ok || response.data !== false;
+      this.closeAnswered = close;
+      then(close);
+    });
+    return true;
   }
 
   act(action: WindowAction): void {
@@ -162,6 +201,16 @@ export class WindowManager {
     this.updateTitle(project);
 
     const { browser } = win;
+    browser.on("close", (event) => {
+      const why = this.quitting ? "quit" : "window";
+      const asking = win.needsAnswer(why, (close) => {
+        if (!close) return void (this.quitting = false);
+        if (why === "quit") app.quit();
+        else if (!browser.isDestroyed()) browser.close();
+      });
+      // Electron stops the quit too while a window stays.
+      if (asking) event.preventDefault();
+    });
     const saveBounds = (): void => {
       if (win.projectRemoved || browser.isDestroyed() || browser.isMinimized() || browser.isFullScreen()) return;
       session.value.bounds = browser.getNormalBounds();
@@ -221,10 +270,34 @@ export class WindowManager {
     this.start?.browser.close();
   }
 
-  closeProject(id: string): boolean {
+  /**
+   * Closes a project's window the way its close button does, and says how it
+   * ended: with unsaved text the person may press Cancel, and it stays open.
+   */
+  async closeProject(id: string): Promise<"closed" | "kept" | "not-open"> {
     const win = this.byProject.get(id);
-    win?.browser.close();
-    return win !== undefined;
+    if (!win) return "not-open";
+    if (!(await win.mayClose("window"))) return "kept";
+    if (!win.browser.isDestroyed()) win.browser.close();
+    return "closed";
+  }
+
+  /**
+   * Asks each window with unsaved text, one after the other, as a quit would.
+   * The window where the person pressed Cancel, or null when the quit may go on.
+   * After a Cancel the windows asked before it ask again on the next quit.
+   */
+  async mayQuit(): Promise<AppWindow | null> {
+    const asked: AppWindow[] = [];
+    for (const win of this.all()) {
+      if (await win.mayClose("quit")) {
+        asked.push(win);
+        continue;
+      }
+      for (const other of asked) other.askAgain();
+      return win;
+    }
+    return null;
   }
 
   /** Closes the window of a project that is about to be forgotten. */
@@ -246,7 +319,8 @@ export class WindowManager {
 
   updateTitle(project: Project): void {
     const active = this.state.session(project.id).value.active;
-    const file = active?.relPath.split("/").pop();
+    // A page or a compare tab has its own name; a file its file name.
+    const file = (active && appViewName(fileId(active))) ?? active?.relPath.split("/").pop();
     this.byProject.get(project.id)?.browser.setTitle(file ? `${project.name} — ${file}` : project.name);
   }
 
@@ -266,7 +340,7 @@ export class WindowManager {
         // Only the folder that changed is sent, not the whole project.
         win.send({ type: "files-changed", changes, folders: [watcher.snapshot()] });
         if (changes.length) for (const listen of this.fileListeners) listen(project.id, changes);
-      });
+      }, () => folderView(this.state, project.id, folder.id));
       win.watchers.set(folder.id, watcher);
     }
   }

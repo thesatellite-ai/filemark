@@ -3,7 +3,8 @@ import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { FileChange, FileEntry, FolderSnapshot, ProjectFolder } from "../shared/contract";
 import { isNoiseDir, isRenderable } from "./fileRules";
-import { statFile, walkFolder, type Walk, type WalkedFile } from "./files";
+import { isOwnMove, isOwnWrite } from "./edit/ownWrites";
+import { emptyFolders, statFile, walkFolder, type Walk, type WalkedFile } from "./files";
 import { log } from "./log";
 
 const SETTLE_MS = 120;
@@ -15,9 +16,22 @@ const ROOT_CHECK_MS = 2000;
  *  everything again this long after watching starts. */
 const RECHECK_MS = [1500, 5000];
 
+/** What the project shows of this folder; read at each scan. */
+export interface FolderView {
+  /** Every file, not only documents. */
+  all: boolean;
+  /** Folders made in Filemark (relative paths), shown while empty. */
+  kept: ReadonlySet<string>;
+}
+
+const DOCUMENTS_ONLY: FolderView = { all: false, kept: new Set() };
+
 /** Keeps the file list of one folder current and reports what changed. */
 export class FolderWatcher {
   private files = new Map<string, WalkedFile>();
+  private dirs = new Set<string>();
+  private empty: string[] = [];
+  private all = false;
   private links = "";
   private missing = false;
   private rootKey = "";
@@ -35,6 +49,7 @@ export class FolderWatcher {
   constructor(
     readonly folder: ProjectFolder,
     private readonly onChange: (changes: FileChange[]) => void,
+    private readonly view: () => FolderView = () => DOCUMENTS_ONLY,
   ) {
     this.ready = this.enqueue(async () => {
       await this.checkRoot();
@@ -46,7 +61,7 @@ export class FolderWatcher {
     const files: FileEntry[] = [...this.files.values()]
       .map(({ ctimeMs: _ctimeMs, ...file }) => file)
       .sort((a, b) => a.relPath.localeCompare(b.relPath, "en", { numeric: true }));
-    return { folder: this.folder, missing: this.missing, files };
+    return { folder: this.folder, missing: this.missing, files, ...(this.empty.length ? { emptyFolders: this.empty } : {}) };
   }
 
   /** Catch anything the system did not report. Returns how many files changed. */
@@ -120,9 +135,10 @@ export class FolderWatcher {
   /** The first scan stays quiet: its result is in the snapshot a window boots with. */
   private async rescan(report: "changes" | "always" | "never" = "changes"): Promise<number> {
     let walk: Walk;
+    const view = this.view();
     try {
       if (this.watchers.length === 0) this.startWatching([]);
-      walk = await walkFolder(this.folder);
+      walk = await walkFolder(this.folder, view.all);
       const links = JSON.stringify(walk.links.map((l) => [l.relPath, l.realPath]).sort());
       if (links !== this.links) {
         // Watch the linked places first, then look again, so an edit made in
@@ -130,7 +146,7 @@ export class FolderWatcher {
         this.links = links;
         this.stopWatching();
         this.startWatching(walk.links);
-        walk = await walkFolder(this.folder);
+        walk = await walkFolder(this.folder, view.all);
       }
     } catch {
       // Gone in the middle of the scan. The root check settles it.
@@ -140,14 +156,19 @@ export class FolderWatcher {
     const changes: FileChange[] = [];
     for (const [relPath, file] of walk.files) {
       const old = this.files.get(relPath);
-      if (!old) changes.push({ folderId: this.folder.id, relPath, type: "added" });
-      else if (differs(old, file)) changes.push({ folderId: this.folder.id, relPath, type: "changed" });
+      if (!old) changes.push(this.listed(relPath, "added"));
+      else if (differs(old, file)) changes.push(this.changedOne(relPath, file));
     }
     for (const relPath of this.files.keys()) {
-      if (!walk.files.has(relPath)) changes.push({ folderId: this.folder.id, relPath, type: "removed" });
+      if (!walk.files.has(relPath)) changes.push(this.listed(relPath, "removed"));
     }
     this.files = walk.files;
-    if (report === "always" || (report === "changes" && changes.length)) this.onChange(changes);
+    this.dirs = walk.dirs;
+    this.all = view.all;
+    const empty = emptyFolders(walk.files.keys(), view.all ? walk.dirs : [...view.kept].filter((d) => walk.dirs.has(d)));
+    const emptyMoved = empty.join("\0") !== this.empty.join("\0");
+    this.empty = empty;
+    if (report === "always" || (report === "changes" && (changes.length || emptyMoved))) this.onChange(changes);
     return changes.length;
   }
 
@@ -210,7 +231,7 @@ export class FolderWatcher {
         if (!now) return void (await this.rescan());
         if (differs(old, now)) {
           this.files.set(relPath, now);
-          changes.push({ folderId: this.folder.id, relPath, type: "changed" });
+          changes.push(this.changedOne(relPath, now));
         }
       } else if (await this.canAffectList(path, relPath)) {
         // Report these now: the scan compares against the updated list.
@@ -221,8 +242,20 @@ export class FolderWatcher {
     if (changes.length) this.onChange(changes);
   }
 
+  /** A save Filemark made is marked, so the editor that made it keeps its place. */
+  private changedOne(relPath: string, file: WalkedFile): FileChange {
+    const own = isOwnWrite(join(this.folder.path, relPath), file.size, file.mtimeMs);
+    return { folderId: this.folder.id, relPath, type: "changed", ...(own ? { own } : {}) };
+  }
+
+  /** A file that came or went; Filemark's own move or trash is marked. */
+  private listed(relPath: string, type: "added" | "removed"): FileChange {
+    const own = isOwnMove(join(this.folder.path, relPath));
+    return { folderId: this.folder.id, relPath, type, ...(own ? { own } : {}) };
+  }
+
   private async canAffectList(path: string, relPath: string): Promise<boolean> {
-    if (isRenderable(basename(relPath))) return true;
+    if (this.all || isRenderable(basename(relPath)) || this.dirs.has(relPath)) return true;
     try {
       return (await stat(path)).isDirectory();
     } catch {

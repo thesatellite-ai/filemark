@@ -75,7 +75,7 @@ test("every argument and option is explained, and no example is there twice", ()
 test("the skill lists core, cli and the playbooks", () => {
   assert.deepEqual(
     all.map((g) => g.name),
-    ["core", "cli", "show-a-document", "set-up-a-project", "review-with-notes", "find-and-read"],
+    ["core", "cli", "show-a-document", "set-up-a-project", "review-with-notes", "find-and-read", "change-settings"],
   );
   for (const guide of all) {
     assert.ok(guide.description.length > 20, `${guide.name} says when to use it`);

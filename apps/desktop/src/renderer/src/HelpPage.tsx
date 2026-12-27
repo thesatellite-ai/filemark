@@ -29,6 +29,10 @@ import {
   type ShortcutRow,
 } from "./helpSearch";
 import { commandById, runCommand, titleOf, type Command } from "./commands";
+import { useLibrary } from "@/app/store";
+import { appViewOfId } from "../../shared/pages";
+import { systemNotes } from "./groupKeys";
+import { tabsByUse } from "./TabSwitcher";
 import { keyLabel } from "./keys";
 import { BROWSER_ONLY } from "./settingsSections";
 import { useWindow, type HelpTopic } from "./windowState";
@@ -37,7 +41,9 @@ import { useWindow, type HelpTopic } from "./windowState";
 const EVERYTHING = matcher("");
 
 /** Everything about the app on one page, with a search field on top. */
-export function HelpPage({ topic }: { topic?: HelpTopic }) {
+/** `request` goes up each time the topic is asked for again. `only`: one
+ *  section, without the list of topics (the Shortcuts tab). */
+export function HelpPage({ topic, request = 0, only }: { topic?: HelpTopic; request?: number; only?: Section }) {
   const [query, setQuery] = useState("");
   const [pressed, setPressed] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
@@ -50,7 +56,7 @@ export function HelpPage({ topic }: { topic?: HelpTopic }) {
   const matches = useMemo(() => keyOrText(query, pressed ?? undefined, shortcutRows().flatMap((r) => r.keys)), [query, pressed]);
   // The full page is made once and only hidden while searching, so clearing the
   // field shows it again without drawing it anew. Made again when keys change.
-  const full = useMemo(() => <Sections matches={EVERYTHING} searching={false} />, [settings]);
+  const full = useMemo(() => <Sections matches={EVERYTHING} searching={false} only={only} />, [settings, only]);
 
   const goTo = (id: HelpTopic): void => {
     setQuery("");
@@ -60,11 +66,11 @@ export function HelpPage({ topic }: { topic?: HelpTopic }) {
   };
   useEffect(() => {
     if (topic) goTo(topic);
-  }, [topic]);
+  }, [topic, request]);
 
   return (
     <>
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b py-2 pr-12 pl-4">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2">
         <div className="flex h-7 min-w-48 flex-1 items-center gap-2">
           <Search className="text-muted-foreground size-4 shrink-0" />
           {pressed && (
@@ -79,7 +85,7 @@ export function HelpPage({ topic }: { topic?: HelpTopic }) {
             ref={inputRef}
             autoFocus
             value={query}
-            placeholder={listening ? "Press the keys…" : "Search features, keys and commands…"}
+            placeholder={listening ? "Press the keys…" : only ? "Search keys…" : "Search features, keys and commands…"}
             aria-label="Search help"
             onChange={(e) => {
               setQuery(e.target.value);
@@ -100,7 +106,7 @@ export function HelpPage({ topic }: { topic?: HelpTopic }) {
             }}
           />
         </div>
-        <nav className="flex flex-wrap gap-0.5" aria-label="Help topics">
+        <nav className={cn("flex flex-wrap gap-0.5", only && "hidden")} aria-label="Help topics">
           {TOPICS.map(({ id, title }) => (
             <button key={id} type="button" onClick={() => goTo(id)} className="text-muted-foreground hover:bg-accent hover:text-foreground h-6 rounded-sm px-1.5 text-xs">
               {title}
@@ -114,7 +120,7 @@ export function HelpPage({ topic }: { topic?: HelpTopic }) {
         </div>
         {searching && (
           <div className="group/help">
-            <Sections matches={matches} query={query} searching />
+            <Sections matches={matches} query={query} searching only={only} />
             <p className="text-muted-foreground hidden py-8 text-center text-xs group-[:not(:has([data-hit]))]/help:block">
               Nothing in the help fits that. Try fewer words, or open the command palette (⇧⌘P) and type there.
             </p>
@@ -126,7 +132,7 @@ export function HelpPage({ topic }: { topic?: HelpTopic }) {
 }
 
 /** Every section; one without a match has no [data-hit] in it and disappears. */
-function Sections({ matches, query = "", searching }: { matches: Matches; query?: string; searching: boolean }) {
+function Sections({ matches, query = "", searching, only }: { matches: Matches; query?: string; searching: boolean; only?: Section }) {
   const parts: Record<Section, ReactNode> = {
     features: <Features matches={matches} query={query} searching={searching} />,
     shortcuts: <Shortcuts matches={matches} />,
@@ -135,7 +141,7 @@ function Sections({ matches, query = "", searching }: { matches: Matches; query?
     new: <WhatIsNew matches={matches} searching={searching} />,
     about: <About matches={matches} />,
   };
-  return TOPICS.map(({ id, title }) => (
+  return TOPICS.filter(({ id }) => !only || id === only).map(({ id, title }) => (
     <section key={id} data-topic={id} className="hidden pt-5 has-[[data-hit]]:block">
       <h2 className="mb-2 text-sm font-semibold">{title}</h2>
       {parts[id]}
@@ -180,10 +186,10 @@ function KeyButton({ listening, onListen, onKey }: { listening: boolean; onListe
   );
 }
 
-/** Runs a palette command once Help has closed, so it acts on the window. */
+/** Runs a palette command on the file used before, as Help is a tab of its own. */
 function tryCommand(command: Command): void {
-  useWindow.getState().closeOverlay();
-  window.setTimeout(() => runCommand(command), 0);
+  const file = tabsByUse().find((id) => !appViewOfId(id));
+  void (file ? useLibrary.getState().setActive(file) : Promise.resolve()).then(() => runCommand(command));
 }
 
 const SETTING_SECTIONS: Record<string, SectionId> = { shortcuts: "shortcuts", json: "json", formats: "formats", sidebar: "sidebar" };
@@ -242,6 +248,11 @@ function FeatureRow({ feature, showArea = false }: { feature: Feature; showArea?
             {feature.since && <span className="text-primary ml-2 text-[11px] font-normal">new in {feature.since}</span>}
           </h4>
           <p className="text-muted-foreground max-w-[75ch]">{feature.text}</p>
+          {systemNotes(feature.settings).map((note) => (
+            <p key={note} className="mt-1 max-w-[75ch] text-[12px] font-medium text-amber-600 dark:text-amber-400" data-system-note>
+              {note}
+            </p>
+          ))}
         </div>
         {tryIt && (
           <Button
@@ -665,16 +676,17 @@ function About({ matches }: { matches: Matches }) {
   const [folder, setFolder] = useState("");
   useEffect(() => void bridge.dataFolder().then(setFolder), []);
   const { openExternal, version } = getHost();
-  if (!matches(["about version data folder storage website report an issue support", folder])) return null;
+  if (!matches(["about version data folder storage website report an issue support licence license notices libraries elkjs mermaid", folder])) return null;
   return (
     <div data-hit className="flex flex-col gap-2">
       <p>
-        Filemark {version()}. <span className="text-muted-foreground">It only reads your files. It never changes them.</span>
+        Filemark {version()}. <span className="text-muted-foreground">A file opens for reading; Filemark changes it only when you do something that writes, such as Save, Rename or Delete.</span>
       </p>
       <div>
         <p>Filemark keeps its own data (projects, tabs, stars, settings, revisions) in this folder:</p>
         <p className="text-muted-foreground font-mono text-[11px] break-all">{folder}</p>
       </div>
+      <p className="text-muted-foreground">Diagrams use elkjs (licence EPL-2.0, source: github.com/kieler/elkjs).</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => void attempt(bridge.showDataFolder())}>
           <FolderOpen className="size-3.5" />
@@ -685,6 +697,9 @@ function About({ matches }: { matches: Matches }) {
         </Button>
         <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => openExternal(LINKS.website)}>
           Website
+        </Button>
+        <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => openExternal(LINKS.notices)}>
+          Library licences
         </Button>
         <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => useWindow.getState().show({ kind: "settings", section: "shortcuts" })}>
           Change keyboard shortcuts

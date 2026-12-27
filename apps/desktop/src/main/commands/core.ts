@@ -8,6 +8,7 @@ import { LABELS_KEY } from "../../shared/shelfKeys";
 import type { CoreRequest, PaneInfo, RunResult, SideAnswer, SideInfo } from "../../shared/requests/core";
 import { UserError } from "../errors";
 import { isRenderable } from "../fileRules";
+import { showsAll } from "../edit/view";
 import { findHeadings, matchHeading } from "../headings";
 import { followPath } from "../links";
 import { log } from "../log";
@@ -26,6 +27,7 @@ export const coreHandlers: Handlers<Exclude<CoreRequest, FileRequest | AppReques
     projects: c.state.projects.length,
     open: c.state.projects.filter((p) => c.windows.isOpen(p.id)).map((p) => c.describe(p)),
     log: join(c.state.home, LOG_NAME),
+    settings: c.state.settings.status(),
   }),
   "project.list": (_r, c) => c.state.projects.map((p) => c.describe(p)),
   "project.add"(r, c) {
@@ -38,10 +40,11 @@ export const coreHandlers: Handlers<Exclude<CoreRequest, FileRequest | AppReques
     c.windows.openProject(project, { raise: !r.background });
     return c.describe(project);
   },
-  "project.close"(r, c) {
+  async "project.close"(r, c) {
     const project = c.find(r.project);
-    const wasOpen = c.windows.closeProject(project.id);
-    return { ...c.describe(project), wasOpen };
+    const ended = await c.windows.closeProject(project.id);
+    if (ended === "kept") throw new UserError("canceled", `${project.name} stayed open: Cancel was pressed when it asked to save its changes.`);
+    return { ...c.describe(project), wasOpen: ended === "closed" };
   },
   async "project.rename"(r, c) {
     const project = c.find(r.project);
@@ -277,8 +280,11 @@ export async function openFile(
   const kind = statSync(path, { throwIfNoEntry: false });
   if (!kind) throw new UserError("not_found", `File not found: ${path}`);
   if (!kind.isFile()) throw new UserError("invalid", `Not a file: ${path}. To open a folder as a project: filemark project add ${quote(path)}`);
-  if (!isRenderable(path)) throw new UserError("not_supported", `Filemark can't show this kind of file: ${path}`);
   const { project, address } = c.locate(path);
+  // The sidebar's rule: documents always, any other file while the project shows all files.
+  if (!isRenderable(path) && !showsAll(c.state, project.id)) {
+    throw new UserError("not_supported", `${project.name} shows documents only, so ${path} can't open. To open any file, show all files: filemark file show-all ${quote(project.name)}`);
+  }
   const text = target.line === undefined && target.heading === undefined ? "" : await readFile(path, "utf8");
   const lines = lineCount(text);
   let resolved = target;

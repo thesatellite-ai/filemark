@@ -9,7 +9,8 @@ export default defineConfig({
   // entry for non-React hosts (see src/pure.ts).
   entry: ["src/index.ts", "src/pure.ts"],
   format: ["esm"],
-  dts: true,
+  // tsup would need the compiler API for this, which TypeScript 7 no longer ships.
+  onSuccess: "tsc --declaration --emitDeclarationOnly",
   sourcemap: true,
   clean: true,
   external: ["react", "react-dom", "@filemark/core"],

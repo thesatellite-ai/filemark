@@ -16,6 +16,7 @@ const oneLine = (text: string, room: number): string => (text.length <= room ? t
 export const skillsCommands: CommandSpec[] = [
   {
     name: "skills list",
+    runs: "reads",
     summary: "List the guides that teach an agent to use Filemark",
     details: [
       "The guides are part of this command, so they always match the installed app. The app does not need to run.",
@@ -35,6 +36,7 @@ export const skillsCommands: CommandSpec[] = [
   },
   {
     name: "skills get",
+    runs: "reads",
     summary: "Print one guide",
     args: [{ name: "NAME", summary: "core (start here), cli (every command), or a playbook name from filemark skills list" }],
     output: "The guide as markdown. --json: {name, kind, path, description, body}; body is the markdown.",

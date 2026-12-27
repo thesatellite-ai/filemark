@@ -12,7 +12,8 @@
    everything with no extra class juggling.
    ───────────────────────────────────────────────────────────────────────── */
 
-@custom-variant dark (&:is([data-theme="dark"], [data-theme="dark"] *));
+/* Every theme with a dark page: DARK_THEMES in @filemark/core. */
+@custom-variant dark (&:is([data-theme="dark"], [data-theme="neon"], [data-theme="dark"] *, [data-theme="neon"] *));
 
 /* ─────────────────────────────────────────────────────────────────────────
    Design tokens — shadcn palette per theme. Sepia approximates the paper
@@ -178,6 +179,16 @@ html[data-theme="sepia"] {
     font-family: var(--fv-font-family);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+  /* The hand on what a click opens or switches: icons, file and folder rows,
+     tabs, search results. Menu rows keep the arrow (MENU_ROW), as does
+     anything disabled. Tailwind alone leaves every button the arrow. */
+  button, summary, input:is([type="checkbox"], [type="radio"]),
+  [role="button"], [role="tab"], [role="switch"], [role="radio"], [role="treeitem"] {
+    cursor: pointer;
+  }
+  :is(button, input):disabled, [aria-disabled="true"], [data-disabled]:not([data-disabled="false"]) {
+    cursor: default;
   }
 }
 

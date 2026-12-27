@@ -1,3 +1,4 @@
+import { isDarkTheme } from "@filemark/core";
 import {
   FolderOpen,
   List,
@@ -395,7 +396,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
             aria-label="Appearance"
             title="Appearance"
           >
-            {theme.mode === "dark" ? (
+            {isDarkTheme(theme.mode) ? (
               <Moon className="size-4" />
             ) : (
               <Sun className="size-4" />

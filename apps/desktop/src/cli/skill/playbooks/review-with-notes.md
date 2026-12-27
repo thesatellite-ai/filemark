@@ -22,7 +22,7 @@ Notes are comments the user leaves on lines of the file the project's window sho
 
    Each note has `number`, `line` and `lineEnd` (numbers, or null), `heading` (the section it is in), `quote` (the text it is about) and `text` (what the user wrote). If the window shows another file, the command fails and says so; don't switch files to read them.
 
-3. **Act on them.** A note is the user's comment to you, not a command for Filemark. Change the document yourself on disk (Filemark is a reader); the window shows the new text on its own.
+3. **Act on them.** A note is the user's comment to you, not a command for Filemark. Change the document yourself, on disk or with `filemark file write FILE`; the window shows the new text on its own.
 
 4. **Answer in the chat**, one short line per note, by its number and line. When the user wants the answer next to the text, add a note of your own:
 

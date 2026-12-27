@@ -5,9 +5,12 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   ClipboardCopy,
+  Eye,
   FileCode2,
+  FilePlus,
   FileText,
   FolderOpen,
+  FolderPlus,
   Globe,
   MoreHorizontal,
   Pencil,
@@ -35,6 +38,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { MENU_ROW, MENU_ROW_ACTIVE, MENU_SEPARATOR } from "@/components/ui/menu-styles";
 import {
   Popover,
   PopoverContent,
@@ -44,6 +48,11 @@ import { FolderMenu, type FolderMenuAt } from "./FolderMenu";
 import { FolderRootPath } from "./FolderRootPath";
 import { FolderTree, visibleLines, type TreeLine } from "./sidebarTree";
 import { cn } from "@/lib/utils";
+import type { TreeFiles, TreePlace } from "../host/treeFiles";
+import { NameField } from "./tree/NameField";
+import { TreeMenu } from "./tree/TreeMenu";
+import { keyOf, placeOf, rowsFor, targetOf } from "./tree/targets";
+import { TREE_DRAG, chordOf, closeMenu, folderKey, openMenu, selectRow, startNaming, takenDrops, useTree } from "./tree/treeState";
 
 // --- Sidebar tree geometry (all values in px) -----------------------------
 // Rail positions are DERIVED from these primitives rather than hand-tuned, so
@@ -183,6 +192,11 @@ export function Sidebar() {
 
   const foldersFirst = useSettings((s) => s.settings.sidebar.foldersFirst);
 
+  // The host's file actions: menus, names typed in the tree, dragging. The
+  // extension has none, and its tree only reads.
+  const fileOps = getHost().sidebar?.files;
+  const emptyDirs = (fileOps?.useEmptyDirs ?? noDirs)();
+
   // Each folder's tree is kept, and a change on disk only puts the files that
   // came or went in their place, instead of sorting thousands of paths again.
   const treesRef = useRef(new Map<string, FolderTree>());
@@ -203,10 +217,10 @@ export function Sidebar() {
         trees.set(folder.id, tree);
       }
       const list = byFolder.get(folder.id) ?? [];
-      tree.update(list);
+      tree.update(list, emptyDirs[folder.id] ?? NO_DIRS);
       return { folder, tree, count: list.length };
     });
-  }, [folders, treeFiles, foldersFirst]);
+  }, [folders, treeFiles, foldersFirst, emptyDirs]);
 
   // The lines to draw stay the same array until the tree or an open folder changes.
   const linesRef = useRef(new Map<string, { tree: FolderTree; version: number; collapsed: Record<string, boolean>; lines: TreeLine[] }>());
@@ -379,6 +393,24 @@ export function Sidebar() {
       }
       return;
     }
+    if (fileOps && !(e.target as HTMLElement).closest("input, textarea")) {
+      if ((e.key === "F10" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) || e.key === "ContextMenu") {
+        e.preventDefault();
+        return openMenuAtCursor();
+      }
+      const rows = targetsOf(keyRows());
+      const at = rows[0] ? placeOf(rows[0]) : defaultPlace();
+      if (at && fileOps.key(chordOf(e), rows, at)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (e.key === "Escape" && selected.size > 1) {
+        e.preventDefault();
+        useTree.setState({ selected: new Set(cursor ? [cursor] : []), anchor: cursor });
+        return;
+      }
+    }
     if (!parts || e.metaKey || e.ctrlKey || e.altKey) return;
     if ((e.target as HTMLElement).closest("input, textarea")) return;
     const lines = allLines();
@@ -389,6 +421,8 @@ export function Sidebar() {
     const go = (i: number) => {
       const next = lines[Math.min(Math.max(i, 0), lines.length - 1)]!;
       setCursor(next.key);
+      // ⇧ with an arrow selects on to the row, as in Finder.
+      if (fileOps) selectRow(next.key, e.shiftKey ? "range" : "only", lineKeys);
       showLine(next.key, { center: false, flash: false });
     };
     const setOpen = (open: boolean) => setTreeCollapsed(line.path, !open);
@@ -449,6 +483,162 @@ export function Sidebar() {
     keepKeys();
   };
 
+
+  // --- File actions, where the host has them ---------------------------------
+  const selected = useTree((s) => s.selected);
+  const treeMenu = useTree((s) => s.menu);
+  const naming = useTree((s) => s.naming);
+  const showAll = (fileOps?.useShowAll ?? notOn)();
+  const lineKeys = () => allLines().map((l) => l.key);
+  const targetsOf = (keys: readonly string[]) => {
+    const { files: all, folders: dirs } = useLibrary.getState();
+    return keys.flatMap((k) => targetOf(k, all, dirs) ?? []);
+  };
+  /** Where something new goes when no row says: the cursor row's folder, else the first folder. */
+  const defaultPlace = (): TreePlace | null => {
+    const on = cursor ? targetsOf([cursor])[0] : undefined;
+    if (on) return placeOf(on);
+    const first = folderTrees[0]?.folder.id;
+    return first ? { folderId: first, dir: "" } : null;
+  };
+  /** The rows keys act on: the selection with the cursor row in it, or the cursor row. */
+  const keyRows = (): string[] => (cursor ? rowsFor(cursor, selected) : [...selected]);
+  const placeOfLine = (folderId: string, line: TreeLine): TreePlace => ({
+    folderId,
+    dir: line.kind === "folder" ? line.path : line.path.split("/").slice(0, -1).join("/"),
+  });
+
+  /** The right-click menu of a row (`key`), or of the empty part of a folder (`key` null). */
+  const openRowMenu = (key: string | null, at: TreePlace, x: number, y: number) => {
+    if (!fileOps) return;
+    if (key) {
+      if (!selected.has(key)) useTree.setState({ selected: new Set([key]), anchor: key });
+      setCursor(key);
+    }
+    const keys = key ? rowsFor(key, useTree.getState().selected) : [];
+    openMenu({ x, y, on: targetsOf(keys), at, back: treeRef.current });
+  };
+  /** ⇧F10 or the menu key: the menu under the cursor row. */
+  const openMenuAtCursor = () => {
+    const row = cursor ? treeRef.current?.querySelector<HTMLElement>(`[data-tree-line="${CSS.escape(cursor)}"]`) : null;
+    const box = (row ?? treeRef.current)?.getBoundingClientRect();
+    const target = cursor ? targetsOf([cursor])[0] : undefined;
+    const at = target ? placeOf(target) : defaultPlace();
+    if (!box || !at) return;
+    openRowMenu(target ? cursor : null, at, box.left + 24, row ? box.bottom : box.top);
+  };
+  /** Right-click where no row is: the menu of the folder it is in. */
+  const onEmptyMenu = (e: React.MouseEvent) => {
+    if (!fileOps || e.defaultPrevented) return;
+    // Below every folder: the last project folder.
+    const folderId = (e.target as HTMLElement).closest<HTMLElement>("[data-folder-section]")?.dataset.folderSection ?? folderTrees.at(-1)?.folder.id;
+    const at = folderId ? { folderId, dir: "" } : null;
+    if (!at) return;
+    e.preventDefault();
+    openRowMenu(null, at, e.clientX, e.clientY);
+  };
+  const menuTitle = (menu: NonNullable<typeof treeMenu>): string => {
+    if (menu.on.length > 1) return `${menu.on.length} items`;
+    const folder = folders[(menu.on[0] ?? menu.at).folderId];
+    const path = menu.on[0]?.path ?? menu.at.dir;
+    return path ? path.split("/").pop()! : (folder?.label ?? folder?.name ?? "");
+  };
+
+  /** A click with ⌘ or ⇧ selects rows and opens nothing; a plain click selects the row alone. */
+  const onRowClick = (line: TreeLine, e: React.MouseEvent): boolean => {
+    if (!fileOps) return false;
+    if (e.metaKey || e.shiftKey) {
+      selectRow(line.key, e.shiftKey ? "range" : "toggle", lineKeys);
+      setCursor(line.key);
+      keepKeys();
+      return true;
+    }
+    selectRow(line.key, "only", lineKeys);
+    return false;
+  };
+
+  // A name to type: its folder opens and comes into view.
+  const namingAt = !naming
+    ? null
+    : naming.kind === "rename"
+      ? { folderId: naming.target.folderId, dir: naming.target.path.split("/").slice(0, -1).join("/"), row: naming.target }
+      : { folderId: naming.at.folderId, dir: naming.at.dir, row: null };
+  const namingSpot = namingAt && `${namingAt.folderId}/${namingAt.dir}/${namingAt.row?.path ?? ""}`;
+  useEffect(() => {
+    if (!namingAt) return;
+    const s = useLibrary.getState();
+    const tree = { ...s.sidebarTreeCollapsed };
+    const steps = namingAt.dir ? namingAt.dir.split("/") : [];
+    for (let i = 1; i <= steps.length; i++) tree[steps.slice(0, i).join("/")] = false;
+    s.setSidebarCollapseState({ ...s.sidebarSections, [`folder:${namingAt.folderId}`]: true }, tree);
+    const key = namingAt.row ? keyOf(namingAt.row, s.files) : namingAt.dir ? folderKey(namingAt.folderId, namingAt.dir) : null;
+    if (key) requestAnimationFrame(() => showLine(key, { center: false, flash: false }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [namingSpot]);
+
+  // Dragging rows to move them (⌥ copies), and files from Finder onto a folder.
+  const hoverOpen = useRef<{ key: string; timer: number } | null>(null);
+  const stopHoverOpen = () => {
+    if (hoverOpen.current) window.clearTimeout(hoverOpen.current.timer);
+    hoverOpen.current = null;
+  };
+  const endDrag = () => {
+    stopHoverOpen();
+    if (useTree.getState().dropOn) useTree.setState({ dropOn: null });
+  };
+  const dragStart = (line: TreeLine, e: React.DragEvent) => {
+    if (!selected.has(line.key)) useTree.setState({ selected: new Set([line.key]), anchor: line.key });
+    e.dataTransfer.setData(TREE_DRAG, JSON.stringify(rowsFor(line.key, useTree.getState().selected)));
+    e.dataTransfer.effectAllowed = "copyMove";
+  };
+  /** `folderRow`: a folder row or header, the only places a drop from Finder goes. */
+  const dragOver = (to: TreePlace, folderRow: boolean, e: React.DragEvent) => {
+    const inner = e.dataTransfer.types.includes(TREE_DRAG);
+    if (!inner && !(folderRow && e.dataTransfer.types.includes("Files"))) return endDrag();
+    e.preventDefault();
+    takenDrops.add(e.nativeEvent);
+    e.dataTransfer.dropEffect = inner && !e.altKey ? "move" : "copy";
+    const key = folderKey(to.folderId, to.dir);
+    if (useTree.getState().dropOn !== key) useTree.setState({ dropOn: key });
+    // A closed folder opens after the pointer rests on it a moment.
+    if (!to.dir || !collapsed[to.dir]) return stopHoverOpen();
+    if (hoverOpen.current?.key === key) return;
+    stopHoverOpen();
+    hoverOpen.current = { key, timer: window.setTimeout(() => setTreeCollapsed(to.dir, false), HOVER_OPEN_MS) };
+  };
+  const dropOnto = (to: TreePlace, folderRow: boolean, e: React.DragEvent) => {
+    endDrag();
+    if (!fileOps) return;
+    const raw = e.dataTransfer.getData(TREE_DRAG);
+    if (raw) {
+      e.preventDefault();
+      takenDrops.add(e.nativeEvent);
+      const keys: unknown = JSON.parse(raw);
+      if (Array.isArray(keys)) void fileOps.move(targetsOf(keys.filter((k): k is string => typeof k === "string")), to, e.altKey);
+    } else if (folderRow && e.dataTransfer.files.length > 0) {
+      e.preventDefault();
+      takenDrops.add(e.nativeEvent);
+      void fileOps.dropIn([...e.dataTransfer.files], to);
+    }
+  };
+  const dropOn = useTree((s) => s.dropOn);
+  // A drop on a project folder's header lands in its top level.
+  const dropOnRoot = dropOn?.endsWith("/") ? dropOn.slice(0, -1) : null;
+
+  /** Asks for the name of a new file or folder: in the cursor row's folder, else the first. */
+  const askNew = (kind: "file" | "folder") => {
+    const at = defaultPlace();
+    if (at) startNaming({ kind, at });
+  };
+
+  const rowDrag = (folderId: string) =>
+    fileOps && {
+      start: dragStart,
+      over: (line: TreeLine, e: React.DragEvent) => dragOver(placeOfLine(folderId, line), line.kind === "folder", e),
+      drop: (line: TreeLine, e: React.DragEvent) => dropOnto(placeOfLine(folderId, line), line.kind === "folder", e),
+      end: endDrag,
+    };
+
   const reconnect = async (folderId: string) => {
     const folder = useLibrary.getState().folders[folderId];
     if (!folder) return;
@@ -476,9 +666,32 @@ export function Sidebar() {
       className="bg-sidebar text-sidebar-foreground flex h-full shrink-0 flex-col overflow-hidden"
       style={{ width: sidebarWidth, minWidth: SIDEBAR_MIN_WIDTH, maxWidth: SIDEBAR_MAX_WIDTH }}
     >
-      <ScrollArea className="min-h-0 w-full min-w-0 flex-1">
+      {fileOps && folderTrees.length > 0 && (
+        <div className="flex h-8 shrink-0 items-center gap-0.5 border-b px-2" data-tree-toolbar>
+          <span className="text-muted-foreground min-w-0 flex-1 truncate px-1 text-[11px] font-semibold uppercase tracking-wider">Files</span>
+          <ToolbarButton label="New File" onClick={() => askNew("file")}>
+            <FilePlus className="size-3.5" />
+          </ToolbarButton>
+          <ToolbarButton label="New Folder" onClick={() => askNew("folder")}>
+            <FolderPlus className="size-3.5" />
+          </ToolbarButton>
+          <ToolbarButton
+            label={showAll ? "Show only documents" : "Show all files"}
+            pressed={showAll}
+            onClick={() => fileOps.setShowAll(!showAll)}
+          >
+            <Eye className="size-3.5" />
+          </ToolbarButton>
+          <ToolbarButton label="Collapse All" onClick={() => setAllOpen(false)}>
+            <ChevronsDownUp className="size-3.5" />
+          </ToolbarButton>
+        </div>
+      )}
+      <ScrollArea className="min-h-0 w-full min-w-0 flex-1" onContextMenu={fileOps ? onEmptyMenu : undefined}>
         <div
-          className="flex w-full min-w-0 flex-col gap-0.5 py-2 outline-none"
+          // pr-2.5 is the scrollbar's own width (ScrollBar's w-2.5): the bar
+          // never lies over the buttons at the end of a row.
+          className="flex w-full min-w-0 flex-col gap-0.5 py-2 pr-2.5 outline-none"
           style={{ maxWidth: sidebarWidth }}
           ref={treeRef}
           onPointerDownCapture={() => (lastPress.current = Date.now())}
@@ -487,6 +700,7 @@ export function Sidebar() {
           onKeyDown={parts ? onTreeKey : undefined}
           onFocus={parts ? () => setTreeFocused(true) : undefined}
           onBlur={parts ? (e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setTreeFocused(false) : undefined}
+          onDragLeave={fileOps ? (e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && endDrag() : undefined}
         >
           {isEmpty && caps.managedLibrary && (
             <div className="text-muted-foreground px-3 py-4 text-xs leading-relaxed">
@@ -608,8 +822,21 @@ export function Sidebar() {
               renameInitial={folder.label ?? folder.name}
               onSearch={() => (parts?.searchFolder ? parts.searchFolder(folder.id, "") : requestScopedSearch(folder.id))}
               searchLabel={parts?.searchFolder ? `Search in this folder (${displayName})` : `Search inside ${displayName}`}
+              folderId={folder.id}
+              dropping={dropOnRoot === folder.id}
+              headerDrop={
+                fileOps && {
+                  onDragOver: (e) => dragOver({ folderId: folder.id, dir: "" }, true, e),
+                  onDrop: (e) => dropOnto({ folderId: folder.id, dir: "" }, true, e),
+                }
+              }
               onContextMenu={
-                parts?.searchFolder
+                fileOps
+                  ? (e) => {
+                      e.preventDefault();
+                      openMenu({ x: e.clientX, y: e.clientY, on: [{ kind: "folder", folderId: folder.id, path: "" }], at: { folderId: folder.id, dir: "" }, back: treeRef.current });
+                    }
+                  : parts?.searchFolder
                   ? (e) => {
                       e.preventDefault();
                       setFolderMenu({ folderId: folder.id, dir: "", name: displayName, x: e.clientX, y: e.clientY });
@@ -672,6 +899,8 @@ export function Sidebar() {
                 if (!q) {
                   return (
                     <FolderRows
+                      folderId={folder.id}
+                      ops={fileOps}
                       lines={linesOf(folder.id, tree)}
                       files={treeFiles}
                       activeId={activeId}
@@ -687,8 +916,14 @@ export function Sidebar() {
                       onOpen={openFile}
                       onRemove={onRemoveFile}
                       onSearchFolder={parts?.searchFolder ? (line) => parts.searchFolder!(folder.id, line.path) : undefined}
+                      onRowClick={fileOps ? onRowClick : undefined}
+                      onFileMenu={fileOps ? (line, x, y) => openRowMenu(line.key, placeOfLine(folder.id, line), x, y) : undefined}
+                      drag={rowDrag(folder.id) || undefined}
+                      onNamed={keepKeys}
                       onFolderMenu={
-                        parts?.searchFolder
+                        fileOps
+                          ? (line, x, y) => openRowMenu(line.key, placeOfLine(folder.id, line), x, y)
+                          : parts?.searchFolder
                           ? (line, x, y) => setFolderMenu({ folderId: folder.id, dir: line.path, name: `${displayName}/${line.path}`, x, y })
                           : undefined
                       }
@@ -753,6 +988,16 @@ export function Sidebar() {
           )}
         </div>
       </ScrollArea>
+      {treeMenu && fileOps && (
+        <TreeMenu
+          x={treeMenu.x}
+          y={treeMenu.y}
+          groups={fileOps.menu(treeMenu.on, treeMenu.at, "tree")}
+          title={menuTitle(treeMenu)}
+          back={treeMenu.back}
+          onClose={closeMenu}
+        />
+      )}
       {folderMenu && parts?.searchFolder && (
         <FolderMenu at={folderMenu} onSearch={() => parts.searchFolder!(folderMenu.folderId, folderMenu.dir)} onClose={() => setFolderMenu(null)} />
       )}
@@ -912,6 +1157,9 @@ function Section({
   onToggleExtras,
   extrasOpen,
   extrasLabel,
+  folderId,
+  headerDrop,
+  dropping,
   children,
 }: {
   title: string;
@@ -944,6 +1192,12 @@ function Section({
   onToggleExtras?: () => void;
   extrasOpen?: boolean;
   extrasLabel?: string;
+  /** The project folder the section shows. */
+  folderId?: string;
+  /** Files dragged onto the header land in the folder's top level. */
+  headerDrop?: Pick<React.HTMLAttributes<HTMLDivElement>, "onDragOver" | "onDrop">;
+  /** Something dragged is over the header. */
+  dropping?: boolean;
   children: React.ReactNode;
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
@@ -973,8 +1227,15 @@ function Section({
     }
   };
   return (
-    <div className="group/section mb-1 w-full min-w-0">
-      <div className="hover:text-sidebar-foreground text-muted-foreground flex w-full min-w-0 items-center gap-1 px-2 py-1 text-[12px] font-semibold uppercase tracking-wider" onContextMenu={onContextMenu}>
+    <div className="group/section mb-1 w-full min-w-0" data-folder-section={folderId}>
+      <div
+        className={cn(
+          "hover:text-sidebar-foreground text-muted-foreground flex w-full min-w-0 items-center gap-1 rounded-sm px-2 py-1 text-[12px] font-semibold uppercase tracking-wider",
+          dropping && "bg-primary/10 ring-primary ring-1 ring-inset",
+        )}
+        onContextMenu={onContextMenu}
+        {...headerDrop}
+      >
         {editing ? (
           <>
             <ChevronRight
@@ -1169,10 +1430,11 @@ function FileRow({
   depth = 0,
   subtitle,
   unread,
+  onMenu,
 }: {
   file: LibraryFile;
   active: boolean;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent) => void;
   onDoubleClick?: () => void;
   onRemove?: () => void;
   depth?: number;
@@ -1180,12 +1442,15 @@ function FileRow({
   subtitle?: string;
   /** Changed since it was last read: a dot after the name. */
   unread?: boolean;
+  /** The host's right-click menu at a point, in place of this row's own. */
+  onMenu?: (x: number, y: number) => void;
 }) {
   const folder = useLibrary((s) =>
     file.folderId ? s.folders[file.folderId] : null
   );
   const [menuOpen, setMenuOpen] = useState(false);
   const hostActions = getHost().fileActions;
+  const unsaved = (getHost().editor?.useUnsaved ?? noUnsaved)().has(file.id);
   const fullTitle =
     file.path && file.path !== file.name
       ? `${file.name}\n${file.path}`
@@ -1201,7 +1466,8 @@ function FileRow({
       )}
       onContextMenu={(e) => {
         e.preventDefault();
-        setMenuOpen(true);
+        if (onMenu) onMenu(e.clientX, e.clientY);
+        else setMenuOpen(true);
       }}
       title={fullTitle}
     >
@@ -1233,6 +1499,9 @@ function FileRow({
             </span>
           )}
         </div>
+        {unsaved && (
+          <span className="bg-foreground/70 size-2 shrink-0 rounded-full" title="Not saved" aria-label="Not saved" data-unsaved />
+        )}
         {unread && (
           <span className="bg-primary size-1.5 shrink-0 rounded-full" title="Changed since you last read it" aria-label="Changed" />
         )}
@@ -1240,6 +1509,21 @@ function FileRow({
           <Star className="size-3 shrink-0 fill-yellow-400 text-yellow-400" />
         )}
       </button>
+      {onMenu ? (
+        <button
+          type="button"
+          className="hover:bg-accent hover:text-accent-foreground text-muted-foreground flex size-5 shrink-0 items-center justify-center rounded-sm opacity-0 transition-opacity focus-visible:opacity-100 group-hover/row:opacity-100"
+          onClick={(e) => {
+            e.stopPropagation();
+            const box = e.currentTarget.getBoundingClientRect();
+            onMenu(box.left, box.bottom);
+          }}
+          aria-label={`Actions for ${file.name}`}
+          title="More actions (right-click for menu)"
+        >
+          <MoreHorizontal className="size-3.5" />
+        </button>
+      ) : (
       <Popover open={menuOpen} onOpenChange={setMenuOpen}>
         <PopoverTrigger
           className={cn(
@@ -1255,7 +1539,7 @@ function FileRow({
           <MoreHorizontal className="size-3.5" />
         </PopoverTrigger>
         <PopoverContent className="w-60 p-1" align="end">
-          <div className="text-foreground/90 px-2 py-1.5 text-[12px] font-medium">
+          <div className="text-foreground/90 px-2 py-0.5 text-[12px] font-medium">
             <div className="break-words">{file.name}</div>
             {file.path && file.path !== file.name && (
               <div
@@ -1266,7 +1550,7 @@ function FileRow({
               </div>
             )}
           </div>
-          <Separator className="my-1" />
+          <Separator className={MENU_SEPARATOR} />
           <CopyRow
             label="Copy name"
             value={file.name}
@@ -1292,7 +1576,7 @@ function FileRow({
           })()}
           {hostActions && (
             <>
-              <Separator className="my-1" />
+              <Separator className={MENU_SEPARATOR} />
               <MenuRow
                 icon={<FileCode2 className="size-3.5" />}
                 onClick={() => {
@@ -1315,10 +1599,10 @@ function FileRow({
           )}
           {onRemove && (
             <>
-              <Separator className="my-1" />
+              <Separator className={MENU_SEPARATOR} />
               <button
                 type="button"
-                className="hover:bg-destructive/15 hover:text-destructive text-muted-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] outline-none transition-colors"
+                className={cn(MENU_ROW, "hover:bg-destructive/15 hover:text-destructive focus:bg-destructive/15 focus:text-destructive text-muted-foreground")}
                 onClick={() => {
                   onRemove();
                   setMenuOpen(false);
@@ -1331,6 +1615,7 @@ function FileRow({
           )}
         </PopoverContent>
       </Popover>
+      )}
     </div>
   );
 }
@@ -1366,7 +1651,7 @@ function MenuRow({
     <button
       type="button"
       onClick={onClick}
-      className="hover:bg-accent hover:text-accent-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] outline-none transition-colors"
+      className={cn(MENU_ROW, MENU_ROW_ACTIVE)}
     >
       {icon}
       <span className="flex-1 truncate">{children}</span>
@@ -1400,7 +1685,7 @@ function CopyRow({
     <button
       type="button"
       onClick={copy}
-      className="hover:bg-accent hover:text-accent-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] outline-none transition-colors"
+      className={cn(MENU_ROW, MENU_ROW_ACTIVE)}
     >
       {copied ? (
         <Check className="size-3.5 text-emerald-500" />
@@ -1422,6 +1707,35 @@ interface ScrollRequest {
 
 const NO_UNREAD: ReadonlySet<string> = new Set();
 const noUnread = () => NO_UNREAD;
+const NO_DIRS: readonly string[] = [];
+const NO_EMPTY_DIRS: Readonly<Record<string, readonly string[]>> = {};
+const noDirs = () => NO_EMPTY_DIRS;
+const notOn = () => false;
+/** A closed folder opens when something dragged rests on it this long. */
+const HOVER_OPEN_MS = 800;
+/** The line of the name being typed, among a folder's lines. */
+const NAMING_KEY = "\u0000naming";
+
+/** A small icon button in the sidebar's top bar. */
+function ToolbarButton({ label, pressed, onClick, children }: { label: string; pressed?: boolean; onClick(): void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "hover:text-sidebar-foreground hover:bg-sidebar-accent flex size-6 shrink-0 items-center justify-center rounded-sm transition-colors",
+        pressed ? "text-sidebar-foreground bg-sidebar-accent" : "text-muted-foreground",
+      )}
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={pressed}
+      title={label}
+    >
+      {children}
+    </button>
+  );
+}
+const NOTHING_UNSAVED: ReadonlySet<string> = new Set();
+const noUnsaved = (): ReadonlySet<string> => NOTHING_UNSAVED;
 
 // Row heights the virtual list lays out with: a file row (FileRow) and a
 // folder row. Each row sits in a box of this height, so the list knows where
@@ -1444,7 +1758,9 @@ function folderAt(path: string, depth: number): string {
  * visible part of the sidebar, so 5,000 files scroll like 50.
  */
 const FolderRows = memo(function FolderRows({
-  lines,
+  folderId,
+  ops,
+  lines: drawn,
   files,
   activeId,
   cursor,
@@ -1456,7 +1772,14 @@ const FolderRows = memo(function FolderRows({
   onRemove,
   onSearchFolder,
   onFolderMenu,
+  onFileMenu,
+  onRowClick,
+  drag,
+  onNamed,
 }: {
+  folderId: string;
+  /** The host's file actions; without them the rows only read. */
+  ops?: TreeFiles;
   lines: TreeLine[];
   files: Record<string, LibraryFile>;
   activeId: string | null;
@@ -1470,7 +1793,45 @@ const FolderRows = memo(function FolderRows({
   /** Where the host searches in a folder: a hover button and a right-click menu on each folder. */
   onSearchFolder?: (line: TreeLine) => void;
   onFolderMenu?: (line: TreeLine, x: number, y: number) => void;
+  onFileMenu?: (line: TreeLine, x: number, y: number) => void;
+  /** True when the click selected rows and nothing else should happen. */
+  onRowClick?: (line: TreeLine, e: React.MouseEvent) => boolean;
+  drag?: {
+    start(line: TreeLine, e: React.DragEvent): void;
+    over(line: TreeLine, e: React.DragEvent): void;
+    drop(line: TreeLine, e: React.DragEvent): void;
+    end(): void;
+  };
+  /** A name typed in the tree was made or given up. */
+  onNamed?: () => void;
 }) {
+  const selected = useTree((s) => s.selected);
+  const dropOn = useTree((s) => s.dropOn);
+  const naming = useTree((s) => s.naming);
+  const cut = (ops?.useCut ?? noUnread)();
+
+  // Where the name being typed shows: in place of the renamed row, or first
+  // in the folder it goes into.
+  let spot: { index: number; replace: boolean; depth: number } | null = null;
+  if (ops && naming?.kind === "rename" && naming.target.folderId === folderId) {
+    const { target } = naming;
+    const index = drawn.findIndex((l) => l.kind === target.kind && l.path === target.path);
+    if (index !== -1) spot = { index, replace: true, depth: drawn[index]!.depth };
+  } else if (ops && naming && naming.kind !== "rename" && naming.at.folderId === folderId) {
+    const { dir } = naming.at;
+    const index = dir ? drawn.findIndex((l) => l.kind === "folder" && l.path === dir) : -1;
+    spot = index === -1 ? { index: 0, replace: false, depth: 0 } : { index: index + 1, replace: false, depth: drawn[index]!.depth + 1 };
+  }
+  const spotIndex = spot?.index ?? -1;
+  const spotReplace = spot?.replace ?? false;
+  const spotDepth = spot?.depth ?? 0;
+  const lines = useMemo(() => {
+    if (spotIndex === -1) return drawn;
+    const list = drawn.slice();
+    list.splice(spotIndex, spotReplace ? 1 : 0, { key: NAMING_KEY, kind: "file", name: "", path: "", depth: spotDepth });
+    return list;
+  }, [drawn, spotIndex, spotReplace, spotDepth]);
+
   const boxRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, bottom: 800 });
   const [hovered, setHovered] = useState<string | null>(null);
@@ -1539,14 +1900,36 @@ const FolderRows = memo(function FolderRows({
   const rows = [];
   for (let i = first; i < last; i++) {
     const line = lines[i]!;
+    if (line.key === NAMING_KEY && ops) {
+      rows.push(
+        <div key={line.key} className="absolute inset-x-0 z-10 flex items-center" style={{ top: tops[i], height: lineHeight(line) }}>
+          <NameField files={ops} padLeft={rowPadLeft(line.depth)} onDone={() => onNamed?.()} />
+        </div>
+      );
+      continue;
+    }
     const file = line.id ? files[line.id] : undefined;
+    const picked = ops !== undefined && selected.has(line.key);
     rows.push(
       <div
         key={line.key}
-        className={cn("absolute inset-x-0", flash === line.key && "fv-row-flash", cursor === line.key && "ring-ring rounded-sm ring-1 ring-inset")}
+        className={cn(
+          "absolute inset-x-0",
+          flash === line.key && "fv-row-flash",
+          picked && "bg-sidebar-accent/70 rounded-sm",
+          cut.has(line.key) && "opacity-50",
+          dropOn === line.key && line.kind === "folder" && "bg-primary/10 ring-primary rounded-sm ring-1 ring-inset",
+          cursor === line.key && "ring-ring rounded-sm ring-1 ring-inset"
+        )}
         style={{ top: tops[i], height: lineHeight(line) }}
         data-tree-line={line.key}
+        data-selected={picked || undefined}
         onMouseEnter={() => setHovered(line.path)}
+        draggable={drag ? true : undefined}
+        onDragStart={drag && ((e) => drag.start(line, e))}
+        onDragOver={drag && ((e) => drag.over(line, e))}
+        onDrop={drag && ((e) => drag.drop(line, e))}
+        onDragEnd={drag?.end}
       >
         {Array.from({ length: line.depth }, (_, k) => (
           // Guide rails under each parent folder's chevron; hovering inside
@@ -1566,12 +1949,15 @@ const FolderRows = memo(function FolderRows({
             file={file}
             active={file.id === activeId}
             unread={unread.has(file.id)}
-            onClick={() => onOpen(file.id, "preview")}
+            onMenu={onFileMenu && ((x, y) => onFileMenu(line, x, y))}
+            onClick={(e) => {
+              if (!onRowClick?.(line, e)) onOpen(file.id, "preview");
+            }}
             onDoubleClick={() => onOpen(file.id, "keep")}
             onRemove={onRemove ? () => onRemove(file.id) : undefined}
             depth={line.depth}
           />
-        ) : onSearchFolder ? (
+        ) : onSearchFolder || onFolderMenu ? (
           <div
             className="group/dir text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground flex min-h-6 w-full items-center rounded-sm pr-1 transition-colors"
             data-folder-row={line.path}
@@ -1583,20 +1969,22 @@ const FolderRows = memo(function FolderRows({
             <button
               className={cn("flex min-w-0 flex-1 items-center gap-1.5 py-1 pr-1 text-left", TREE_ROW_TEXT)}
               style={{ paddingLeft: rowPadLeft(line.depth) }}
-              onClick={() => onToggle(line)}
+              onClick={(e) => {
+                if (!onRowClick?.(line, e)) onToggle(line);
+              }}
               title={line.path}
             >
               <ChevronRight className={cn("size-3 shrink-0 transition-transform duration-150", !collapsed[line.path] && "rotate-90")} />
               <span className="truncate font-medium">{line.name}</span>
             </button>
-            <button
+            {onSearchFolder && <button
               className="text-muted-foreground hover:bg-accent hover:text-accent-foreground flex size-5 shrink-0 items-center justify-center rounded-sm opacity-0 transition-opacity focus-visible:opacity-100 group-hover/dir:opacity-100"
               onClick={() => onSearchFolder(line)}
               aria-label={`Search in ${line.path}`}
               title="Search in this folder (⇧⌥F)"
             >
               <Search className="size-3" />
-            </button>
+            </button>}
           </div>
         ) : (
           <button

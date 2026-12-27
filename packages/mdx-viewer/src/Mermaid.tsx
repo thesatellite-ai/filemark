@@ -6,7 +6,8 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { useThemeOptional } from "@filemark/core";
+import type { MermaidConfig } from "mermaid";
+import { isDarkTheme, useThemeOptional } from "@filemark/core";
 import { recolorMermaidLabels } from "./mermaidContrast";
 
 /**
@@ -27,6 +28,17 @@ function loadMermaid() {
   }
   return mermaidPromise;
 }
+
+// Mermaid 12 draws with another look, another layout and wider nodes unless told
+// otherwise. These settings keep diagrams as readers know them; a diagram's own
+// front matter still wins.
+const CLASSIC_LOOK: MermaidConfig = {
+  look: "classic",
+  layout: "dagre",
+  mindmap: { layout: "cose-bilkent" },
+  flowchart: { minNodeWidth: 0 },
+  state: { minNodeWidth: 0 },
+};
 
 let idCounter = 0;
 const nextId = () => `fv-mermaid-${++idCounter}-${Date.now().toString(36)}`;
@@ -76,7 +88,7 @@ export function Mermaid({ source }: { source: string }) {
   const appTheme = useThemeOptional()?.theme ?? null;
   const mode = appTheme?.mode ?? "light";
   const mermaidTheme =
-    mode === "dark" ? "dark" : mode === "sepia" ? "neutral" : "default";
+    isDarkTheme(mode) ? "dark" : mode === "sepia" ? "neutral" : "default";
 
   // Synchronous cache hit on first render → no "Rendering diagram…" flash
   // when returning to a tab that already rendered this diagram.
@@ -103,6 +115,7 @@ export function Mermaid({ source }: { source: string }) {
           theme: mermaidTheme,
           securityLevel: "strict",
           fontFamily: "inherit",
+          ...CLASSIC_LOOK,
         });
         await mermaid.parse(source);
         const { svg: raw } = await mermaid.render(idRef.current, source);
@@ -112,7 +125,7 @@ export function Mermaid({ source }: { source: string }) {
         // contrasting label. No-op for theme-default nodes. Done before caching
         // so the cached SVG (keyed by theme) is already corrected.
         const rendered = recolorMermaidLabels(raw, {
-          deepenLightFills: mode === "dark",
+          deepenLightFills: isDarkTheme(mode),
         });
         if (cancelled) return;
         setCachedSvg(source, mermaidTheme, rendered);

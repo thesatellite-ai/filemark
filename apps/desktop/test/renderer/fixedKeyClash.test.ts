@@ -39,6 +39,7 @@ afterEach(async () => {
 describe("a picked key that a fixed key already has", () => {
   it("finds the keys of one place, and says where they work", () => {
     expect(fixedKeysOn("Mod+Alt+KeyR")).toEqual([
+      { title: "Change files in the sidebar: reveal in Finder", command: null, place: "Change files in the sidebar", menu: false },
       { title: "Find in page: regular expression", command: null, place: "Find in page", menu: false },
       { title: "Search panel: regular expression", command: null, place: "Search panel", menu: false },
     ]);
@@ -94,12 +95,16 @@ describe("a picked key that a fixed key already has", () => {
     expect(await rawRow("Mod+KeyT")).toContain('Same key as "Show tasks", which can\'t be changed. This shortcut runs instead.');
   });
 
-  it("no default shortcut has a fixed palette or menu key; one shares a key of one place", () => {
+  it("no default shortcut has a fixed palette or menu key; two share a key of one place", () => {
     const shared = ALL_SHORTCUTS.flatMap((s) => {
       const code = getShortcutCode(DEFAULT_SETTINGS, s.id);
       return code ? fixedKeysOn(code).map((u) => [s.id, u.place]) : [];
     });
-    expect(shared).toEqual([["focusFilter", "Tables from CSV and TSV"]]);
+    // ⌘B is bold while the editor shows markdown, as in other editors.
+    expect(shared).toEqual([
+      ["toggleSidebar", "Writing markdown"],
+      ["focusFilter", "Tables from CSV and TSV"],
+    ]);
   });
 
   it("gives the key to the picked shortcut in the window, so the fixed one no longer shows it", () => {

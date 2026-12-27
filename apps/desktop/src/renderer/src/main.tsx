@@ -27,12 +27,19 @@ import { handleLinks } from "./links";
 import { jumpOnItsWay } from "./jumps";
 import { filesChanged, searchResults } from "./find/panel";
 import { Overlays } from "./Overlays";
+import { TrashQuestion } from "./tree/TrashQuestion";
+import { LinkUpdateQuestion } from "./linkUpdate";
 import { Notice } from "./Notice";
+import { editorFilesChanged, editorSettingsFileChanged, startEditor } from "./editor";
+import { filesEdited } from "./follow";
+import { SaveQuestion } from "./editor/SaveQuestion";
 import { StartWindow } from "./StartWindow";
 import { keepTasksIndexed } from "./projectTasks";
 import { answerRequest } from "./requests";
 import { useWindow } from "./windowState";
 import { startReading } from "./reading";
+import { setSystemKeys } from "./groupKeys";
+import { loadSettingsFile, settingsFileChanged } from "./settingsFile";
 
 function onEvent(event: WindowEvent): void {
   const library = useLibrary.getState();
@@ -40,6 +47,10 @@ function onEvent(event: WindowEvent): void {
     case "files-changed":
       applySnapshots(event.folders, { all: false, changes: event.changes });
       filesChanged(event.changes);
+      editorFilesChanged(event.changes);
+      break;
+    case "files-edited":
+      filesEdited(event.result);
       break;
     case "search-results":
       searchResults(event.batch);
@@ -73,6 +84,10 @@ function onEvent(event: WindowEvent): void {
       if (event.key === "theme") void library.hydrateTheme();
       else settingChanged(event.key);
       break;
+    case "settings-file":
+      settingsFileChanged(event.check);
+      editorSettingsFileChanged();
+      break;
     case "request":
       void answerRequest(event.id, event.request);
       break;
@@ -87,13 +102,17 @@ function Root() {
     <ThemeProvider value={theme} onChange={(t) => void setTheme(t)}>
       {inProject ? <Shell /> : <StartWindow />}
       <Overlays />
+      {inProject && <TrashQuestion />}
+      {inProject && <LinkUpdateQuestion />}
+      {inProject && <SaveQuestion />}
       <Notice />
     </ThemeProvider>
   );
 }
 
 async function start(): Promise<void> {
-  const { project, folders, session, version } = await bridge.boot();
+  const { project, folders, session, version, systemKeys } = await bridge.boot();
+  setSystemKeys(systemKeys);
   setHost(createHost(version, project !== null));
   useWindow.setState({ project });
 
@@ -111,6 +130,7 @@ async function start(): Promise<void> {
     void watchUnread();
     keepTasksIndexed();
     startReading();
+    await startEditor();
     useSettings.subscribe((now, before) => {
       if (now.settings.formats !== before.settings.formats) applySnapshots([], { all: false });
     });
@@ -122,6 +142,7 @@ async function start(): Promise<void> {
   listenForKeys();
   keepButtonTitles();
   void tellWhatIsNew(version);
+  await loadSettingsFile();
   // Events wait in the main process until someone listens.
   bridge.onEvent(onEvent);
   createRoot(document.getElementById("root")!).render(

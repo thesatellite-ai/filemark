@@ -156,11 +156,11 @@ Filemark also runs as a Mac app, built from the same viewer as the extension. A 
 - **Live files.** When a file changes on disk, the page updates by itself. New and deleted files show up in the sidebar.
 - **A command for everything.** Press `⇧⌘P` and type what you want to do.
 - **A `filemark` command** for the terminal, for scripts and for coding agents.
-- **It only reads.** Filemark never writes to your project folders, and everything stays on your Mac.
+- **Reading first, editing when you want.** A file always opens for reading. Press `⌘E` to edit it in the same tab, with the editor from VS Code. The sidebar makes, renames, moves, copies and deletes files like the one in VS Code. Nothing is overwritten by surprise, a deleted file goes to the Trash, and everything stays on your Mac.
 
 ### Build and install it
 
-There is no ready-made download yet, so you build the app yourself. You need a Mac with Apple Silicon, Node 22.12+, pnpm 9+, [Task](https://taskfile.dev) and `rsvg-convert`, which draws the app's icon (`brew install go-task librsvg`).
+There is no ready-made download yet, so you build the app yourself. You need a Mac with Apple Silicon, Node 24.15+ (or 22.22+), pnpm 10+ (it fetches the version this project uses; if corepack starts pnpm for you, use corepack 0.37+), [Task](https://taskfile.dev) and `rsvg-convert`, which draws the app's icon (`brew install go-task librsvg`).
 
 ```bash
 git clone https://github.com/thesatellite-ai/filemark.git
@@ -177,6 +177,8 @@ Without Task, run `pnpm -r --filter "./packages/*" build`, then `pnpm package` i
 
 Press `⌘N`, give the project a name and drop your folders in. Folders are optional: you can add them later. Dropping a folder on the first window makes a project from it.
 
+Right-click a file or folder in the sidebar to make, rename, move, copy or delete files, as in VS Code. Drag rows onto a folder to move them, with `⌥` to copy. When other documents link to a file you renamed or moved, Filemark lists those links and asks before it updates them.
+
 ![The command palette of the desktop app, listing project commands with their shortcuts](./docs/screenshots/desktop-commands.png)
 
 | Action | Shortcut |
@@ -188,6 +190,8 @@ Press `⌘N`, give the project a name and drop your folders in. Folders are opti
 | Switch project | `⌘P` |
 | Show all projects | `⇧⌘O` |
 | Close tab / reopen it | `⌘W` / `⇧⌘T` |
+| Edit the file / read it again | `⌘E` |
+| Save / save all | `⌘S` / `⌥⌘S` |
 | Close the project window | `⇧⌘W` |
 | Tasks panel | `⌘T` |
 | Reload the window | `⌘R` |
@@ -205,7 +209,7 @@ filemark folder add ~/photos/garden --project "Garden planner"
 filemark project list
 ```
 
-The command starts the app when it isn't running. Add `--background` to leave your current window in front, and `--json` to get output a program can read. It ends with `0` when it worked, `1` when it failed and `2` when the command was typed wrong. `filemark --help` lists everything, and `filemark open --help` explains one command.
+Reading commands never start the app: with it closed they read the stored files. Commands that show, open or change something start it when it isn't running. Add `--background` to leave your current window in front, and `--json` to get output a program can read. It ends with `0` when it worked, `1` when it failed and `2` when the command was typed wrong. `filemark --help` lists everything, and `filemark open --help` explains one command.
 
 ### Guides for agents
 
@@ -531,7 +535,7 @@ options**. Everything syncs across your Chrome profiles automatically.
 
 ## Build from source
 
-Requirements: **Node 20+**, **pnpm 9+**, a recent Chrome.
+Requirements: **Node 24.15+** (or 22.22+), **pnpm 10+** (it fetches the version this project uses; if corepack starts pnpm for you, use corepack 0.37+), a recent Chrome.
 
 ```bash
 git clone https://github.com/thesatellite-ai/filemark.git
@@ -556,8 +560,8 @@ No. Filemark runs entirely in your browser. No server, no telemetry, no analytic
 **Does it work offline?**
 Yes. Once installed there is zero network dependency for rendering.
 
-**Why doesn't Filemark edit files?**
-Filemark is a *reader* — optimized for showing your content at its best. An opt-in editable raw mode is planned. For editing, use your editor; for reading, use Filemark. Turn on auto-refresh and you get the best of both: edit in your editor, watch it update here live.
+**Why doesn't the extension edit files?**
+The Chrome extension is a *reader*, made to show your content at its best, and it stays one. For editing, use your editor and turn on auto-refresh: edit there, watch it update here live. The [Mac app](#desktop-app-macos) can edit: it opens every file for reading, and `⌘E` switches the same tab to an editor.
 
 **Can I open really big files?**
 Yes. JSON files up to 1 MB render with full expansion; above that, the tree renders collapsed for speed. Very large markdown files render fine — scroll and search both work on 500-page documents.

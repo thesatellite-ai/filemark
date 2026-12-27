@@ -58,16 +58,21 @@ export class FolderTree {
   private paths = new Map<string, string>();
   /** Every folder node by its path. */
   private folders = new Map<string, FolderNode>();
+  /** Folders that show even with nothing in them. */
+  private kept = new Set<string>();
 
   constructor(readonly foldersFirst: boolean) {}
 
-  /** Brings the tree in line with the folder's files. */
-  update(files: readonly TreeFile[]): void {
+  /** Brings the tree in line with the folder's files. `dirs`: folders that
+   *  show even when nothing in them does (a new empty folder). */
+  update(files: readonly TreeFile[], dirs: readonly string[] = []): void {
     const now = new Map(files.map((f) => [f.id, f.path]));
     const gone = [...this.paths].filter(([id]) => !now.has(id));
     const added = files.filter((f) => !this.paths.has(f.id));
-    if (gone.length === 0 && added.length === 0) return;
-    if (this.paths.size === 0 || gone.length + added.length > REBUILD_AT) this.build(files);
+    const keptChanged = dirs.length !== this.kept.size || dirs.some((d) => !this.kept.has(d));
+    if (gone.length === 0 && added.length === 0 && !keptChanged) return;
+    if (keptChanged) this.kept = new Set(dirs);
+    if (keptChanged || this.paths.size === 0 || gone.length + added.length > REBUILD_AT) this.build(files);
     else {
       for (const [id, path] of gone) this.remove(id, path);
       for (const f of added) this.insert(f, true);
@@ -80,6 +85,7 @@ export class FolderTree {
     this.root = [];
     this.folders.clear();
     for (const f of files) this.insert(f, false);
+    for (const dir of this.kept) this.folderAt(dir.split("/"), false);
     const sort = (list: TreeNode[]): void => {
       list.sort((a, b) => compare(a, b, this.foldersFirst));
       for (const n of list) if (n.kind === "folder") sort(n.children);
@@ -90,8 +96,14 @@ export class FolderTree {
   /** `sorted` keeps each list in order; while building they are sorted once at the end. */
   private insert({ id, path }: TreeFile, sorted: boolean): void {
     const parts = path.split("/");
+    this.add(this.folderAt(parts.slice(0, -1), sorted), { kind: "file", name: parts.at(-1)!, path, id }, sorted);
+  }
+
+  /** The children of the folder at `parts`, made with its parents when missing. */
+  private folderAt(parts: string[], sorted: boolean): TreeNode[] {
     let list = this.root;
-    for (let i = 0; i < parts.length - 1; i++) {
+    for (let i = 0; i < parts.length; i++) {
+      if (!parts[i]) continue;
       const dir = parts.slice(0, i + 1).join("/");
       let folder = this.folders.get(dir);
       if (!folder) {
@@ -101,7 +113,7 @@ export class FolderTree {
       }
       list = folder.children;
     }
-    this.add(list, { kind: "file", name: parts.at(-1)!, path, id }, sorted);
+    return list;
   }
 
   private add(list: TreeNode[], node: TreeNode, sorted: boolean): void {
@@ -118,7 +130,7 @@ export class FolderTree {
     const at = files?.findIndex((n) => n.kind === "file" && n.id === id) ?? -1;
     if (at === -1) return;
     files!.splice(at, 1);
-    for (let depth = chain.length; depth > 0 && chain[depth - 1]!.children.length === 0; depth--) {
+    for (let depth = chain.length; depth > 0 && chain[depth - 1]!.children.length === 0 && !this.kept.has(chain[depth - 1]!.path); depth--) {
       const empty = chain[depth - 1]!;
       const parent = listOf(depth - 1)!;
       parent.splice(parent.indexOf(empty), 1);

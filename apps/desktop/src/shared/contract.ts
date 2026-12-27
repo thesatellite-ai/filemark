@@ -3,6 +3,7 @@ import type { WindowRequest } from "./requests";
 import type { GroupRequest } from "./requests/groups";
 import type { SearchBatch, SearchCall } from "./requests/find";
 import type { LinkCall, LinkCallAnswer } from "./requests/links";
+import type { EditCall, EditCallAnswer, EditWindowEvent } from "./requests/edit";
 
 /**
  * The one contract between the main process, the windows and the CLI.
@@ -11,8 +12,10 @@ import type { LinkCall, LinkCallAnswer } from "./requests/links";
  * - A window shows exactly one project and talks to main through `DesktopBridge`.
  * - The CLI talks to main through a local socket, with `CliRequest` / `CliResponse`.
  *
- * Nothing here can write to a user's project folder. That is on purpose:
- * Filemark is a reader.
+ * Only main writes to a project's folders, through `edit`, and only when a
+ * person or a command asks: never outside the project's folders, never over
+ * an existing file by surprise, and a delete goes to the Trash. Reading needs
+ * no write: a file always opens for reading first.
  */
 
 import type { WindowAction } from "./menuCommands";
@@ -133,10 +136,16 @@ export interface FolderSnapshot {
   /** True when the folder is not on disk right now (moved, unmounted). */
   missing: boolean;
   files: FileEntry[];
+  /** Folders with nothing shown inside that still show: made in Filemark, or all files are on. */
+  emptyFolders?: string[];
 }
 
 export interface FileChange extends FileAddress {
   type: "added" | "changed" | "removed";
+  /** Filemark saved, moved or trashed it: the editor holding this text must
+   *  not reload, it is not unread, and a window that followed the move from
+   *  `files-edited` does not show it as gone. */
+  own?: boolean;
 }
 
 /** Where to show a file: a place to scroll to, and the pane. */
@@ -159,12 +168,37 @@ export type WindowEvent =
   | { type: "projects-changed" }
   /** Shared settings (theme, formats) changed in another window. */
   | { type: "settings-changed"; key: string }
+  /** settings.jsonc was read again: whether it can be used, and what is wrong in it. */
+  | { type: "settings-file"; check: SettingsFileCheck }
   /** Answer with `answerRequest`. */
   | { type: "request"; id: number; request: WindowRequest }
   /** Another tab group is shown now, or the groups changed. */
   | { type: "groups-changed"; session: ProjectSession; switched: boolean }
   /** Part of the results of a search the window's search panel started. */
-  | { type: "search-results"; batch: SearchBatch };
+  | { type: "search-results"; batch: SearchBatch }
+  /** Files or folders were made, renamed, moved, copied or trashed; tabs follow `moved`. */
+  | EditWindowEvent;
+
+/** Something in settings.jsonc, at a line and column (from 1). */
+export interface SettingsFileProblem {
+  line: number;
+  column: number;
+  /** The setting it is about, when it is about one. */
+  name?: string;
+  reason: string;
+}
+
+export interface SettingsFileCheck {
+  path: string;
+  /** False when the file can't be read as a whole: the last good values stay in use. */
+  ok: boolean;
+  /** Why it can't be read (ok is false). */
+  errors: SettingsFileProblem[];
+  /** Values left out (a wrong value) and names Filemark does not know. */
+  warnings: SettingsFileProblem[];
+  /** What this start changed in the file by itself (values Filemark 0.1.1 set after the move). Not a problem. */
+  notes?: string[];
+}
 
 /** Which shelf a stored value belongs to. */
 export type StorageScope =
@@ -178,6 +212,12 @@ export interface ProjectListing extends Project {
   open: boolean;
 }
 
+/** A key the Mac keeps for itself: "Ctrl+Digit1", "Switch to Desktop 1". */
+export interface SystemKey {
+  code: string;
+  name: string;
+}
+
 /** Exposed to the window as `window.filemarkDesktop`. */
 export interface DesktopBridge {
   /** Null in the start window, which has no project yet. */
@@ -186,6 +226,8 @@ export interface DesktopBridge {
     folders: FolderSnapshot[];
     session: ProjectSession;
     version: string;
+    /** Digit keys the Mac keeps for itself, so they never reach the window. */
+    systemKeys: SystemKey[];
   }>;
   readFile(file: FileAddress): Promise<Uint8Array>;
 
@@ -229,6 +271,8 @@ export interface DesktopBridge {
   groups(request: GroupRequest): Promise<unknown>;
   /** Paths a link in a document means, outside the window's own folders. */
   links<C extends LinkCall>(call: C): Promise<LinkCallAnswer[C["cmd"]]>;
+  /** Changes files on disk, reads text for editing, keeps unsaved text. Absent where the host only reads. */
+  edit<C extends EditCall>(call: C): Promise<EditCallAnswer[C["cmd"]]>;
   /** Starts or stops a search of the search panel; see `search-results`. */
   search(call: SearchCall): Promise<void>;
 
@@ -245,6 +289,9 @@ export interface DesktopBridge {
 
   /** Every command of the command line, for the Help page. */
   commandHelp(): Promise<CommandData[]>;
+
+  /** settings.jsonc: where it is, its JSON schema (for completion in the editor) and its problems. */
+  settingsFile(): Promise<{ path: string; schema: object; check: SettingsFileCheck }>;
 
   onEvent(listener: (event: WindowEvent) => void): () => void;
   answerRequest(id: number, response: CliResponse): void;
@@ -266,4 +313,13 @@ export type CliErrorCode =
   | "not_open"
   /** The window closed while it was asked something. */
   | "window_closed"
+  /** Filemark is not running and the command needs a live window. The message
+   *  names the command that starts it. */
+  | "not_running"
+  /** The person pressed Cancel in the question the command caused (Save /
+   *  Don't Save / Cancel): nothing was closed. */
+  | "canceled"
+  /** The disk refused a write: no permission, a read-only disk or folder, or
+   *  no room left. The message names the file. */
+  | "disk"
   | "internal";

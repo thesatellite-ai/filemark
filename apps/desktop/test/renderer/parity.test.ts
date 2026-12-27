@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KEYS, useLibrary } from "@/app/store";
 import { RECENT_KEY } from "../../src/shared/shelfKeys";
 import type { Project } from "../../src/shared/contract";
+import type { EditCall, EditCallAnswer } from "../../src/shared/requests/edit";
 import type { CoreWindowRequest, EntryChoices, PaletteEntry, RunResult } from "../../src/shared/requests/core";
 import { allCommands } from "../../src/renderer/src/commands";
 import { coreRequests } from "../../src/renderer/src/requests/core";
@@ -12,8 +13,23 @@ import { useWindow } from "../../src/renderer/src/windowState";
 const project: Project = { id: "p1", name: "Field notes", folders: [], addedAt: 0, lastOpenedAt: null };
 const other: Project = { id: "p2", name: "Garden", folders: [], addedAt: 0, lastOpenedAt: null };
 
+/** The disk layer as the palette's pages use it: apps a file opens with. A
+ *  page that asks anything else fails the test, so a new one gets an answer here. */
+const EDIT_ANSWERS: { [K in keyof EditCallAnswer]?: EditCallAnswer[K] } = {
+  "open-with-apps": [
+    { name: "Writer", path: "/Applications/Writer.app", isDefault: true },
+    { name: "Sketch Pad", path: "/Applications/Sketch Pad.app", isDefault: false },
+  ],
+};
+const answerOf = <K extends keyof EditCallAnswer>(cmd: K): EditCallAnswer[K] | undefined => EDIT_ANSWERS[cmd];
+async function edit<C extends EditCall>(call: C): Promise<EditCallAnswer[C["cmd"]]> {
+  const answer = answerOf<C["cmd"]>(call.cmd);
+  if (answer === undefined) throw new Error(`The fake disk layer has no answer for ${call.cmd}`);
+  return answer;
+}
+
 // Pages that list projects ask the main process for them.
-Object.assign(window.filemarkDesktop, { listProjects: vi.fn(async () => [project, other]) });
+Object.assign(window.filemarkDesktop, { listProjects: vi.fn(async () => [project, other]), edit: vi.fn(edit) });
 
 const folder = (id: string, name: string) => ({ id, name, handleId: id, addedAt: 0, rootPath: `/tmp/${name}`, kind: "drop" as const });
 const file = (id: string, folderId: string, path: string) => ({ id, name: path.split("/").at(-1)!, ext: "md", path, folderId, size: 10, content: "# Plan\n\n## Build\n" });

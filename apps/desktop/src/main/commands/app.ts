@@ -1,6 +1,7 @@
 import { app } from "electron";
 import { join } from "node:path";
 import { LOG_NAME } from "../../shared/paths";
+import { UserError } from "../errors";
 import type { CoreRequest } from "../../shared/requests/core";
 import { showInFinder } from "../screen";
 import type { AppWindow } from "../windows";
@@ -58,7 +59,17 @@ export const appHandlers: Handlers<AppRequest> = {
     if (r.show) showInFinder(c.state.home);
     return { path: c.state.home, log: join(c.state.home, LOG_NAME), shown: r.show };
   },
-  "app.quit"() {
+  /** The command started the app to ask this; there is nothing else to do. */
+  "app.start"() {
+    return { running: true };
+  },
+  async "app.quit"(_r, c) {
+    // Unsaved text is asked about first, so the answer can say a Cancel kept it open.
+    const kept = await c.windows.mayQuit();
+    if (kept) {
+      const project = kept.projectId ? c.state.project(kept.projectId) : undefined;
+      throw new UserError("canceled", `Filemark stayed open: Cancel was pressed when ${project ? `the window of ${project.name}` : "a window"} asked to save its changes.`);
+    }
     // After the answer is on its way.
     setImmediate(() => app.quit());
     return { quitting: true };

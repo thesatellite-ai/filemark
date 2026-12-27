@@ -18,7 +18,6 @@ import { defineConfig } from "tsup";
 export default defineConfig([{
   entry: ["src/index.ts"],
   format: ["esm"],
-  dts: true,
   sourcemap: true,
   clean: false,
   external: [
@@ -44,8 +43,10 @@ export default defineConfig([{
   ],
   target: "es2022",
   splitting: false,
+  // tsc writes the types (tsup would need the compiler API, which TypeScript 7
+  // no longer ships); the build config leaves the tests out.
   onSuccess:
-    "cp src/styles.css dist/styles.css && cp src/github.css dist/github.css",
+    "tsc -p tsconfig.build.json && cp src/styles.css dist/styles.css && cp src/github.css dist/github.css",
 }, {
   entry: { "shiki.worker": "src/shiki.worker.ts" },
   format: ["iife"],

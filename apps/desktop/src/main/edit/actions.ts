@@ -1,0 +1,585 @@
+import { createHash, randomBytes } from "node:crypto";
+import { lstatSync, statSync } from "node:fs";
+import { lstat, mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileId, type FileAddress, type Project } from "../../shared/contract";
+import { rekey, type AddressMove } from "../../shared/rekey";
+import type { DiskVersion, EditResult, EntryChange, EntryKind, EntryPlace, EntryRef, SaveAnswer, TextForEdit, UnsavedText } from "../../shared/requests/edit";
+import { KEPT_FOLDERS_KEY, READ_KEY } from "../../shared/shelfKeys";
+import { isReadState } from "../../shared/unread";
+import type { CommandContext } from "../commands/handlers";
+import { UserError } from "../errors";
+import { moveToTrash } from "../screen";
+import { StateFile } from "../stateFile";
+import { copyEntry, createFolder, decodeText, encodeText, exists, freeCopyName, isEmptyFolder, makeFolders, moveEntry, placeNewFile, taken, versionOf, writeOver } from "./disk";
+import { noteOwnMove, noteOwnWrite } from "./ownWrites";
+import { checkName, child, entryOf, type Place, placeOf, requireEntry } from "./places";
+
+/**
+ * What Filemark does to files, for windows and the command line alike: each
+ * change is made on disk, then everything kept about the files follows it
+ * (tabs, stars, notes, read marks, unsaved text) in every project that has
+ * them, open or closed, and open windows are told.
+ */
+
+/** One step back, as data: an undo is made of moves back and trashing what was made. */
+interface UndoStep {
+  label: string;
+  /** Paths, newest change last. */
+  moves: { from: string; to: string }[];
+  made: Made[];
+  /** After an undo: where what was made waits for a redo, in the app's home. */
+  held?: { path: string; at: string }[];
+}
+
+/** Something made here, and how it was then: undo takes back only what nobody has changed since. */
+interface Made {
+  path: string;
+  print: string;
+}
+
+const UNDO_KEPT = 50;
+/** In the app's home: what an undo took back, until a redo or the next change. */
+const UNDONE = "undone";
+const undoStacks = new Map<string, UndoStep[]>();
+const redoStacks = new Map<string, UndoStep[]>();
+
+const labelOf = (stacks: Map<string, UndoStep[]>, word: string, projectId: string): string | null => {
+  const top = stacks.get(projectId)?.at(-1);
+  return top ? `${word} ${top.label}` : null;
+};
+
+const labels = (projectId: string | null) =>
+  projectId ? { undo: labelOf(undoStacks, "Undo", projectId), redo: labelOf(redoStacks, "Redo", projectId) } : { undo: null, redo: null };
+
+function push(stacks: Map<string, UndoStep[]>, projectId: string, step: UndoStep): void {
+  const stack = stacks.get(projectId) ?? [];
+  stack.push(step);
+  if (stack.length > UNDO_KEPT) stack.shift();
+  stacks.set(projectId, stack);
+}
+
+/** A new change: what waits for a redo can't come back any more, so it goes to the Trash. */
+async function remember(project: Project, step: UndoStep): Promise<void> {
+  push(undoStacks, project.id, step);
+  for (const gone of redoStacks.get(project.id) ?? []) {
+    for (const { at } of gone.held ?? []) if (await exists(at)) await moveToTrash(at).catch(() => {});
+  }
+  redoStacks.delete(project.id);
+}
+
+/** What is at a path and below it, as one text that differs when any of it changed. Finder's own notes don't count. */
+async function printOf(path: string): Promise<string> {
+  const s = await lstat(path);
+  if (!s.isDirectory()) return `${s.ino} ${s.size} ${s.mtimeMs}`;
+  const names = (await readdir(path)).filter((n) => n !== ".DS_Store").sort();
+  const parts: string[] = [];
+  for (const name of names) parts.push(`${name}\0${await printOf(join(path, name))}`);
+  return createHash("sha256").update(parts.join("\n")).digest("hex");
+}
+
+const madeNow = (paths: string[]): Promise<Made[]> => Promise.all(paths.map(async (path) => ({ path, print: await printOf(path) })));
+
+/**
+ * At start: what an undo took back before the app ended. A redo can't bring it
+ * back any more, so it goes to the Trash, where it can be found.
+ */
+export async function clearUndone(home: string): Promise<void> {
+  const dir = join(home, UNDONE);
+  for (const stamp of await readdir(dir).catch(() => [])) {
+    let left = false;
+    for (const i of await readdir(join(dir, stamp)).catch(() => [])) {
+      for (const name of await readdir(join(dir, stamp, i)).catch(() => [])) {
+        await moveToTrash(join(dir, stamp, i, name)).catch(() => (left = true));
+      }
+    }
+    if (!left) await rm(join(dir, stamp), { recursive: true, force: true });
+  }
+}
+
+/** Does each in turn until one fails; answers the error, so what was done before it still counts. */
+async function each<T>(items: readonly T[], act: (item: T) => Promise<void>): Promise<{ error: unknown } | null> {
+  for (const item of items) {
+    try {
+      await act(item);
+    } catch (error) {
+      return { error };
+    }
+  }
+  return null;
+}
+
+/** After a failure half way: says how many were done, when any were. */
+function stopped(failure: { error: unknown }, done: number, all: number, did: string): Error {
+  const { error } = failure;
+  if (done === 0) return error as Error;
+  const why = error instanceof Error ? error.message : String(error);
+  return new UserError(error instanceof UserError ? error.code : "invalid", `${done} of ${all} ${did}, then it stopped: ${why}`);
+}
+
+/** Every place across projects that is at this path: a file can be in two projects. */
+function addressesOf(c: CommandContext, path: string): { project: Project; address: FileAddress }[] {
+  const out: { project: Project; address: FileAddress }[] = [];
+  for (const project of c.state.projects) {
+    let best: { folderId: string; rel: string; depth: number } | null = null;
+    for (const folder of project.folders) {
+      const rel = relative(folder.path, path);
+      if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || rel.startsWith(sep)) continue;
+      if (!best || folder.path.length > best.depth) best = { folderId: folder.id, rel: rel.split(sep).join("/"), depth: folder.path.length };
+    }
+    if (best) out.push({ project, address: { folderId: best.folderId, relPath: best.rel } });
+  }
+  return out;
+}
+
+const unsavedFiles = new Map<string, StateFile<Record<string, UnsavedText>>>();
+
+function unsavedOf(c: CommandContext, projectId: string): StateFile<Record<string, UnsavedText>> {
+  let file = unsavedFiles.get(projectId);
+  if (!file) {
+    const parse = (raw: unknown) => (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, UnsavedText>) : null);
+    file = new StateFile(join(c.state.home, "unsaved", `${projectId}.json`), {}, parse);
+    unsavedFiles.set(projectId, file);
+  }
+  return file;
+}
+
+/**
+ * After a change on disk: what each project keeps is moved to the new
+ * addresses, the change is remembered for undo, and open windows hear of it
+ * in their own addresses.
+ */
+async function finish(c: CommandContext, acting: Project | null, changes: EntryChange[], step: UndoStep | null): Promise<EditResult> {
+  if (acting && step) await remember(acting, step);
+  const projects = new Set<Project>();
+  for (const change of changes) {
+    for (const place of [change.op === "created" ? null : change.from, change.op === "trashed" ? null : change.to]) {
+      if (place) for (const { project } of addressesOf(c, place.path)) projects.add(project);
+    }
+  }
+  for (const project of projects) {
+    const local = changes.flatMap((ch) => inProject(c, project, ch));
+    const moves: AddressMove[] = local.flatMap((ch) => (ch.op === "moved" ? [{ from: ch.from, to: ch.to, folder: ch.to.kind === "folder" }] : []));
+    if (moves.length) {
+      const session = c.state.session(project.id);
+      session.value = rekey(session.value, moves);
+      session.save();
+      const shelf = c.state.shelf(project.id);
+      shelf.value = rekey(shelf.value, moves);
+      shelf.save();
+      const unsaved = unsavedOf(c, project.id);
+      unsaved.value = rekey(unsaved.value, moves);
+      unsaved.saveNow();
+    }
+    const made = local.flatMap((ch) => (ch.op !== "trashed" && ch.to.kind === "folder" ? [fileId(ch.to)] : []));
+    if (made.length) keepFolders(c, project, made);
+    const win = c.windows.forProject(project.id);
+    if (win) {
+      win.send({ type: "files-edited", result: { changes: local, ...labels(project.id) } });
+      // Sooner than the system's report, so the tree shows the change at once.
+      for (const folderId of new Set(local.flatMap((ch) => [ch.op === "created" ? null : ch.from.folderId, ch.op === "trashed" ? null : ch.to.folderId]))) {
+        if (folderId) void win.watchers.get(folderId)?.recheck();
+      }
+    }
+  }
+  return { changes, ...labels(acting?.id ?? null) };
+}
+
+/** A change in the addresses of one project; a side outside it drops out. */
+function inProject(c: CommandContext, project: Project, change: EntryChange): EntryChange[] {
+  const at = (place: EntryPlace): EntryPlace | null => {
+    const found = addressesOf(c, place.path).find((a) => a.project === project);
+    return found ? { ...found.address, path: place.path, kind: place.kind } : null;
+  };
+  switch (change.op) {
+    case "created":
+    case "copied": {
+      const to = at(change.to);
+      if (!to) return [];
+      return change.op === "created" ? [{ op: "created", to }] : [{ op: "copied", from: at(change.from) ?? change.from, to }];
+    }
+    case "moved": {
+      const from = at(change.from);
+      const to = at(change.to);
+      if (from && to) return [{ op: "moved", from, to }];
+      if (to) return [{ op: "created", to }];
+      return from ? [{ op: "trashed", from, trash: change.to.path }] : [];
+    }
+    case "trashed": {
+      const from = at(change.from);
+      return from ? [{ op: "trashed", from, trash: change.trash }] : [];
+    }
+  }
+}
+
+/** Folders made here stay in the sidebar while they are empty. */
+function keepFolders(c: CommandContext, project: Project, ids: string[]): void {
+  const shelf = c.state.shelf(project.id);
+  const kept = shelf.value[KEPT_FOLDERS_KEY];
+  const list = Array.isArray(kept) ? kept.filter((k): k is string => typeof k === "string") : [];
+  shelf.value[KEPT_FOLDERS_KEY] = [...new Set([...list, ...ids])];
+  shelf.save();
+}
+
+function folderOf(place: Place): Place {
+  // Followed: a link to a folder that the sidebar shows is a folder here too.
+  const s = statSync(place.path, { throwIfNoEntry: false });
+  if (!s) throw new UserError("not_found", `Nothing is at ${place.path}`);
+  if (!s.isDirectory()) throw new UserError("invalid", `${place.path} is a file, not a folder.`);
+  return place;
+}
+
+const placeAt = (place: Place, path: string): Place => child(place, relative(place.folder.path, path).split(sep).join("/"));
+
+// ---- the operations ----
+
+export async function createEntry(c: CommandContext, project: Project | null, parent: EntryRef, name: string, kind: EntryKind, text = "", data?: string): Promise<EditResult> {
+  if (data !== undefined && (kind === "folder" || text !== "")) throw new UserError("invalid", "Bytes go only into a new file, and not with text.");
+  const dir = placeOf(c, parent, project);
+  const parts = name.split("/").filter((p, i, all) => p !== "" || i === all.length - 1);
+  parts.forEach(checkName);
+  const target = child(dir, [dir.relPath, ...parts].filter(Boolean).join("/"));
+  const made = await makeFolders(dirname(target.path), dir.folder.path);
+  if (kind === "folder") await createFolder(target.path);
+  else await placeNewFile(target.path, data !== undefined ? Buffer.from(data, "base64") : encodeText(text, { bom: false, eol: "\n", mixed: false }));
+  const changes: EntryChange[] = [...made.map((path) => ({ op: "created" as const, to: entryOf(placeAt(dir, path)) })), { op: "created", to: entryOf(target) }];
+  return finish(c, dir.project, changes, { label: kind === "folder" ? "New Folder" : "New File", moves: [], made: await madeNow([made[0] ?? target.path]) });
+}
+
+export async function renameEntry(c: CommandContext, project: Project | null, ref: EntryRef, name: string): Promise<EditResult> {
+  const from = placeOf(c, ref, project);
+  requireEntry(c, from);
+  checkName(name);
+  const to = child(from, [dirname(from.relPath), name].filter((p) => p && p !== ".").join("/"));
+  if (to.path !== from.path && (await exists(to.path)) && !(await sameInode(from.path, to.path))) throw taken(to.path);
+  const before = entryOf(from);
+  await moveEntry(from.path, to.path);
+  return finish(c, from.project, [{ op: "moved", from: before, to: entryOf(to) }], { label: "Rename", moves: [{ from: from.path, to: to.path }], made: [] });
+}
+
+async function sameInode(a: string, b: string): Promise<boolean> {
+  const [x, y] = await Promise.all([lstat(a), lstat(b)]);
+  return x.ino === y.ino && x.dev === y.dev;
+}
+
+/** The source of a copy: inside a project, or anywhere on the Mac (a Finder drop); only the target is checked as a place to write. */
+function sourceOf(c: CommandContext, ref: EntryRef, project: Project | null): { place: Place | null; path: string } {
+  try {
+    const place = placeOf(c, ref, project);
+    return { place, path: place.path };
+  } catch (err) {
+    if (!("path" in ref) || !(err instanceof UserError) || err.code !== "not_found" || !isAbsolute(ref.path)) throw err;
+    const path = resolve(ref.path);
+    if (!lstatSync(path, { throwIfNoEntry: false })) throw new UserError("not_found", `Nothing is at ${path}`);
+    return { place: null, path };
+  }
+}
+
+function outsideEntry(path: string): EntryPlace {
+  return { folderId: "", relPath: "", path, kind: statSync(path).isDirectory() ? "folder" : "file" };
+}
+
+/** A folder can't go into itself or below itself. */
+function refuseIntoItself(from: { path: string }, dir: Place): void {
+  const rel = relative(from.path, dir.path);
+  if (rel === "" || !(rel === ".." || rel.startsWith(`..${sep}`) || rel.startsWith(sep))) {
+    throw new UserError("invalid", `${from.path} can't go into itself.`);
+  }
+}
+
+export async function moveEntries(c: CommandContext, project: Project | null, refs: EntryRef[], toRef: EntryRef): Promise<EditResult> {
+  const dir = folderOf(placeOf(c, toRef, project));
+  const froms = refs.map((r) => placeOf(c, r, project));
+  froms.forEach((f) => requireEntry(c, f));
+  for (const from of froms) refuseIntoItself(from, dir);
+  const todo = froms.map((from) => ({ from, to: placeAt(dir, join(dir.path, basename(from.path))) })).filter(({ from, to }) => to.path !== from.path);
+  // Every name is checked before anything moves; two of the same name can't both go in.
+  const names = new Set<string>();
+  for (const { to } of todo) {
+    if (names.has(to.path.toLowerCase()) || (await exists(to.path))) throw taken(to.path);
+    names.add(to.path.toLowerCase());
+  }
+  const changes: EntryChange[] = [];
+  const moves: UndoStep["moves"] = [];
+  const failure = await each(todo, async ({ from, to }) => {
+    const before = entryOf(from);
+    await moveEntry(from.path, to.path);
+    changes.push({ op: "moved", from: before, to: entryOf(to) });
+    moves.push({ from: from.path, to: to.path });
+  });
+  // Undo belongs to the window that moved it, or to the project the files came from.
+  const result = await finish(c, project ?? froms[0]?.project ?? dir.project, changes, moves.length ? { label: "Move", moves, made: [] } : null);
+  if (failure) throw stopped(failure, moves.length, todo.length, "moved");
+  return result;
+}
+
+export async function copyEntries(c: CommandContext, project: Project | null, refs: EntryRef[], toRef: EntryRef | null, keepBoth: boolean): Promise<EditResult> {
+  const froms = refs.map((r) => (toRef ? sourceOf(c, r, project) : { place: placeOf(c, r, project), path: "" })).map((f) => ({ ...f, path: f.place?.path ?? f.path }));
+  for (const { place } of froms) if (place) requireEntry(c, place);
+  const todo = froms.map((from) => {
+    const dir = toRef ? folderOf(placeOf(c, toRef, project)) : from.place ? placeAt(from.place, dirname(from.path)) : null;
+    if (!dir) throw new UserError("invalid", `${from.path} is in no project: it can be copied into one, not duplicated.`);
+    refuseIntoItself(from, dir);
+    return { from, dir };
+  });
+  if (!keepBoth) {
+    const names = new Set<string>();
+    for (const { from, dir } of todo) {
+      const target = join(dir.path, basename(from.path));
+      if (names.has(target.toLowerCase()) || (await exists(target))) throw taken(target);
+      names.add(target.toLowerCase());
+    }
+  }
+  const changes: EntryChange[] = [];
+  const made: string[] = [];
+  const failure = await each(todo, async ({ from, dir }) => {
+    let target = join(dir.path, basename(from.path));
+    if (await exists(target)) {
+      if (!keepBoth) throw taken(target);
+      target = await freeCopyName(dir.path, basename(from.path));
+    }
+    const to = placeAt(dir, target);
+    const before = from.place ? entryOf(from.place) : outsideEntry(from.path);
+    await copyEntry(from.path, to.path);
+    changes.push({ op: "copied", from: before, to: entryOf(to) });
+    made.push(to.path);
+  });
+  // From outside every project, undo belongs to the project it was copied into.
+  const acting = project ?? froms[0]?.place?.project ?? todo[0]?.dir.project ?? null;
+  const result = await finish(c, acting, changes, made.length ? { label: toRef ? "Copy" : "Duplicate", moves: [], made: await madeNow(made) } : null);
+  if (failure) throw stopped(failure, made.length, todo.length, "copied");
+  return result;
+}
+
+export async function trashEntries(c: CommandContext, project: Project | null, refs: EntryRef[], recursive: boolean): Promise<EditResult> {
+  const places = refs.map((r) => placeOf(c, r, project));
+  places.forEach((p) => requireEntry(c, p));
+  for (const place of places) {
+    const s = await lstat(place.path);
+    if (s.isDirectory() && !recursive && !(await isEmptyFolder(place.path))) {
+      throw new UserError("invalid", `${place.path} is a folder with files in it. To put it in the Trash with everything inside, add --recursive.`);
+    }
+  }
+  const changes: EntryChange[] = [];
+  const failure = await each(places, async (place) => {
+    const before = entryOf(place);
+    noteOwnMove(place.path);
+    const trash = await moveToTrash(place.path);
+    changes.push({ op: "trashed", from: before, trash });
+  });
+  const result = await finish(c, places[0]?.project ?? project, changes, null);
+  if (failure) throw stopped(failure, changes.length, places.length, "moved to the Trash");
+  return result;
+}
+
+export async function undoLast(c: CommandContext, project: Project): Promise<EditResult> {
+  const stack = undoStacks.get(project.id) ?? [];
+  const step = stack.at(-1);
+  if (!step) throw new UserError("not_found", "Nothing to undo in this project. A delete is put back from the Trash in Finder.");
+  for (const { from, to } of step.moves) {
+    if (!(await exists(to))) throw new UserError("invalid", `Can't undo ${step.label}: ${to} is not there any more.`);
+    if ((await exists(from)) && !(await sameInode(from, to))) throw new UserError("invalid", `Can't undo ${step.label}: ${from} is taken again.`);
+  }
+  // Text or files that came since would go with it, so then nothing is undone.
+  for (const { path, print } of step.made) {
+    if ((await exists(path)) && (await printOf(path)) !== print) {
+      // It can't be undone any more, and must not stand in the way of the steps before it.
+      stack.pop();
+      c.windows.forProject(project.id)?.send({ type: "files-edited", result: { changes: [], ...labels(project.id) } });
+      throw new UserError("invalid", `Can't undo ${step.label}: ${path} was changed since, so it stays. To remove it, delete it. The next undo takes back the change before it.`);
+    }
+  }
+  stack.pop();
+  const changes: EntryChange[] = [];
+  const back: UndoStep["moves"] = [];
+  const held: { path: string; at: string }[] = [];
+  const stamp = `${Date.now()}-${randomBytes(3).toString("hex")}`;
+  const failure =
+    (await each([...step.moves].reverse(), async (move) => {
+      changes.push(await moveBetween(c, move.to, move.from));
+      back.unshift(move);
+    })) ??
+    // What was made waits in the app's home, so a redo can bring it back.
+    (await each([...step.made.entries()], async ([i, { path }]) => {
+      if (!(await exists(path))) return;
+      const before = entryOf(placeOf(c, { path }, null));
+      const at = join(c.state.home, UNDONE, stamp, String(i), basename(path));
+      await mkdir(dirname(at), { recursive: true });
+      await moveEntry(path, at);
+      held.push({ path, at });
+      changes.push({ op: "trashed", from: before, trash: at });
+    }));
+  if (failure) {
+    // The part not taken back stays the next step to undo.
+    const gone = new Set(held.map((h) => h.path));
+    push(undoStacks, project.id, { label: step.label, moves: step.moves.filter((m) => !back.includes(m)), made: step.made.filter((m) => !gone.has(m.path)) });
+  }
+  if (!failure || changes.length) push(redoStacks, project.id, { label: step.label, moves: back, made: [], held });
+  const result = await finish(c, project, changes, null);
+  if (failure) throw stopped(failure, changes.length, step.moves.length + step.made.length, "undone");
+  return result;
+}
+
+/** Does again what the last undo took back. */
+export async function redoLast(c: CommandContext, project: Project): Promise<EditResult> {
+  const stack = redoStacks.get(project.id) ?? [];
+  const step = stack.at(-1);
+  if (!step) throw new UserError("not_found", "Nothing to redo in this project.");
+  for (const { path } of step.held ?? []) if (await exists(path)) throw new UserError("invalid", `Can't redo ${step.label}: ${path} is taken again.`);
+  for (const { from, to } of step.moves) {
+    if (!(await exists(from))) throw new UserError("invalid", `Can't redo ${step.label}: ${from} is not there any more.`);
+    if ((await exists(to)) && !(await sameInode(from, to))) throw new UserError("invalid", `Can't redo ${step.label}: ${to} is taken again.`);
+  }
+  stack.pop();
+  const changes: EntryChange[] = [];
+  const again: UndoStep["moves"] = [];
+  const back: string[] = [];
+  const failure =
+    (await each(step.held ?? [], async ({ path, at }) => {
+      await makeFolders(dirname(path), placeOf(c, { path }, null).folder.path);
+      await moveEntry(at, path);
+      changes.push({ op: "created", to: entryOf(placeOf(c, { path }, null)) });
+      back.push(path);
+    })) ??
+    (await each(step.moves, async (move) => {
+      changes.push(await moveBetween(c, move.from, move.to));
+      again.push(move);
+    }));
+  if (failure) push(redoStacks, project.id, { ...step, moves: step.moves.filter((m) => !again.includes(m)), held: step.held?.filter((h) => !back.includes(h.path)) });
+  if (!failure || changes.length) push(undoStacks, project.id, { label: step.label, moves: again, made: await madeNow(back) });
+  const result = await finish(c, project, changes, null);
+  if (failure) throw stopped(failure, changes.length, step.moves.length + (step.held?.length ?? 0), "done again");
+  return result;
+}
+
+async function moveBetween(c: CommandContext, from: string, to: string): Promise<EntryChange> {
+  const before = entryOf(placeOf(c, { path: from }, null));
+  await moveEntry(from, to);
+  return { op: "moved", from: before, to: entryOf(placeOf(c, { path: to }, null)) };
+}
+
+// ---- text ----
+
+export async function readForEdit(c: CommandContext, project: Project | null, ref: EntryRef): Promise<TextForEdit> {
+  const place = placeOf(c, ref, project);
+  const s = await stat(place.path).catch(() => null);
+  if (!s?.isFile()) throw new UserError("not_found", `No file at ${place.path}`);
+  const bytes = await readFile(place.path);
+  const version = versionOf(bytes, s.mtimeMs);
+  const decoded = decodeText(bytes);
+  const file = entryOf(place);
+  if ("readOnly" in decoded) return { file, text: "", version, format: { bom: false, eol: "\n", mixed: false }, readOnly: decoded.readOnly };
+  return { file, text: decoded.text, version, format: decoded.format };
+}
+
+/** Saves only over the version the text was typed on; a new file only where none is. */
+export async function saveText(c: CommandContext, project: Project | null, ref: EntryRef, text: string, version: DiskVersion | null): Promise<SaveAnswer> {
+  const place = placeOf(c, ref, project);
+  // settings.jsonc: one save at a time, and the app's own setting changes wait for it.
+  if (place.appFile) return c.state.settings.exclusive(() => saveAppFile(c, place, text, version));
+  if (version === null) {
+    if (await exists(place.path)) return { kind: "conflict", file: entryOf(place), disk: await diskText(place) };
+    await makeFolders(dirname(place.path), place.folder.path);
+    await placeNewFile(place.path, encodeText(text, { bom: false, eol: "\n", mixed: false }));
+    const written = await stat(place.path);
+    await wrote(c, place, written.size, written.mtimeMs);
+    await finish(c, place.project, [{ op: "created", to: entryOf(place) }], null);
+    return { kind: "saved", file: entryOf(place), version: versionOf(await readFile(place.path), written.mtimeMs) };
+  }
+  requireEntry(c, place);
+  const keep = join(c.state.home, "save-backup", `${Date.now()}-${basename(place.path)}`);
+  const result = await writeOver(place.path, version, text, keep);
+  if ("conflict" in result) {
+    return { kind: "conflict", file: entryOf(place), disk: result.conflict ? textOf(result.conflict.bytes, result.conflict.version) : null };
+  }
+  await wrote(c, place, result.written.size, result.written.mtimeMs);
+  return { kind: "saved", file: entryOf(place), version: result.written };
+}
+
+/** settings.jsonc: saved over the version it was read at, or made when it is not there yet. */
+async function saveAppFile(c: CommandContext, place: Place, text: string, version: DiskVersion | null): Promise<SaveAnswer> {
+  if (version === null) {
+    if (await exists(place.path)) return { kind: "conflict", file: entryOf(place), disk: await diskText(place) };
+    await placeNewFile(place.path, encodeText(text, { bom: false, eol: "\n", mixed: false }));
+  } else {
+    const keep = join(c.state.home, "save-backup", `${Date.now()}-${basename(place.path)}`);
+    const result = await writeOver(place.path, version, text, keep);
+    if ("conflict" in result) {
+      return { kind: "conflict", file: entryOf(place), disk: result.conflict ? textOf(result.conflict.bytes, result.conflict.version) : null };
+    }
+  }
+  const bytes = await readFile(place.path);
+  const written = await stat(place.path);
+  noteOwnWrite(place.path, written.size, written.mtimeMs);
+  // Every window takes the saved settings at once, not when the watcher sees it.
+  c.state.settings.reload();
+  return { kind: "saved", file: entryOf(place), version: versionOf(bytes, written.mtimeMs) };
+}
+
+async function diskText(place: Place): Promise<{ text: string; version: DiskVersion } | null> {
+  const s = await stat(place.path).catch(() => null);
+  if (!s?.isFile()) return null;
+  const bytes = await readFile(place.path);
+  return textOf(bytes, versionOf(bytes, s.mtimeMs));
+}
+
+function textOf(bytes: Buffer, version: DiskVersion): { text: string; version: DiskVersion } {
+  const decoded = decodeText(bytes);
+  return { text: "readOnly" in decoded ? "" : decoded.text, version };
+}
+
+/** Our own save: not unread, and the watcher's report of it does not reload the text. */
+async function wrote(c: CommandContext, place: Place, size: number, mtimeMs: number): Promise<void> {
+  noteOwnWrite(place.path, size, mtimeMs);
+  for (const { project, address } of addressesOf(c, place.path)) {
+    const shelf = c.state.shelf(project.id);
+    const read = shelf.value[READ_KEY];
+    const state = isReadState(read) ? read : { since: Date.now(), read: {} };
+    state.read[fileId(address)] = mtimeMs;
+    shelf.value[READ_KEY] = state;
+    shelf.save();
+  }
+}
+
+/** `file write`: text from the command line, never over the window's unsaved text unless forced. */
+export async function writeFromCli(c: CommandContext, path: string, text: string, create: boolean, force: boolean): Promise<SaveAnswer> {
+  const place = placeOf(c, { path }, null);
+  const there = await exists(place.path);
+  if (!there && !create) throw new UserError("not_found", `${path} does not exist. To make it: add --create.`);
+  if (there && (await lstat(place.path)).isDirectory()) throw new UserError("invalid", `${path} is a folder.`);
+  const holding = addressesOf(c, place.path).filter(({ project, address }) => unsavedOf(c, project.id).value[fileId(address)]);
+  if (holding.length && !force) {
+    throw new UserError("invalid", `The window of ${holding.map((h) => h.project.name).join(", ")} has unsaved text for ${path}. Nothing was written. To write anyway (the window keeps its text): add --force.`);
+  }
+  if (!there) return saveText(c, place.project, { path }, text, null);
+  const bytes = await readFile(place.path);
+  const s = await stat(place.path);
+  return saveText(c, place.project, { path }, text, versionOf(bytes, s.mtimeMs));
+}
+
+// ---- unsaved text ----
+
+export function unsavedGet(c: CommandContext, project: Project, ref: EntryRef): UnsavedText | null {
+  const place = placeOf(c, ref, project);
+  return unsavedOf(c, project.id).value[fileId(entryOf(place))] ?? null;
+}
+
+export function unsavedSet(c: CommandContext, project: Project, ref: EntryRef, text: string, version: DiskVersion | null): void {
+  const file = entryOf(placeOf(c, ref, project));
+  const store = unsavedOf(c, project.id);
+  store.value[fileId(file)] = { file, text, version, savedAt: Date.now() };
+  // At once: it has to be there after a crash.
+  store.saveNow();
+}
+
+export function unsavedDelete(c: CommandContext, project: Project, ref: EntryRef): void {
+  const file = entryOf(placeOf(c, ref, project));
+  const store = unsavedOf(c, project.id);
+  if (!(fileId(file) in store.value)) return;
+  delete store.value[fileId(file)];
+  store.saveNow();
+}
+
+export function unsavedList(c: CommandContext, project: Project): UnsavedText[] {
+  return Object.values(unsavedOf(c, project.id).value);
+}

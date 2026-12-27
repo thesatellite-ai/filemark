@@ -12,7 +12,6 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "ignoreDeprecations": "6.0",
     "noEmit": true
   },
   "include": ["src/extension.ts", "src/shared/**/*.ts"]

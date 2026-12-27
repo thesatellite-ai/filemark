@@ -1,7 +1,10 @@
 import { useLibrary, type LibraryFile } from "@/app/store";
-import type { ProjectSession, TabGroup } from "../../shared/contract";
+import { fileId, type ProjectSession, type TabGroup } from "../../shared/contract";
 import type { GroupRequest } from "../../shared/requests/groups";
+import { appViewOfId } from "../../shared/pages";
 import { attempt, bridge } from "./bridge";
+import { canLeave } from "./editor/closeGuard";
+import { openTabIds } from "./editor/editing";
 import { useGroups } from "./groupState";
 import { saveSession, showTabs } from "./library";
 import { takeSplit } from "./split";
@@ -40,7 +43,14 @@ export function tabCount(group: TabGroup): number {
 
 /** Always sent, even for the group that seems shown: earlier switches may
  *  still be on their way. Main does nothing for the group it shows. */
-export const openGroup = (group: TabGroup): void => void send({ cmd: "group.open", group: group.id });
+export const openGroup = (group: TabGroup): void => void openGroupAfterAsking(group);
+
+/** Unsaved text in tabs the other group does not have is asked about first. */
+async function openGroupAfterAsking(group: TabGroup): Promise<void> {
+  const there = [...group.tabs, ...(group.split?.other.tabs ?? [])].map(fileId);
+  if (group.id !== useGroups.getState().current && !(await canLeave([...openTabIds()], "group", new Set(there)))) return;
+  await send({ cmd: "group.open", group: group.id });
+}
 
 export const newGroup = (name: string, fromTabs: boolean): Promise<boolean> => done(send({ cmd: "group.add", name, fromTabs, files: [], open: true }));
 
@@ -77,17 +87,33 @@ function pathOf(file: LibraryFile): string {
   return root ? `${root.replace(/\/$/, "")}/${file.path}` : file.path;
 }
 
-export function moveTabToGroup(file: LibraryFile, group: TabGroup): void {
-  void send({ cmd: "tab.move", path: pathOf(file), group: group.id });
+/** A tab as the group actions take it: a file, or a page such as Settings. */
+export interface TabRef {
+  id: string;
+  name: string;
 }
 
-export function copyTabToGroup(file: LibraryFile, group: TabGroup): void {
-  void send({ cmd: "tab.copy", path: pathOf(file), group: group.id });
+/** How the main process names a tab: the file's path, or the id of a page or compare tab. */
+function tabPath(tab: TabRef): string | null {
+  if (appViewOfId(tab.id)) return tab.id;
+  const file = useLibrary.getState().files[tab.id];
+  return file ? pathOf(file) : null;
+}
+
+export function moveTabToGroup(tab: TabRef, group: TabGroup): void {
+  const path = tabPath(tab);
+  if (path) void send({ cmd: "tab.move", path, group: group.id });
+}
+
+export function copyTabToGroup(tab: TabRef, group: TabGroup): void {
+  const path = tabPath(tab);
+  if (path) void send({ cmd: "tab.copy", path, group: group.id });
 }
 
 /** A new group with just this tab. Moving takes it out of the shown group. */
-export async function tabToNewGroup(file: LibraryFile, name: string, move: boolean): Promise<void> {
-  const path = pathOf(file);
+export async function tabToNewGroup(tab: TabRef, name: string, move: boolean): Promise<void> {
+  const path = tabPath(tab);
+  if (!path) return;
   const made = await send<{ group: { id: string } }>({ cmd: "group.add", name, fromTabs: false, files: [path], open: false });
   if (made && move) await send({ cmd: "tab.move", path, group: made.group.id });
 }

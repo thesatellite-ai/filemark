@@ -27,6 +27,8 @@ const usesOptions = (o: MatchOptions): boolean => o.matchCase || o.wholeWord || 
 export const findCommands: CommandSpec[] = [
   {
     name: "search",
+    runs: "reads",
+    startsWith: ["show"],
     summary: "Find text in a project's files and file names, or in every project's",
     args: [{ name: "TEXT", summary: "What to look for; capitals don't matter unless --case." }],
     options: {
@@ -113,6 +115,8 @@ export const findCommands: CommandSpec[] = [
   },
   {
     name: "find",
+    runs: "reads",
+    startsWith: ["show"],
     summary: "Find text in one file, like the find bar (⌘F)",
     args: [FILE_ARG, { name: "TEXT", summary: "What to look for; capitals don't matter unless --case." }],
     options: {

@@ -82,6 +82,8 @@ filemark links check --json
 
 `file links` lists where each link of a file goes; `--from` lists the files that link to it. In `--json`, a link's `project` is null when it stays in the file's own project (or leaves every project); it names the other project when the link goes into one (kind `project`). In `file links`, a link to a missing file shows as `BROKEN, looked for PATH` (kind `broken` in `--json`), and a link to a heading the file does not have as `MISSING HEADING #x in PATH` (kind `missing-heading`). `links check` lists both for the whole project, as `looked for PATH` and `no heading #x in PATH`, and ends with a count. It exits 0 even when it finds broken links, so read `brokenCount` in `--json` (each entry of `broken` has `kind`: `missing-file` or `missing-heading`). `filemark tab back` and `filemark tab forward` step through the files and places the window showed (links, headings, search results, tabs, `open`), like a browser, in the shown tab group only; each group has its own history, kept until the window closes. They need the window open, and at the end of the history they fail with exit 1.
 
+After you move or rename a file or folder in a shell (`mv`), run `filemark links update OLD NEW --dry-run` to list the links in the project's documents that still point at the old place, then the same without `--dry-run` to change them. Each link keeps its style (relative, `/from-the-top`, `./guide` without `.md`, `[[Name]]`); links that were broken before are left alone; a document with unsaved text in a window is skipped and listed with `skipped` in `--json`. A rename or move in the app itself asks the user the same question on its own.
+
 ## Then show it
 
 When the user should see what you found, open it at the line, in the background:

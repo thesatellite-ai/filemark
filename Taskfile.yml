@@ -125,11 +125,11 @@ tasks:
   # ── smoke checks ────────────────────────────────────────────────────────
 
   smoke:highlight-freeze:
-    desc: 'Headless smoke — the unpacked extension renders examples/regressions/code-highlight-freeze.md without freezing (needs rootless Docker + the mcr.microsoft.com/playwright:v1.64.0-noble image; EXT=<unpacked dir>, default apps/chrome-ext/dist)'
+    desc: 'Headless smoke — the unpacked extension renders examples/regressions/code-highlight-freeze.md without freezing (needs rootless Docker + the mcr.microsoft.com/playwright:v1.66.1-noble image; EXT=<unpacked dir>, default apps/chrome-ext/dist)'
     vars:
       EXT: '{{.EXT | default .DIST}}'
       SMOKE_DIR: scripts/smoke/highlight-freeze
-      IMAGE: mcr.microsoft.com/playwright:v1.64.0-noble
+      IMAGE: mcr.microsoft.com/playwright:v1.66.1-noble
     cmds:
       - '[ -d "{{.SMOKE_DIR}}/node_modules/playwright-core" ] || (cd {{.SMOKE_DIR}} && npm ci --no-audit --no-fund)'
       - |

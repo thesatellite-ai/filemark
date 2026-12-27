@@ -6,6 +6,7 @@ import { PLAIN, type MatchOptions } from "../../../shared/textMatch";
 import { bridge } from "../bridge";
 import { useWindow } from "../windowState";
 import { findOnPage, viewerRoot } from "./findInPage";
+import { allRows, foldable } from "./resultRows";
 
 /** Waits this long after the last key press before it searches. */
 const TYPING_MS = 120;
@@ -15,6 +16,12 @@ const LINE_WAIT_MS = 2500;
 const ORDINAL_AFTER_MS = 200;
 /** Where this viewer's choice of "This project / All projects" is kept. */
 const SCOPE_KEY = "fv-search-scope";
+/** Where the panel's width is kept, for every window. */
+const WIDTH_KEY = "fv-search-width";
+export const PANEL_WIDTH = { min: 240, max: 720, default: 320 };
+const clampWidth = (px: number): number => (Number.isFinite(px) ? Math.max(PANEL_WIDTH.min, Math.min(PANEL_WIDTH.max, Math.round(px))) : PANEL_WIDTH.default);
+/** Where the choice of a list or a tree is kept, for every window. */
+const TREE_KEY = "fv-search-tree";
 /** Where each project keeps the folder its search panel is limited to. */
 const folderKey = (projectId: string): string => `fv-search-folder:${projectId}`;
 
@@ -23,6 +30,22 @@ function savedScope(): "project" | "all" {
     return window.localStorage.getItem(SCOPE_KEY) === "all" ? "all" : "project";
   } catch {
     return "project";
+  }
+}
+
+function savedWidth(): number {
+  try {
+    return clampWidth(Number(window.localStorage.getItem(WIDTH_KEY) ?? NaN));
+  } catch {
+    return PANEL_WIDTH.default;
+  }
+}
+
+function savedTree(): boolean {
+  try {
+    return window.localStorage.getItem(TREE_KEY) === "1";
+  } catch {
+    return false;
   }
 }
 
@@ -60,6 +83,8 @@ export const resultKey = (r: Pick<FileResult, "file" | "project">): string => (r
 
 export interface PanelState {
   open: boolean;
+  /** In px. Remembered. */
+  width: number;
   query: string;
   options: MatchOptions;
   include: string;
@@ -86,6 +111,9 @@ export interface PanelState {
   /** Searching every project: those with more results than are shown. */
   full: Set<string>;
   error: string | null;
+  /** Results as a tree of folders, not a list of files. Remembered. */
+  tree: boolean;
+  /** Folded files and folders, by row id. */
   collapsed: Set<string>;
   /** The result line last gone to: file id and index in its lines. */
   selected: { file: string; line: number } | null;
@@ -95,6 +123,7 @@ export interface PanelState {
 
 export const useSearchPanel = create<PanelState>(() => ({
   open: false,
+  width: savedWidth(),
   query: "",
   options: PLAIN,
   include: "",
@@ -112,6 +141,7 @@ export const useSearchPanel = create<PanelState>(() => ({
   missing: [],
   full: new Set(),
   error: null,
+  tree: savedTree(),
   collapsed: new Set(),
   selected: null,
   wantFocus: false,
@@ -166,6 +196,17 @@ useWindow.subscribe(restoreFolder);
 
 export function closePanel(): void {
   useSearchPanel.setState({ open: false });
+}
+
+export function setPanelWidth(px: number): void {
+  const width = clampWidth(px);
+  if (width === panel().width) return;
+  useSearchPanel.setState({ width });
+  try {
+    window.localStorage.setItem(WIDTH_KEY, String(width));
+  } catch {
+    /* kept for this window only */
+  }
 }
 
 /** Changes one of the fields and searches again shortly. */
@@ -277,8 +318,28 @@ export function toggleCollapsed(id: string): void {
   useSearchPanel.setState({ collapsed });
 }
 
-export function collapseAll(collapse: boolean): void {
-  useSearchPanel.setState({ collapsed: collapse ? new Set(panel().results.keys()) : new Set() });
+/** Whether every file (and in a tree every folder) is folded. */
+export function allFolded({ results, tree, collapsed }: Pick<PanelState, "results" | "tree" | "collapsed">): boolean {
+  return results.size > 0 && foldable(results, tree).every((id) => collapsed.has(id));
+}
+
+/** Folds everything, or unfolds it when it all is folded. */
+export function toggleFoldAll(): void {
+  const { results, tree } = panel();
+  useSearchPanel.setState({ collapsed: allFolded(panel()) ? new Set() : new Set(foldable(results, tree)) });
+}
+
+/** The results as a tree of folders, or as a list of files again. */
+export function toggleTree(): void {
+  const tree = !panel().tree;
+  // All folded stays all folded: the tree has folder rows the list has not.
+  const collapsed = allFolded(panel()) ? new Set(foldable(panel().results, tree)) : panel().collapsed;
+  useSearchPanel.setState({ tree, collapsed });
+  try {
+    window.localStorage.setItem(TREE_KEY, tree ? "1" : "0");
+  } catch {
+    /* kept for this window only */
+  }
 }
 
 /** Opens the file at that result's line, marks the line, and finds the text
@@ -333,22 +394,20 @@ export async function markHit(file: string, query: string, options: MatchOptions
   await findOnPage(query, options, marked ?? undefined);
 }
 
-/** Every result line in order, as [file id, index]. */
-function allLines(): [string, number][] {
-  const out: [string, number][] = [];
-  for (const [id, r] of panel().results) r.lines.forEach((_, i) => out.push([id, i]));
-  return out;
-}
-
 /** F4 and ⇧F4: the next or previous result, opening it. */
 export function stepResult(by: 1 | -1): void {
-  const lines = allLines();
+  const { results, tree, collapsed, selected } = panel();
+  // In the order the panel shows them.
+  const rows = allRows(results, tree);
+  const lines = rows.flatMap((r): [string, number][] => (r.kind === "line" ? [[r.id, r.index]] : []));
   if (!lines.length) return;
-  const { selected } = panel();
   const at = selected ? lines.findIndex(([f, l]) => f === selected.file && l === selected.line) : -1;
   const next = at < 0 ? (by === 1 ? 0 : lines.length - 1) : (at + by + lines.length) % lines.length;
   const [file, line] = lines[next]!;
-  if (panel().collapsed.has(file)) toggleCollapsed(file);
+  // Unfolds the file and the folders it is in, so the line can be seen.
+  const row = rows.find((r) => r.kind === "file" && r.id === file);
+  const around = row?.kind === "file" ? [file, ...row.parents] : [file];
+  if (around.some((id) => collapsed.has(id))) useSearchPanel.setState({ collapsed: new Set([...collapsed].filter((id) => !around.includes(id))) });
   void goTo(file, line);
 }
 

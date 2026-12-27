@@ -31,6 +31,16 @@ export const linksFeatures: Feature[] = [
     words: ["missing", "dead", "check", "anchor", "missing heading"],
   },
   {
+    id: "links-follow-moves",
+    area: "Links",
+    title: "Links follow a rename or move",
+    text: "After you rename or move a file or folder, Filemark lists the links in other documents that still point at the old place and asks before it changes them. Each link keeps its style: relative, from the top, without .md, or [[Name]]. A document with unsaved text is left alone. On the command line, file rename and file move list those links; add --update-links to change them at once.",
+    mouse: "Rename or drag a file in the sidebar, then click Update links. The same question follows a rename from the palette, and Undo.",
+    cli: ["links update"],
+    since: "0.1.2",
+    words: ["rename", "move", "update links", "fix links", "refactor", "broken after rename"],
+  },
+  {
     id: "backlinks",
     area: "Links",
     title: "Linked from",

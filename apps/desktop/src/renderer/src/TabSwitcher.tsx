@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileText } from "lucide-react";
+import { getHost } from "@/app/host";
 import { useLibrary } from "@/app/store";
+import { MENU_ROW } from "@/components/ui/menu-styles";
 import { cn } from "@/lib/utils";
+import { moveId, type AddressMove } from "../../shared/rekey";
 import { useGroups } from "./groupState";
 
 /**
@@ -12,6 +15,11 @@ import { useGroups } from "./groupState";
  */
 
 const used = new Map<string, string[]>();
+
+/** The order of use keeps files Filemark renamed or moved. */
+export function followTabUse(moves: AddressMove[]): void {
+  for (const [group, ids] of used) used.set(group, ids.map((id) => moveId(id, moves)));
+}
 
 /** Open tabs of the shown group, the one used last first. */
 export function tabsByUse(): string[] {
@@ -111,8 +119,11 @@ export function TabSwitcher() {
       >
         <div className="text-muted-foreground px-2 py-1 text-[11px]">{state.sticky ? "Tabs by last use: Enter shows one" : "Tabs by last use: let go of ⌃ to show one"}</div>
         {state.order.slice(0, 20).map((id, i) => {
-          const file = files[id];
+          // A page (Settings) is a tab too.
+          const page = getHost().pages?.tabOf(id);
+          const file = files[id] ?? (page && { name: page.name, path: "" });
           if (!file) return null;
+          const Icon = page?.Icon ?? FileText;
           return (
             <button
               key={id}
@@ -123,9 +134,9 @@ export function TabSwitcher() {
                 setState(null);
                 void useLibrary.getState().setActive(id);
               }}
-              className={cn("flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left text-[13px]", i === state.at ? "bg-accent text-accent-foreground" : "hover:bg-accent/60")}
+              className={cn(MENU_ROW, i === state.at ? "bg-accent text-accent-foreground" : "hover:bg-accent/60")}
             >
-              <FileText className="text-muted-foreground size-3.5 shrink-0" />
+              <Icon className="text-muted-foreground size-3.5 shrink-0" />
               <span className="truncate">{file.name}</span>
               <span className="text-muted-foreground ml-auto min-w-0 truncate text-[11px]">{dirOf(file.path)}</span>
             </button>

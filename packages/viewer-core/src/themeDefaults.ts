@@ -11,6 +11,12 @@
  */
 export type ThemeMode = "light" | "dark" | "sepia" | (string & {});
 
+/** The themes with a dark page: code, diagrams and links on them use light
+ *  colours. A stylesheet that needs the same names both. */
+export const DARK_THEMES: ReadonlySet<string> = new Set(["dark", "neon"]);
+
+export const isDarkTheme = (mode: ThemeMode | undefined): boolean => mode !== undefined && DARK_THEMES.has(mode);
+
 export interface ThemeSettings {
   mode: ThemeMode;
   fontSize: number;

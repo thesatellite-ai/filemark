@@ -6,6 +6,9 @@ import { UserError } from "../errors";
 import { resolveInFolder, walkFolder } from "../files";
 import { log } from "../log";
 import { foldersContaining, matchProject, projectsInside, realPath } from "../match";
+import { unsavedList } from "../edit/actions";
+import { settingsPath } from "../settingsFile";
+import { isSettingsFile, SETTINGS_FILE_ADDRESS } from "../../shared/settingsAddress";
 import type { AppState } from "../state";
 import type { AppWindow, WindowManager } from "../windows";
 import { appHandlers } from "./app";
@@ -15,6 +18,7 @@ import { filesHandlers } from "./files";
 import { findHandlers } from "./find";
 import { groupsHandlers } from "./groups";
 import { linksHandlers } from "./links";
+import { editHandlers } from "./edit";
 import type { CommandContext, Handlers, ProjectDescription } from "./handlers";
 
 export { addFolders, addProject, isFolder, openPath, projectWith, removeFolder, removeProject, renameProject } from "./core";
@@ -25,7 +29,7 @@ const SHOWN_CHECK_MS = 25;
 
 /** Everything the app can do, used by the CLI, the menu and the windows alike. */
 export class Commands implements CommandContext {
-  private readonly handlers: Handlers<CliRequest> = { ...coreHandlers, ...filesHandlers, ...appHandlers, ...groupsHandlers, ...contentHandlers, ...linksHandlers, ...findHandlers };
+  private readonly handlers: Handlers<CliRequest> = { ...coreHandlers, ...filesHandlers, ...appHandlers, ...groupsHandlers, ...contentHandlers, ...linksHandlers, ...findHandlers, ...editHandlers };
 
   constructor(
     readonly state: AppState,
@@ -65,6 +69,8 @@ export class Commands implements CommandContext {
 
   /** Deepest folder first; an open project wins when two have the same folder. */
   locate(path: string): { project: Project; address: FileAddress } {
+    const settings = this.settingsAt(path);
+    if (settings) return settings;
     const matches = foldersContaining(this.state.projects, path).filter((m) => m.relPath !== "");
     const best = matches[0];
     if (!best) {
@@ -75,6 +81,21 @@ export class Commands implements CommandContext {
     const equal = matches.filter((m) => realPath(m.folder.path) === root);
     const chosen = equal.find((m) => this.windows.isOpen(m.project.id)) ?? best;
     return { project: chosen.project, address: { folderId: chosen.folder.id, relPath: chosen.relPath } };
+  }
+
+  /**
+   * settings.jsonc is in no project: a window edits it. The one that holds its
+   * unsaved text, else the one in front, else any open one.
+   */
+  private settingsAt(path: string): { project: Project; address: FileAddress } | null {
+    const file = settingsPath(this.state.home);
+    if (path !== file && realPath(path) !== realPath(file)) return null;
+    const open = this.state.projects.filter((p) => this.windows.isOpen(p.id));
+    const front = this.windows.focused()?.projectId;
+    const project =
+      open.find((p) => unsavedList(this, p).some((u) => isSettingsFile(u.file))) ?? open.find((p) => p.id === front) ?? open[0];
+    if (!project) throw new UserError("not_open", `${file} is read and edited in a project window, and none is open. Open one: filemark project open NAME --background`);
+    return { project, address: SETTINGS_FILE_ADDRESS };
   }
 
   /**

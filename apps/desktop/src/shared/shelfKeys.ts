@@ -13,3 +13,7 @@ export const RECENT_KEY = "lib:recent";
 export const MOVED_KEY = "keysMovedSeen";
 /** Which files were read: see shared/unread.ts. */
 export const READ_KEY = "read";
+/** Folders made in Filemark, as ids, kept in the sidebar while empty. */
+export const KEPT_FOLDERS_KEY = "keptFolders";
+/** The sidebar lists every file, not only documents: true or absent. */
+export const SHOW_ALL_KEY = "showAllFiles";

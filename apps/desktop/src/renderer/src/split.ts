@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { canLeave } from "./editor/closeGuard";
 import { create } from "zustand";
 import type { ScrollStore, SplitParts, TabSource } from "@/app/host";
 import { settle } from "@/app/renderGuard";
@@ -7,7 +8,8 @@ import { fileId, MIN_PANE_SHARE, type FileAddress, type OpenTarget, type PaneSid
 import { applyTabOp, sameAddress, type TabOp, type Tabs } from "../../shared/tabOps";
 import type { Command } from "./commands";
 import { MENU_COMMANDS } from "../../shared/menuCommands";
-import { addressOf, saveSession, savedScroll, showTabs, shownTabs } from "./library";
+import { addressOfId, saveSession, savedScroll, showTabs, shownTabs } from "./library";
+import { isAppTab } from "../../shared/pages";
 import { SplitDivider } from "./SplitDivider";
 
 /**
@@ -188,7 +190,7 @@ export function closeSide(side: PaneSide): void {
 /** Tabs of the other pane whose folder left the project close, as on the
  *  active side; a pane left without tabs closes. */
 export function keepOtherTabs(files: Record<string, unknown>): void {
-  const gone = otherTabs().filter((t) => !files[fileId(t)]);
+  const gone = otherTabs().filter((t) => !files[fileId(t)] && !isAppTab(t));
   if (gone.length) changeOther(...gone.map((file): TabOp => ({ kind: "close", file })));
 }
 
@@ -202,11 +204,6 @@ function changeOther(...ops: TabOp[]): void {
   const scroll = Object.fromEntries(Object.entries(split.other.scroll).filter(([id]) => keep.has(id)));
   setSplit({ ...split, other: { ...next, scroll } });
 }
-
-const addressOfId = (id: string): FileAddress | null => {
-  const file = useLibrary.getState().files[id];
-  return file ? addressOf(file) : null;
-};
 
 /**
  * Shows a file in the other pane, made when there is none, and makes that
@@ -345,7 +342,8 @@ function useOtherTabs(): TabSource {
       active: pane.active && fileId(pane.active),
       marks: { pinned: pane.pinned.map(fileId), preview: pane.preview && fileId(pane.preview) },
       activate: show,
-      close: op((file) => ({ kind: "close", file })),
+      // A file with unsaved text that this side does not show too is asked about first.
+      close: (id: string) => void canLeave([id], "close", new Set(useLibrary.getState().openTabs)).then((ok) => ok && op((file) => ({ kind: "close", file }))(id)),
       keep: op((file) => ({ kind: "keep", file })),
     };
   }, [other]);

@@ -9,6 +9,9 @@ import { arm } from "@/app/renderGuard";
 import { fileId, type FileAddress, type FileChange, type FileEntry, type FolderSnapshot, type ProjectSession } from "../../shared/contract";
 import { tidyTabs, type Tabs } from "../../shared/tabOps";
 import { LABELS_KEY, MARKS_KEY } from "../../shared/shelfKeys";
+import { moveId, rekey, type AddressMove } from "../../shared/rekey";
+import { appTabAddress, appViewOfId, isAppTabId } from "../../shared/pages";
+import { isSettingsFile, SETTINGS_FILE_ADDRESS } from "../../shared/settingsAddress";
 import { bridge } from "./bridge";
 import { quietly } from "./closedTabs";
 import { useGroups } from "./groupState";
@@ -32,15 +35,51 @@ let labels: Record<string, string> = {};
 let saved: Pick<ProjectSession, "tabs" | "active"> = { tabs: [], active: null };
 let scroll: Record<string, number> = {};
 
+/**
+ * Open files whose removal Filemark made itself a moment ago, with when the
+ * watcher said so. Until `files-edited` tells where they went (or the wait
+ * ends) their tabs stay as they were, so a rename never shows "file is gone"
+ * for a moment, whichever news comes first.
+ */
+const leaving = new Map<string, number>();
+/** Ids `files-edited` already reported as trashed: their removal is final. */
+const trashed = new Map<string, number>();
+const LEAVING_MS = 2000;
+
+const fresh = (at: number | undefined): boolean => at !== undefined && Date.now() - at < LEAVING_MS;
+const isLeaving = (id: string): boolean => fresh(leaving.get(id));
+function wasTrashed(id: string): boolean {
+  for (const [gone, at] of trashed) if (fresh(at) && (id === gone || id.startsWith(`${gone}/`))) return true;
+  return false;
+}
+
 export { fileId };
 
 export function addressOf(file: LibraryFile): FileAddress {
   return { folderId: file.folderId ?? "", relPath: file.path };
 }
 
+/** The address of an open tab: a file, a page such as Settings, a compare tab, or settings.jsonc. */
+export function addressOfId(id: string): FileAddress | null {
+  if (appViewOfId(id)) return appTabAddress(id);
+  if (id === fileId(SETTINGS_FILE_ADDRESS)) return SETTINGS_FILE_ADDRESS;
+  const file = useLibrary.getState().files[id];
+  return file ? addressOf(file) : null;
+}
+
+/** A tab that can show: a file the library has, or one of the app's own tabs. */
+const isTab = (files: Record<string, LibraryFile>, id: string): boolean => files[id] !== undefined || isAppTabId(id);
+
 /** Every file the folders hold right now. */
 export function* filesOnDisk(): Iterable<FileEntry> {
   for (const { files } of snapshots.values()) yield* files;
+}
+
+/** Folders with nothing shown in them, per project folder: the sidebar still shows them. */
+export function emptyFoldersNow(): Record<string, readonly string[]> {
+  const out: Record<string, readonly string[]> = {};
+  for (const [id, { emptyFolders }] of snapshots) if (emptyFolders?.length) out[id] = emptyFolders;
+  return out;
 }
 
 function takeSnapshots(list: FolderSnapshot[]): void {
@@ -81,7 +120,8 @@ function buildFiles(prev: Record<string, LibraryFile>, open: FileAddress[]): Rec
     for (const entry of files) {
       const id = fileId(entry);
       const ext = fileExt(entry.name);
-      if (!isSupported(ext) || (!isFormatEnabled(settings, ext) && !openIds.has(id))) continue;
+      // Main sends other files only while "show all files" is on; they open as text.
+      if (isSupported(ext) && !isFormatEnabled(settings, ext) && !openIds.has(id)) continue;
       const old = prev[id];
       out[id] =
         old && !old.missing && old.size === entry.size
@@ -91,8 +131,14 @@ function buildFiles(prev: Record<string, LibraryFile>, open: FileAddress[]): Rec
   }
   for (const address of open) {
     const id = fileId(address);
+    // settings.jsonc is in no folder of the project, so no snapshot has it.
+    if (isSettingsFile(address)) {
+      out[id] ??= prev[id] ?? newFile(address, 0);
+      continue;
+    }
     if (out[id] || !snapshots.has(address.folderId)) continue;
-    out[id] = { ...marks[id], ...(prev[id] ?? newFile(address, 0)), missing: true };
+    const held = prev[id];
+    out[id] = held && isLeaving(id) ? held : { ...marks[id], ...(held ?? newFile(address, 0)), missing: true };
   }
   return out;
 }
@@ -100,6 +146,19 @@ function buildFiles(prev: Record<string, LibraryFile>, open: FileAddress[]): Rec
 function newFile({ folderId, relPath }: FileAddress, size: number): LibraryFile {
   const name = relPath.slice(relPath.lastIndexOf("/") + 1);
   return { id: fileId({ folderId, relPath }), name, ext: fileExt(name), path: relPath, folderId, size };
+}
+
+/**
+ * A file gone from disk, known to the window again so a tab can show it (its
+ * unsaved text, say). It stays while it is a tab, like any open file that went.
+ * False when its folder is not in the project.
+ */
+export function knowGoneFile(address: FileAddress): boolean {
+  const id = fileId(address);
+  if (useLibrary.getState().files[id]) return true;
+  if (!snapshots.has(address.folderId)) return false;
+  useLibrary.setState((s) => ({ files: { ...s.files, [id]: { ...marks[id], ...newFile(address, 0), missing: true } } }));
+  return true;
 }
 
 /** Loads the session the store will hydrate from. */
@@ -167,20 +226,23 @@ export function applySnapshots(list: FolderSnapshot[], opts: { all: boolean; cha
     }
   }
   takeSnapshots(list);
+  holdLeaving(opts.changes ?? []);
 
   const state = useLibrary.getState();
   const open = state.openTabs.flatMap((id) => (state.files[id] ? [addressOf(state.files[id])] : []));
   const files = buildFiles(state.files, open);
-  const openTabs = state.openTabs.filter((id) => files[id]);
+  const openTabs = state.openTabs.filter((id) => isTab(files, id));
   const fileRevs = { ...state.fileRevs };
   for (const change of opts.changes ?? []) {
     const id = fileId(change);
     // The kept text is old now. Search reads the file again without it.
     if (files[id]?.content !== undefined) files[id] = { ...files[id], content: undefined };
+    // A file Filemark moved is the same text under another name: nothing to read again.
+    if (change.own && change.type !== "changed") continue;
     if (openTabs.includes(id) || otherTabIds().includes(id)) fileRevs[id] = (fileRevs[id] ?? 0) + 1;
   }
   const active = state.activeFileId;
-  const closed = active !== null && !files[active];
+  const closed = active !== null && !isTab(files, active);
   useLibrary.setState({
     folders: buildFolders(),
     files,
@@ -190,6 +252,138 @@ export function applySnapshots(list: FolderSnapshot[], opts: { all: boolean; cha
   });
   keepOtherTabs(files);
   collapseNewFolders(files);
+}
+
+/** Notes removals Filemark made; once the wait ends the list is applied again,
+ *  so a file nobody said moved shows as gone after all. */
+function holdLeaving(changes: readonly FileChange[]): void {
+  for (const [id, at] of leaving) if (!fresh(at)) leaving.delete(id);
+  for (const [id, at] of trashed) if (!fresh(at)) trashed.delete(id);
+  const held = changes.filter((ch) => ch.type === "removed" && ch.own && !wasTrashed(fileId(ch)));
+  if (held.length === 0) return;
+  for (const change of held) leaving.set(fileId(change), Date.now());
+  window.setTimeout(() => applySnapshots([], { all: false }), LEAVING_MS + 50);
+}
+
+/** Splits an id into its address; folder ids hold no ":". */
+function addressOfMoved(id: string): FileAddress {
+  const at = id.indexOf(":");
+  return { folderId: id.slice(0, at), relPath: id.slice(at + 1) };
+}
+const nameOf = (relPath: string): string => relPath.slice(relPath.lastIndexOf("/") + 1);
+
+/** The folders' lists as they are after the moves, before the watcher says so. */
+function moveSnapshots(moves: AddressMove[]): void {
+  const arriving = new Map<string, FileEntry[]>();
+  for (const [folderId, snapshot] of snapshots) {
+    const files: FileEntry[] = [];
+    for (const entry of snapshot.files) {
+      const next = moveId(fileId(entry), moves);
+      if (next === fileId(entry)) {
+        files.push(entry);
+        continue;
+      }
+      const address = addressOfMoved(next);
+      arriving.set(address.folderId, [...(arriving.get(address.folderId) ?? []), { ...entry, ...address, name: nameOf(address.relPath) }]);
+    }
+    const emptyFolders = snapshot.emptyFolders?.flatMap((relPath) => {
+      const next = addressOfMoved(moveId(`${folderId}:${relPath}`, moves));
+      return next.folderId === folderId ? [next.relPath] : [];
+    });
+    snapshots.set(folderId, { ...snapshot, files, ...(emptyFolders && { emptyFolders }) });
+  }
+  for (const [folderId, list] of arriving) {
+    const snapshot = snapshots.get(folderId);
+    if (!snapshot) continue;
+    const ids = new Set(list.map(fileId));
+    snapshots.set(folderId, { ...snapshot, files: [...snapshot.files.filter((f) => !ids.has(fileId(f))), ...list] });
+  }
+}
+
+/** The library's files under their new ids; what moved wins over an entry the
+ *  watcher already added under the new name, but takes its size. */
+function moveFiles(prev: Record<string, LibraryFile>, moves: AddressMove[]): Record<string, LibraryFile> {
+  const out: Record<string, LibraryFile> = {};
+  const moved: [string, LibraryFile][] = [];
+  for (const [id, file] of Object.entries(prev)) {
+    const next = moveId(id, moves);
+    if (next === id) out[id] = file;
+    else moved.push([next, file]);
+  }
+  for (const [id, file] of moved) {
+    const { folderId, relPath } = addressOfMoved(id);
+    const name = nameOf(relPath);
+    out[id] = { ...file, ...(out[id] && { size: out[id].size }), id, folderId, path: relPath, name, ext: fileExt(name), missing: undefined };
+  }
+  return out;
+}
+
+/**
+ * Filemark renamed or moved files or folders: the folders' lists, stars,
+ * scroll, the session and the shown tabs take the new addresses in one step.
+ * `others` moves the rest of the window first (the other pane, history, the
+ * editor), so nothing that watches the tabs sees an old id leave.
+ */
+export function followMoves(moves: AddressMove[], others: () => void): void {
+  for (const id of [...leaving.keys()]) if (moveId(id, moves) !== id) leaving.delete(id);
+  moveSnapshots(moves);
+  marks = rekey(marks, moves);
+  scroll = rekey(scroll, moves);
+  saved = rekey(saved, moves);
+  const state = useLibrary.getState();
+  const ids = (list: readonly string[]): string[] => [...new Set(list.map((id) => moveId(id, moves)))];
+  const one = (id: string | null): string | null => id && moveId(id, moves);
+  const groups = useGroups.getState();
+  showing = true;
+  try {
+    others();
+    useGroups.setState({ groups: rekey(groups.groups, moves), pinned: ids(groups.pinned), preview: one(groups.preview) });
+    quietly(() =>
+      useLibrary.setState({
+        files: moveFiles(state.files, moves),
+        openTabs: ids(state.openTabs),
+        activeFileId: one(state.activeFileId),
+        recentIds: ids(state.recentIds),
+        fileRevs: rekey(state.fileRevs, moves),
+        scrollTarget: rekey(state.scrollTarget, moves),
+        skippedFile: rekey(state.skippedFile, moves),
+        liveSourceId: one(state.liveSourceId),
+      }),
+    );
+  } finally {
+    showing = false;
+  }
+  moveCollapsed(moves);
+  tidyShownTabs();
+  void saveSession();
+}
+
+/** Open and closed folders in the sidebar are kept by path: a renamed folder keeps its state. */
+function moveCollapsed(moves: AddressMove[]): void {
+  const { sidebarTreeCollapsed, sidebarSections, setSidebarCollapseState } = useLibrary.getState();
+  const next: Record<string, boolean> = { ...sidebarTreeCollapsed };
+  let changed = false;
+  // The moved folder's state wins over one the watcher's news already gave the new path.
+  for (const [dir, shut] of Object.entries(sidebarTreeCollapsed)) {
+    const move = moves.find((m) => m.folder && m.from.folderId === m.to.folderId && (dir === m.from.relPath || dir.startsWith(`${m.from.relPath}/`)));
+    if (!move) continue;
+    delete next[dir];
+    next[move.to.relPath + dir.slice(move.from.relPath.length)] = shut;
+    changed = true;
+  }
+  if (changed) setSidebarCollapseState(sidebarSections, next);
+}
+
+/** Filemark trashed these: a tab held while the news came shows as gone now. */
+export function followTrash(ids: readonly string[]): void {
+  for (const id of ids) trashed.set(id, Date.now());
+  let held = false;
+  for (const id of [...leaving.keys()]) {
+    if (!wasTrashed(id)) continue;
+    leaving.delete(id);
+    held = true;
+  }
+  if (held) applySnapshots([], { all: false });
 }
 
 /** Folders seen for the first time start closed, as in the extension. */
@@ -218,9 +412,12 @@ const marksOf = ({ pinned, preview }: Pick<Tabs, "pinned" | "preview">): { pinne
 
 /** The open tabs as addresses. */
 export function shownTabs(): Tabs {
-  const { openTabs, activeFileId, files } = useLibrary.getState();
+  const { openTabs, activeFileId } = useLibrary.getState();
   const { pinned, preview } = useGroups.getState();
-  const address = (id: string): FileAddress[] => (files[id] ? [addressOf(files[id])] : []);
+  const address = (id: string): FileAddress[] => {
+    const tab = addressOfId(id);
+    return tab ? [tab] : [];
+  };
   const one = (id: string | null): FileAddress | null => (id ? (address(id)[0] ?? null) : null);
   return { tabs: openTabs.flatMap(address), active: one(activeFileId), pinned: pinned.flatMap(address), preview: one(preview) };
 }
@@ -261,12 +458,12 @@ let showing = false;
 function showTabsNow(next: Tabs, opts: { scroll?: Record<string, number>; remember: boolean }): void {
   const state = useLibrary.getState();
   const files = buildFiles(state.files, next.tabs);
-  const openTabs = [...new Set(next.tabs.map(fileId))].filter((id) => files[id]);
+  const openTabs = [...new Set(next.tabs.map(fileId))].filter((id) => isTab(files, id));
   const wanted = next.active && fileId(next.active);
-  const activeFileId = wanted && files[wanted] ? wanted : null;
+  const activeFileId = wanted && isTab(files, wanted) ? wanted : null;
   if (opts.scroll) scroll = { ...opts.scroll };
   // The guard skips a file that froze the window, as when a tab is clicked.
-  if (activeFileId && activeFileId !== state.activeFileId) void arm(activeFileId, files[activeFileId]!.name);
+  if (activeFileId && activeFileId !== state.activeFileId && files[activeFileId]) void arm(activeFileId, files[activeFileId].name);
   const apply = (): void => useLibrary.setState({ files, openTabs, activeFileId });
   if (opts.remember) apply();
   else quietly(apply);

@@ -8,11 +8,11 @@
  *   1. the doc's end-marker text is visible,
  *   2. the main thread still answers (a setTimeout(0) round-trip) after the
  *      highlighter has had time to chew on the trigger fences,
- *   3. every `go freeze` block settled to the plain fallback and the
- *      `go colour` block is coloured.
+ *   3. every `go freeze` and `go colour` block is coloured (with shiki before
+ *      4.8.2 the `go freeze` ones ran past their deadline and stayed plain).
  * Before e477dfe the renderer is stuck inside one regex exec, so 1 or 2 times out.
  *
- * Usage (inside mcr.microsoft.com/playwright:v1.64.0-noble, see Taskfile
+ * Usage (inside mcr.microsoft.com/playwright:v1.66.1-noble, see Taskfile
  * `smoke:highlight-freeze`): node smoke.mjs <unpacked-ext-dir> <regression.md>
  * Exit 0 = pass, 1 = fail. Prints one JSON line with timings.
  */
@@ -96,10 +96,9 @@ try {
     "block inspection",
   );
   result.blocks = blocks.map((b) => (b.plain ? "plain" : b.coloured ? "coloured" : "pending"));
-  const plain = blocks.filter((b) => b.plain).length;
   const coloured = blocks.filter((b) => b.coloured).length;
-  if (plain !== freezeCount || coloured < 1) {
-    throw new Error(`expected ${freezeCount} plain + >=1 coloured blocks, got ${plain} plain, ${coloured} coloured`);
+  if (coloured !== blocks.length || coloured <= freezeCount) {
+    throw new Error(`expected all blocks coloured, more than ${freezeCount}, got ${coloured} of ${blocks.length}`);
   }
   result.step = "done";
   result.pass = true;

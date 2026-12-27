@@ -11,6 +11,8 @@
  *   document.documentElement.setAttribute("data-theme", "neon");
  *
  * Feel free to copy this file as a starting point for your own theme.
+ * A theme with a dark page, like this one, is also named in DARK_THEMES
+ * (@filemark/core), so code and diagrams get light colours.
  * Override ONLY the variables that differ from the default — the rest
  * cascade from shadcn defaults + filemark fallbacks in
  * @filemark/mdx/styles.css.

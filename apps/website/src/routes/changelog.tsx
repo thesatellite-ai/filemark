@@ -46,6 +46,18 @@ interface Release {
 // from the repo's RELEASES.md (or GitHub API) at build time.
 const RELEASES: Release[] = [
   {
+    version: "0.1.17",
+    date: "2026-12-27",
+    tag: "Drop several files",
+    notes: [
+      "Fixed: dropping two or more files at once opened only the first one. Each file now gets its own tab, and two files with the same name no longer mix up",
+      "Tasks are collected from every file of a folder, and GitHub alerts such as > [!NOTE] show as callouts",
+      "ER diagrams show relations that were missing before",
+      "Code, diagrams and links use dark colours on the neon theme",
+      "Libraries upgraded, among them Mermaid 12",
+    ],
+  },
+  {
     version: "0.1.16",
     date: "2026-11-14",
     tag: "Never stuck on a frozen file",

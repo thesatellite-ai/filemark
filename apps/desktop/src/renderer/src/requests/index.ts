@@ -5,9 +5,10 @@ import { coreRequests } from "./core";
 import { findRequests } from "./find";
 import { groupsRequests } from "./groups";
 import { linksRequests } from "./links";
+import { editRequests } from "./edit";
 import { RequestError, type Handlers } from "./handlers";
 
-const handlers: Handlers<WindowRequest> = { ...coreRequests, ...groupsRequests, ...contentRequests, ...findRequests, ...linksRequests };
+const handlers: Handlers<WindowRequest> = { ...coreRequests, ...groupsRequests, ...contentRequests, ...findRequests, ...linksRequests, ...editRequests };
 
 /** Answers a question from the main process; see `request` in the contract. */
 export async function answerRequest(id: number, request: WindowRequest): Promise<void> {

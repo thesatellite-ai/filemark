@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { SCROLL_CLAIM_EVENT } from "@filemark/core";
+import { drawBlocksTo, SCROLL_CLAIM_EVENT } from "@filemark/core";
 import { MDXViewer } from "@filemark/mdx";
 import { cn } from "@/lib/utils";
 import { attachSide, setScrollTogether, sideChangedFile } from "./scrollTogether";
@@ -16,6 +16,7 @@ import { TopBar } from "./TopBar";
 import { Sidebar } from "./Sidebar";
 import { SidebarResizer } from "./SidebarResizer";
 import { Viewer } from "./Viewer";
+import { HostEditorPane } from "./HostEditorPane";
 import { DocumentGuard } from "./DocumentBoundary";
 import { PartBoundary } from "./PartBoundary";
 import { endTabDrag, useTabDrag } from "./tabDrag";
@@ -157,8 +158,10 @@ export function Shell() {
     measure();
     return () => observer.disconnect();
   }, [hasSplit, splitParts]);
+  const droppedSeveral = useShellUi((s) => s.droppedSeveral);
   const bareJson =
     !titleBar &&
+    !droppedSeveral &&
     settings.json.bareView &&
     (activeFileExt === "json" || activeFileExt === "jsonc");
   // App chrome is hidden by fullscreen OR bare JSON view.
@@ -434,6 +437,11 @@ function Pane({
   const view = active || !split ? setting : split.otherView;
   // A side that cannot be drawn closes; a single pane closes its tab.
   const close = split ? () => host.split!.close(side) : activeId ? () => void useLibrary.getState().closeTab(activeId) : undefined;
+  // The host never changes while the page runs, so the hook is always or never called.
+  const editing = host.editor?.useEditing(fileId, side) ?? false;
+  const HostEditor = host.editor?.Editor;
+  // A page of the host (Settings, Help) in place of a document.
+  const HostPage = fileId && host.pages?.tabOf(fileId) ? host.pages.View : undefined;
   return (
     <PartBoundary
       name={split ? `The ${side} side` : "The document area"}
@@ -443,9 +451,10 @@ function Pane({
     >
       {!hideChrome && <PaneTabStrip active={active} />}
       {active && <SkippedFileBanner />}
-      {!hideChrome && active && <RevisionBar />}
+      {!hideChrome && active && !HostPage && <RevisionBar />}
       {HostDocumentBar &&
         !hideChrome &&
+        !HostPage &&
         (active ? (
           <HostDocumentBar fileId={fileId} box={split ? box : undefined} />
         ) : (
@@ -456,9 +465,15 @@ function Pane({
         ))}
       {split?.otherHidden && active && <HiddenSideNote side={side === "left" ? "right" : "left"} fileId={split.otherFile} />}
       <RevisionMainArea active={active}>
-        <ViewerScroll scroll={scroll} side={side} active={active} onBox={setBox} measured={host.split !== undefined} hidden={hidden}>
-          <PaneDocument fileId={fileId} active={active} view={view} />
-        </ViewerScroll>
+        {HostPage && fileId ? (
+          <HostPage id={fileId} active={active} />
+        ) : editing && fileId && HostEditor ? (
+          <HostEditorPane fileId={fileId} side={side} active={active} />
+        ) : (
+          <ViewerScroll scroll={scroll} side={side} active={active} onBox={setBox} measured={host.split !== undefined} hidden={hidden}>
+            <PaneDocument fileId={fileId} active={active} view={view} />
+          </ViewerScroll>
+        )}
         {children}
       </RevisionMainArea>
       {HostViewerOverlay && active && <HostViewerOverlay />}
@@ -730,6 +745,9 @@ function ViewerScroll({
     const el = containerRef.current;
     if (!el) return;
     if (target === 0 && lastTopRef.current === 0) return;
+    // A long document lays out its blocks only near the screen: the ones
+    // above the place are drawn first, so it shows the same text as before.
+    drawBlocksTo(el, target);
     el.scrollTop = target;
     lastTopRef.current = target;
     if (target === 0) return;

@@ -2,14 +2,11 @@ import type { ReactNode } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { PartBoundary } from "@/app/shell/PartBoundary";
-import { OptionsPanel } from "@/options/OptionsApp";
 import { CommandPalette } from "./CommandPalette";
-import { HelpPage } from "./HelpPage";
 import { NewProject } from "./NewProject";
-import { BROWSER_ONLY } from "./settingsSections";
 import { useWindow } from "./windowState";
 
-/** The palette, settings, help and the new project form, in any window. */
+/** The palette and the new project form, in any window. Settings and Help are tabs (pages.tsx). */
 export function Overlays() {
   const overlay = useWindow((s) => s.overlay);
   switch (overlay?.kind) {
@@ -23,18 +20,6 @@ export function Overlays() {
       return (
         <Layer title="New project" className="block p-0 sm:max-w-md">
           <NewProject />
-        </Layer>
-      );
-    case "settings":
-      return (
-        <Layer title="Settings" className="block h-[min(80vh,640px)] overflow-y-auto p-0 sm:max-w-3xl">
-          <OptionsPanel key={`${overlay.section}:${overlay.shortcut}`} hidden={BROWSER_ONLY} initial={overlay.section} capture={overlay.shortcut} />
-        </Layer>
-      );
-    case "help":
-      return (
-        <Layer title="Filemark help" className="flex h-[min(88vh,860px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
-          <HelpPage topic={overlay.topic} />
         </Layer>
       );
     default:

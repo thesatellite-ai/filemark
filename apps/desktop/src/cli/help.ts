@@ -1,4 +1,4 @@
-import type { CommandSpec } from "./spec";
+import type { CommandSpec, Runs } from "./spec";
 
 /** Options every command takes. */
 export const COMMON_OPTIONS = {
@@ -20,6 +20,19 @@ export interface CommandData {
   output: string;
   errors: string[];
   examples: string[];
+  /** What it needs from the app (reads, window or starts), and options that make it start Filemark. */
+  runs: Runs;
+  startsWith: string[];
+  /** What it does while Filemark is closed, in a sentence. */
+  whenClosed: string;
+}
+
+/** What a command does while Filemark is closed. Also in the skill's reference. */
+export function whenClosed(spec: Pick<CommandSpec, "runs" | "startsWith">): string {
+  const showing = spec.startsWith?.length ? ` With ${spec.startsWith.map((o) => `--${o}`).join(" or ")} it starts Filemark.` : "";
+  if (spec.runs === "reads") return `Reads the stored files; never starts Filemark.${showing}`;
+  if (spec.runs === "window") return "Needs a live window: fails with not_running (exit 1); start Filemark with: filemark app start.";
+  return "Starts Filemark, in the background, when it is not running.";
 }
 
 /** Commands of one word come first under "Basics"; the rest by their first word. */
@@ -49,6 +62,9 @@ export function commandData(spec: CommandSpec): CommandData {
     output: spec.output,
     errors: spec.errors ?? [],
     examples: spec.examples,
+    runs: spec.runs,
+    startsWith: spec.startsWith ?? [],
+    whenClosed: whenClosed(spec),
   };
 }
 
@@ -62,7 +78,7 @@ export function overview(specs: readonly CommandSpec[]): string {
   for (const spec of specs) areas.set(areaOf(spec.name), [...(areas.get(areaOf(spec.name)) ?? []), spec]);
   const width = Math.max(...specs.map((s) => s.name.length)) + 2;
   return [
-    "Filemark: read your projects' documents.",
+    "Filemark: read and edit your projects' documents.",
     "",
     "Usage: filemark COMMAND [options]",
     "",
@@ -95,6 +111,9 @@ export function commandHelp(spec: CommandSpec): string {
     "Options:",
     ...table(opts),
     ...(d.details.length ? ["", ...d.details.map((line) => `  ${line}`)] : []),
+    "",
+    "With Filemark closed:",
+    `  ${d.whenClosed}`,
     "",
     "Prints:",
     `  ${d.output}`,

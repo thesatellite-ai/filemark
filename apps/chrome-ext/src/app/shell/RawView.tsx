@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { highlightCode } from "@filemark/mdx";
+import { isDarkTheme } from "@filemark/core";
 import { useLibrary } from "../store";
 import { Copy, WrapText } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,7 @@ export function RawView({
   ext: string;
 }) {
   const theme = useLibrary((s) => s.theme);
-  const isDark = theme.mode === "dark";
+  const isDark = isDarkTheme(theme.mode);
   const [html, setHtml] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [wrap, setWrap] = useState(false);

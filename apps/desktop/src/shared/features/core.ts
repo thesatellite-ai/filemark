@@ -76,6 +76,15 @@ export const coreFeatures: Feature[] = [
     words: ["status", "label"],
   },
   {
+    id: "reads-without-starting",
+    area: "Command line",
+    title: "Reading commands leave Filemark closed",
+    text: "With Filemark closed, the command line answers reading commands (projects, tabs, files, search, tasks, settings) from what Filemark stored, and does not start it. Commands that show or change something start it; filemark app start starts it on purpose.",
+    cli: ["app start"],
+    since: "0.1.2",
+    words: ["quit", "closed", "script", "background", "loop"],
+  },
+  {
     id: "files-from-command-line",
     area: "Command line",
     title: "Files from the terminal",

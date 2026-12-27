@@ -23,7 +23,11 @@ import {
   tabsOf,
 } from "../tabGroups";
 import { quote } from "./core";
+import { unsavedList } from "../edit/actions";
 import type { CommandContext, Handlers } from "./handlers";
+import { appTabAddress, appViewName, appViewOfId, isAppTab } from "../../shared/pages";
+import { isSettingsFile } from "../../shared/settingsAddress";
+import { SETTINGS_FILE, settingsPath } from "../settingsFile";
 
 /** One line per group, as the command line and the window list them. */
 export interface GroupInfo {
@@ -50,8 +54,14 @@ export interface TabInfo {
   preview: boolean;
 }
 
-/** A line of `tab list`: also says which group and which side it is in. */
-export interface ListedTab extends TabInfo {
+/**
+ * A line of `tab list`: also says which group and which side it is in. A tab
+ * that is no project file (Help, Settings, Keyboard shortcuts, settings.jsonc)
+ * has its name in `page`; its path is null, or settings.jsonc's own path.
+ */
+export interface ListedTab extends Omit<TabInfo, "path"> {
+  path: string | null;
+  page: string | null;
   group: string;
   /** The side these tabs are on; null while the group shows one side. */
   side: "left" | "right" | null;
@@ -68,8 +78,10 @@ export interface TabsData {
 
 const sessionOf = (ctx: CommandContext, project: Project): ProjectSession => ctx.state.session(project.id).value;
 
+// Counts the files, the tabs "group show" lists; Settings, Help and settings.jsonc are not project files.
 function info(s: ProjectSession, g: TabGroup): GroupInfo {
-  return { id: g.id, name: g.name, number: s.groups.indexOf(g) + 1, locked: g.locked, shown: g.id === s.group, tabs: tabsOf(s, g).tabs.length };
+  const files = tabsOf(s, g).tabs.filter((t) => !isAppTab(t));
+  return { id: g.id, name: g.name, number: s.groups.indexOf(g) + 1, locked: g.locked, shown: g.id === s.group, tabs: files.length };
 }
 
 export function groupsData(ctx: CommandContext, project: Project): GroupsData {
@@ -92,6 +104,22 @@ function tabsData(ctx: CommandContext, project: Project, g: TabGroup): TabsData 
   };
 }
 
+/**
+ * Closes tabs and names the closed ones that hold unsaved text. Closing a tab
+ * does not ask: that text stays kept, and comes back when the file is opened.
+ */
+async function closeTabs(ctx: CommandContext, project: Project, g: TabGroup, change: TabOp): Promise<string[]> {
+  const s = sessionOf(ctx, project);
+  const before = tabsOf(s, g).tabs;
+  // What is left, worked out here: an open window applies the change itself.
+  const after = changeTabs(s, g, change).tabs;
+  await changeGroupTabs(ctx, project, g, change, true);
+  const kept = new Set(unsavedList(ctx, project).map((u) => fileId(u.file)));
+  return before
+    .filter((t) => kept.has(fileId(t)) && !after.some((a) => sameAddress(a, t)))
+    .flatMap((t) => ctx.pathOf(project, t) ?? []);
+}
+
 /** Stores the change and tells the open window. */
 function changed(ctx: CommandContext, project: Project, switched: boolean): void {
   const file = ctx.state.session(project.id);
@@ -112,6 +140,9 @@ export function showGroup(ctx: CommandContext, project: Project, key: string): {
 
 /** A file of this project, or of the one that holds it when no project is named. */
 function fileOf(ctx: CommandContext, path: string, projectKey?: string): { project: Project; address: FileAddress } {
+  // The window names a page tab (Settings) or a compare tab by its id, which is no path.
+  const app = projectKey === undefined || !appViewOfId(path) ? null : appTabAddress(path);
+  if (app) return { project: ctx.find(projectKey!), address: app };
   if (projectKey === undefined) return ctx.locate(path);
   const project = ctx.find(projectKey);
   const match = foldersContaining([project], path).find((m) => m.relPath !== "");
@@ -260,7 +291,14 @@ export const groupsHandlers: Handlers<GroupRequest> = {
     const g = r.group === undefined ? shownGroup(s) : findGroup(s, r.group);
     // The tabs of a group are those of its active side.
     const side = (g.id === s.group ? s.split : g.split)?.side ?? null;
-    return tabsData(ctx, project, g).tabs.map((t) => ({ ...t, group: g.name, side }));
+    const { tabs, active, pinned, preview } = tabsOf(s, g);
+    return tabs.flatMap((t): ListedTab[] => {
+      const page = appViewName(fileId(t));
+      const named = page ? { path: null, page } : isSettingsFile(t) ? { path: settingsPath(ctx.state.home), page: SETTINGS_FILE } : { path: ctx.pathOf(project, t), page: null };
+      // A file of a folder that left the project has no path any more, as in tabsData.
+      if (named.path === null && named.page === null) return [];
+      return [{ ...named, active: sameAddress(t, active), pinned: pinned.some((p) => sameAddress(p, t)), preview: sameAddress(preview, t), group: g.name, side }];
+    });
   },
 
   async "tab.show"(r, ctx) {
@@ -288,16 +326,16 @@ export const groupsHandlers: Handlers<GroupRequest> = {
     const { project, address } = fileOf(ctx, r.path, r.project);
     const s = sessionOf(ctx, project);
     if (!s.tabs.some((t) => sameAddress(t, address))) throw new UserError("not_found", `No open tab for ${r.path} in project "${project.name}".`);
-    await changeGroupTabs(ctx, project, shownGroup(s), { kind: "close", file: address }, true);
-    return { ...tabsData(ctx, project, shownGroup(s)), path: r.path };
+    const unsavedKept = await closeTabs(ctx, project, shownGroup(s), { kind: "close", file: address });
+    return { ...tabsData(ctx, project, shownGroup(s)), path: r.path, unsavedKept };
   },
 
   async "tab.close.others"(r, ctx) {
     const project = ctx.find(r.project);
     const keep = r.keep === undefined ? null : fileOf(ctx, r.keep, project.id).address;
     const g = shownGroup(sessionOf(ctx, project));
-    await changeGroupTabs(ctx, project, g, { kind: "close-others", file: keep }, true);
-    return tabsData(ctx, project, g);
+    const unsavedKept = await closeTabs(ctx, project, g, { kind: "close-others", file: keep });
+    return { ...tabsData(ctx, project, g), unsavedKept };
   },
 
   async "tab.close.right"(r, ctx) {
@@ -305,15 +343,15 @@ export const groupsHandlers: Handlers<GroupRequest> = {
     const s = sessionOf(ctx, project);
     const from = r.from === undefined ? s.active : fileOf(ctx, r.from, project.id).address;
     if (!from) throw new UserError("not_found", `No tab is shown in project "${project.name}".`);
-    await changeGroupTabs(ctx, project, shownGroup(s), { kind: "close-right", file: from }, true);
-    return tabsData(ctx, project, shownGroup(s));
+    const unsavedKept = await closeTabs(ctx, project, shownGroup(s), { kind: "close-right", file: from });
+    return { ...tabsData(ctx, project, shownGroup(s)), unsavedKept };
   },
 
   async "tab.close.all"(r, ctx) {
     const project = ctx.find(r.project);
     const g = shownGroup(sessionOf(ctx, project));
-    await changeGroupTabs(ctx, project, g, { kind: "close-all" }, true);
-    return tabsData(ctx, project, g);
+    const unsavedKept = await closeTabs(ctx, project, g, { kind: "close-all" });
+    return { ...tabsData(ctx, project, g), unsavedKept };
   },
 
   async "tab.reopen"(r, ctx) {

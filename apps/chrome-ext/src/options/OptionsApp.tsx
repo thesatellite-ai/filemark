@@ -15,6 +15,7 @@ import {
   Keyboard,
   LifeBuoy,
   PanelLeft,
+  PencilLine,
   Plus,
   RotateCcw,
   Settings as SettingsIcon,
@@ -27,6 +28,7 @@ import {
   useSettings,
   DEFAULT_SETTINGS,
   ALL_SHORTCUTS,
+  shortcutsHere,
   ALL_FORMATS,
   JSON_THEMES,
   getShortcutCode,
@@ -71,6 +73,7 @@ export type SectionId =
   | "remote"
   | "siterules"
   | "json"
+  | "editor"
   | "shortcuts"
   | "help"
   | "recovery"
@@ -82,6 +85,8 @@ export const SETTINGS_SECTIONS: { id: SectionId; label: string; icon: typeof Fil
   { id: "remote", label: "Remote URLs", icon: Globe },
   { id: "siterules", label: "Site rules", icon: Ban },
   { id: "json", label: "JSON viewer", icon: FileJson },
+  // Only where the host has an editor.
+  { id: "editor", label: "Editor", icon: PencilLine },
   { id: "shortcuts", label: "Shortcuts", icon: Keyboard },
   { id: "help", label: "Help & support", icon: HelpCircle },
   { id: "recovery", label: "Recovery", icon: LifeBuoy },
@@ -135,6 +140,8 @@ export function OptionsPanel({
   capture?: ShortcutId;
 }) {
   const [active, setActive] = useState<SectionId>(initial);
+  const EditorSection = getHost().editor?.Settings;
+  const SettingsFile = getHost().SettingsFile;
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 md:flex-row md:gap-8 md:py-10">
       {/* Left nav — full-width horizontal scroll strip on mobile, vertical
@@ -151,8 +158,9 @@ export function OptionsPanel({
             </div>
           </div>
         </div>
+        {SettingsFile && <div className="-mt-2 mb-4 px-2"><SettingsFile /></div>}
         <div className="-mx-1 flex gap-1 overflow-x-auto px-1 [scrollbar-width:none] md:mx-0 md:block md:space-y-0.5 md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden">
-          {SETTINGS_SECTIONS.filter((s) => !hidden.includes(s.id)).map((s) => {
+          {SETTINGS_SECTIONS.filter((s) => !hidden.includes(s.id) && (s.id !== "editor" || getHost().editor)).map((s) => {
             const Icon = s.icon;
             const isActive = active === s.id;
             return (
@@ -182,6 +190,7 @@ export function OptionsPanel({
         {active === "remote" && <RemoteUrlsSection />}
         {active === "siterules" && <SiteRulesSection />}
         {active === "json" && <JsonSection />}
+        {active === "editor" && EditorSection && <EditorSection />}
         {active === "shortcuts" && <ShortcutsSection capture={capture} />}
         {active === "help" && <HelpSection />}
         {active === "recovery" && <RecoverySection />}
@@ -193,7 +202,7 @@ export function OptionsPanel({
 
 // Sleek native <select>: appearance-none + lucide chevron so it matches the
 // h-7 Input height (raw <select> ships OS chrome that breaks row alignment).
-function NativeSelect({
+export function NativeSelect({
   className,
   children,
   ...props
@@ -217,7 +226,7 @@ function NativeSelect({
   );
 }
 
-function SectionHeading({
+export function SectionHeading({
   icon: Icon,
   title,
   subtitle,
@@ -275,6 +284,15 @@ function SidebarSection() {
               />
             </Row>
           </>
+        )}
+        {getHost().sidebar?.files && (
+          <Row label="Ask before moving to the Trash" hint="Delete in the sidebar asks first. Off: files go to the Trash at once; they come back from the Trash in Finder.">
+            <Toggle
+              checked={s.askBeforeTrash}
+              onChange={(v) => void patch({ sidebar: { ...s, askBeforeTrash: v } })}
+              label={s.askBeforeTrash ? "On" : "Off"}
+            />
+          </Row>
         )}
         {getHost().DocumentBar && (
           <Row label="Breadcrumbs" hint="The line above the document: folder › directory › file › heading. Each part opens a list of its neighbours.">
@@ -878,7 +896,7 @@ function ShortcutsSection({ capture }: { capture?: ShortcutId }) {
       </div>
 
       <div className="space-y-0.5 opacity-100 transition-opacity">
-        {ALL_SHORTCUTS.map((s) => {
+        {shortcutsHere().map((s) => {
           const enabled = settings.shortcuts[s.id as ShortcutId] !== false;
           const effective = enabled && !settings.allShortcutsDisabled;
           const code = getShortcutCode(settings, s.id);
@@ -890,9 +908,13 @@ function ShortcutsSection({ capture }: { capture?: ShortcutId }) {
             code && (boundCodes.get(code)?.length ?? 0) > 1
               ? boundCodes.get(code)!.filter((x) => x !== s.id)
               : [];
-          const chordLabel = labels
-            ? labels.prettyChord(code)
-            : (code ?? s.chord);
+          // A row of keys has no single code; the desktop app names the row.
+          const chordLabel =
+            code === null && getHost().ownsShortcuts
+              ? s.chord
+              : labels
+                ? labels.prettyChord(code)
+                : (code ?? s.chord);
           // jumpToTab is range-bound, not single-key — disable rebind for it.
           const rebindable = s.defaultCode !== null;
           // A fixed key of the host (the desktop app's menu) on the same key.
@@ -1274,7 +1296,7 @@ function DangerZone() {
 
 /* ─── Primitives ───────────────────────────────────────────────────────── */
 
-function Row({
+export function Row({
   label,
   hint,
   children,
@@ -1298,7 +1320,7 @@ function Row({
 // formats, remote, shortcut-disable, and per-rule enable/disable. `invert`
 // flips the visual on/off vs the stored value (e.g. an "enabled" toggle backed
 // by an "allShortcutsDisabled" field).
-function Toggle({
+export function Toggle({
   checked,
   onChange,
   label,

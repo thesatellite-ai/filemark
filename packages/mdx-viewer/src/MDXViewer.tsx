@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { tocIndentLevels, TOC_INDENT_STEP_PX } from "./toc";
-import { SCROLL_CLAIM_EVENT, useKept } from "@filemark/core";
+import { drawLazyBlocks, FIND_OPEN_ATTR, LAZY_ATTR, SCROLL_CLAIM_EVENT, useKept } from "@filemark/core";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -154,6 +154,11 @@ if (typeof window !== "undefined") {
     hashUsed = location.hash;
   });
 }
+
+/** From this many characters a document shows its first screen first and
+ *  draws the rest just after (see drawLazyBlocks); twice the largest normal
+ *  document, so normal ones are drawn as they always were. */
+const LAZY_FROM_CHARS = 200_000;
 
 export function MDXViewer(props: ViewerProps) {
   const { content, file, storage, assets, onNavigate, fileLinks } = props;
@@ -582,6 +587,10 @@ export function MDXViewer(props: ViewerProps) {
     renderBody.length,
   );
 
+  const lazy = renderBody.length > LAZY_FROM_CHARS;
+  // Before paint, so the first frame already has the blocks on screen drawn.
+  useLayoutEffect(() => (lazy && rootRef.current ? drawLazyBlocks(rootRef.current) : undefined), [lazy, markdown]);
+
   useEffect(() => {
     if (!rootRef.current) return;
     const hs = Array.from(
@@ -650,7 +659,7 @@ export function MDXViewer(props: ViewerProps) {
 
   return (
     <div className="fv-mdx-root">
-      <article ref={rootRef} className="fv-mdx-body">
+      <article ref={rootRef} className="fv-mdx-body" {...(lazy && { [LAZY_ATTR]: "", [FIND_OPEN_ATTR]: "" })}>
         <Frontmatter data={frontData as Record<string, unknown>} />
         <MDXComponentsProvider value={components as never}>
           <TasksProvider value={tasks}>

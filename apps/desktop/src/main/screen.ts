@@ -1,8 +1,12 @@
-import { app, clipboard, dialog, ipcMain, shell, systemPreferences, webContents, type MenuItemConstructorOptions } from "electron";
+import { app, clipboard, dialog, ipcMain, shell, ShareMenu, systemPreferences, webContents, type MenuItemConstructorOptions } from "electron";
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
+import { cp, mkdir, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
-import { HEADLESS_ENV, OUTSIDE_FILE, type OutsideAction, stateHome, TEST_ANSWER_ENV, TEST_PICK_ENV } from "../shared/paths";
+import { basename, delimiter, join } from "node:path";
+import { promisify } from "node:util";
+import { HEADLESS_ENV, OUTSIDE_FILE, type OutsideAction, stateHome, TEST_ANSWER_ENV, TEST_PICK_ENV, TEST_TRASH } from "../shared/paths";
 import { PAGE_DIALOGS, pageDialogAnswer } from "../shared/pageDialogs";
 import { PAGE_DIALOG_CHANNEL } from "./channels";
 import { UserError } from "./errors";
@@ -78,6 +82,46 @@ export async function openWithDefaultApp(path: string): Promise<void> {
   if (headless) return record("editor", path);
   const problem = await shell.openPath(path);
   if (problem) throw new UserError("internal", problem);
+}
+
+/** The Mac's Trash. A hidden app moves it into a trash folder in its own home instead. */
+export async function moveToTrash(path: string): Promise<string> {
+  if (!headless) {
+    await shell.trashItem(path);
+    return "the Trash";
+  }
+  const dir = join(stateHome(process.env, homedir()), TEST_TRASH, `${Date.now()}-${randomBytes(3).toString("hex")}`);
+  await mkdir(dir, { recursive: true });
+  const to = join(dir, basename(path));
+  try {
+    await rename(path, to);
+  } catch (err) {
+    // On another disk: copied, then removed, as the Trash would.
+    if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
+    await cp(path, to, { recursive: true, verbatimSymlinks: true });
+    await rm(path, { recursive: true });
+  }
+  record("trash", path);
+  return to;
+}
+
+/** The Mac's Terminal, in this folder. */
+export async function openTerminal(dir: string): Promise<void> {
+  if (headless) return record("terminal", dir);
+  await promisify(execFile)("/usr/bin/open", ["-a", "Terminal", dir]);
+}
+
+/** In this app, or in the default one when `appPath` is left out. */
+export async function openWithApp(path: string, appPath?: string): Promise<void> {
+  if (headless) return record("open-with", JSON.stringify({ path, app: appPath ?? null }));
+  if (!appPath) return openWithDefaultApp(path);
+  await promisify(execFile)("/usr/bin/open", ["-a", appPath, path]);
+}
+
+/** The Mac's share menu, under the mouse in this window. */
+export function shareFiles(paths: string[], browser: Electron.BrowserWindow): void {
+  if (headless) return record("share", JSON.stringify(paths));
+  new ShareMenu({ filePaths: paths }).popup({ window: browser });
 }
 
 export function setFullScreen(browser: Electron.BrowserWindow): void {

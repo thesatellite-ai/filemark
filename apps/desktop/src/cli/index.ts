@@ -1,7 +1,8 @@
 // First: a test build stops here unless it has a test home.
 import "./testGuard";
 import type { CliResponse } from "../shared/contract";
-import { send } from "./connection";
+import { appFiles, send } from "./connection";
+import { answerOffline } from "./offline";
 import { usageOf } from "./help";
 import { CommandFailed } from "./args";
 import { parseCommandLine, specOf, UsageError } from "./parse";
@@ -15,6 +16,24 @@ function render(command: string, data: unknown): string {
   const spec = specOf(command);
   return spec ? spec.render(data as never) : JSON.stringify(data, null, 2);
 }
+
+/** Standard input, all of it; a terminal is no input. */
+async function readInput(command: string): Promise<string> {
+  if (process.stdin.isTTY) {
+    const err = new UsageError(`Send the text on standard input: echo hello | filemark ${command} notes/today.md`);
+    err.command = command;
+    throw err;
+  }
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** For a command that needs a live window while Filemark is closed. */
+const notRunningError = (command: string): CliResponse => ({
+  ok: false,
+  error: { code: "not_running", message: `Filemark is not running, and filemark ${command} needs its window. Start it with: filemark app start` },
+});
 
 async function main(argv: string[]): Promise<number> {
   const json = argv.includes("--json");
@@ -34,10 +53,15 @@ async function main(argv: string[]): Promise<number> {
       await print(process.stdout, json || parsed.command === "help" ? JSON.stringify({ ok: true, data }) : render(parsed.command, data));
       return 0;
     }
-    const { command, request } = parsed;
-    // Asking whether the app runs, or quitting it, must not start it.
+    const { command, runs } = parsed;
+    const input = specOf(command)?.input;
+    const request = input ? input(parsed.request, await readInput(command)) : parsed.request;
+    // Only a command that shows or changes something starts the app; one that
+    // reads is answered from disk, and one that needs a window says so.
     const notRunning = specOf(command)?.notRunning;
-    const response: CliResponse = (await send(request, !notRunning)) ?? { ok: true, data: notRunning?.() };
+    const response: CliResponse =
+      (await send(request, runs === "starts")) ??
+      (notRunning ? { ok: true, data: notRunning() } : runs === "reads" ? await answerOffline(request, appFiles.path) : notRunningError(command));
     if (response.notes && !json) await print(process.stderr, response.notes.map((n) => `Note: ${n}`).join("\n"));
     if (!response.ok) return failWith(response.error.code, response.error.message, 1);
     await print(process.stdout, json ? JSON.stringify(response) : render(command, response.data));

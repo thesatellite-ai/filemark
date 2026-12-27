@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { WebSocketServer } from "ws";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { thirdPartyNotices } from "../../scripts/noticesPlugin.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -31,7 +32,7 @@ function extensionReload(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), extensionReload()],
+  plugins: [react(), tailwindcss(), extensionReload(), thirdPartyNotices()],
   base: "",
   resolve: {
     alias: {

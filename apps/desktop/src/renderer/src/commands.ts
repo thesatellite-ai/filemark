@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, SCROLL_CLAIM_EVENT } from "@filemark/core";
+import { DEFAULT_THEME, isDarkTheme, SCROLL_CLAIM_EVENT } from "@filemark/core";
 import { readFileContent } from "@/app/fs";
 import { getHost } from "@/app/host";
 import { openInPlayground } from "@/app/playground";
@@ -15,6 +15,8 @@ import { MOVED_KEY } from "../../shared/shelfKeys";
 import { attempt, bridge } from "./bridge";
 import { canReopenTab, reopenTab } from "./closedTabs";
 import { FIND_COMMANDS } from "./find/findCommands";
+import { TREE_COMMANDS } from "./tree/treeCommands";
+import { EDITOR_COMMANDS } from "./editor/commands";
 import { BREADCRUMB_COMMANDS } from "./breadcrumbs/commands";
 import { GROUP_COMMANDS } from "./groupCommands";
 import { closeAllTabs, closeOtherTabs } from "./tabActions";
@@ -25,6 +27,7 @@ import { keysOf } from "./keys";
 import type { Choice, ListPage, Page } from "./palette";
 import { projectsPage, removeProject, renameProjectPage } from "./projects";
 import { BROWSER_ONLY } from "./settingsSections";
+import { openSettingsFile } from "./settingsFile";
 import { setSidebar, sidebarShown, toggleSidebar } from "./sidebar";
 import { SPLIT_COMMANDS } from "./split";
 import { useWindow } from "./windowState";
@@ -353,6 +356,8 @@ const COMMANDS: Command[] = [
     { id: "go-to-heading", title: "Go to heading…", group: "File", keywords: ["section", "contents"], when: () => headings().length > 0, page: headingsPage },
     { ...SHELL_COMMANDS.search, id: "search", title: "Search in all files", group: "File", when: hasFolders, keywords: ["find", "text"] },
     ...FIND_COMMANDS,
+    ...TREE_COMMANDS,
+    ...EDITOR_COMMANDS,
     ...BREADCRUMB_COMMANDS,
     {
       ...SHELL_COMMANDS.focusFilter,
@@ -544,10 +549,10 @@ const COMMANDS: Command[] = [
   // Appearance
   {
     id: "light-dark",
-    title: () => (lib().theme.mode === "dark" ? "Switch to light mode" : "Switch to dark mode"),
+    title: () => (isDarkTheme(lib().theme.mode) ? "Switch to light mode" : "Switch to dark mode"),
     group: "Appearance",
     keywords: ["night", "day", "theme", "colour", "color"],
-    run: () => lib().setTheme({ mode: lib().theme.mode === "dark" ? "light" : "dark" }),
+    run: () => lib().setTheme({ mode: isDarkTheme(lib().theme.mode) ? "light" : "dark" }),
   },
   {
     id: "theme",
@@ -580,6 +585,7 @@ const COMMANDS: Command[] = [
     keywords: ["options", ...(s.id === "shortcuts" ? ["change", "keys", "rebind"] : [])],
     run: () => win().show({ kind: "settings", section: s.id }),
   })),
+  { id: "settings-file", title: "Open settings file", group: "App", keywords: ["settings.jsonc", "json", "config", "preferences", "edit settings"], run: openSettingsFile },
   { ...MENU.reload, group: "App", keywords: ["refresh", "restart"], whileTyping: true, run: windowAction("reload") },
   { ...MENU.devTools, group: "App", keywords: ["debug", "inspect", "console"], whileTyping: true, inDialogs: true, run: windowAction("dev-tools") },
   { id: "data-folder", title: "Show Filemark's data folder in Finder", group: "App", keywords: ["storage", "state"], run: () => void attempt(bridge.showDataFolder()) },
