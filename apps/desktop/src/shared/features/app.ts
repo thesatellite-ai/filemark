@@ -31,9 +31,10 @@ export const appFeatures: Feature[] = [
     id: "drop",
     area: "Projects",
     title: "Drop a folder or a file",
-    text: "On a project window, a dropped folder is added to that project. On the start window or the Dock icon, it becomes a project of its own. A dropped file opens in the project that has its folder.",
+    text: "On a project window, a dropped folder is added to that project. A dropped file from any folder joins the project by itself and opens; the rest of its folder stays out until you add the folder. On the start window or the Dock icon, a folder becomes a project of its own, and a file opens in the project that has it.",
     mouse: "Drag a folder or file from Finder onto the window or the Dock icon.",
-    words: ["drag", "finder", "dock"],
+    cli: ["folder add"],
+    words: ["drag", "finder", "dock", "single file", "outside"],
   },
   {
     id: "live-files",

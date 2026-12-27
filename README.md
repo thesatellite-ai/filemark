@@ -175,7 +175,7 @@ Without Task, run `pnpm -r --filter "./packages/*" build`, then `pnpm package` i
 
 ### Use it
 
-Press `⌘N`, give the project a name and drop your folders in. Folders are optional: you can add them later. Dropping a folder on the first window makes a project from it.
+Press `⌘N`, give the project a name and drop your folders in. Folders are optional: you can add them later. Dropping a folder on the first window makes a project from it. You can also drop single files on a project from anywhere: they join it without the rest of their folder.
 
 Right-click a file or folder in the sidebar to make, rename, move, copy or delete files, as in VS Code. Drag rows onto a folder to move them, with `⌥` to copy. When other documents link to a file you renamed or moved, Filemark lists those links and asks before it updates them.
 
@@ -206,6 +206,7 @@ filemark open docs/plan.md:40                      # open a file at a line
 filemark open docs/plan.md --heading "Still to do" # or at a heading
 filemark search "last frost" --project "Garden planner"
 filemark folder add ~/photos/garden --project "Garden planner"
+filemark folder add ~/Downloads/seeds.md --project "Garden planner"  # one file, not its folder
 filemark project list
 ```
 

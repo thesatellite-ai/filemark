@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { FileAddress, Project, ProjectFolder } from "../shared/contract";
+import { holds } from "../shared/onlyFiles";
 
 /** Real location, or the cleaned path itself when it is not on disk. A missing
  *  tail is kept, so a deleted file still maps to its folder. */
@@ -26,7 +27,8 @@ export interface FolderMatch {
   relPath: string;
 }
 
-/** Every project folder that holds the path, deepest folder first. The path is
+/** Every project folder that holds the path, deepest folder first; one with only
+ *  some files in the project counts for those files alone. The path is
  *  tried as typed and at its real location, so links match either way. */
 export function foldersContaining(projects: Project[], path: string): FolderMatch[] {
   const real = realPath(path);
@@ -34,17 +36,17 @@ export function foldersContaining(projects: Project[], path: string): FolderMatc
   for (const project of projects) {
     for (const folder of project.folders) {
       const root = realPath(folder.path);
-      const relPath = inside(folder.path, path) ?? inside(root, real);
-      if (relPath !== null) found.push({ project, folder, relPath, depth: root.split(sep).length });
+      const relPath = [inside(folder.path, path), inside(root, real)].find((rel) => rel !== null && holds(folder, rel));
+      if (relPath != null) found.push({ project, folder, relPath, depth: root.split(sep).length });
     }
   }
   return found.sort((a, b) => b.depth - a.depth);
 }
 
-/** Projects with a folder in this one, or this one itself: adding it would overlap them. */
+/** Projects with a whole folder in this one, or this one itself: adding it would overlap them. */
 export function projectsInside(projects: Project[], dir: string): Project[] {
   const real = realPath(dir);
-  return projects.filter((p) => p.folders.some((f) => inside(dir, f.path) !== null || inside(real, realPath(f.path)) !== null));
+  return projects.filter((p) => p.folders.some((f) => !f.only && (inside(dir, f.path) !== null || inside(real, realPath(f.path)) !== null)));
 }
 
 export type ProjectMatch =

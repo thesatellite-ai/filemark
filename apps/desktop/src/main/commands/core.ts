@@ -12,7 +12,9 @@ import { showsAll } from "../edit/view";
 import { findHeadings, matchHeading } from "../headings";
 import { followPath } from "../links";
 import { log } from "../log";
-import { realPath, sameFile } from "../match";
+import { holds } from "../../shared/onlyFiles";
+import { foldersContaining, realPath, sameFile } from "../match";
+import { settingsPath } from "../settingsFile";
 import { shownGroup, tabsOf } from "../tabGroups";
 import { type AppRequest, windowState } from "./app";
 import type { FileRequest } from "./files";
@@ -59,14 +61,19 @@ export const coreHandlers: Handlers<Exclude<CoreRequest, FileRequest | AppReques
   },
   async "folder.add"(r, c) {
     const project = c.find(r.project);
-    await addFolders(c, project, [r.path]);
+    await addTo(c, project, [r.path]);
     return c.describe(project);
   },
   async "folder.remove"(r, c) {
     const project = c.find(r.project);
     const folder = project.folders.find((f) => f.path === r.path || realPath(f.path) === realPath(r.path));
-    if (!folder) throw new UserError("not_found", `"${r.path}" is not a folder of project "${project.name}".`);
-    await removeFolder(c, project, folder.id);
+    if (folder) await removeFolder(c, project, folder.id);
+    else {
+      const file = fileAddedAlone(project, r.path);
+      if (!file) throw new UserError("not_found", `"${r.path}" is not a folder of project "${project.name}", nor a file added to it by itself.`);
+      c.state.removeFile(project, file.folder, file.relPath);
+      await c.windows.projectChanged(project);
+    }
     return c.describe(project);
   },
   async "file.list"(r, c) {
@@ -194,7 +201,7 @@ export function inFolder<F extends { entry: { folderId: string; relPath: string 
  *  folder itself), from a path or a folder's name. */
 export function folderScope(c: CommandContext, project: Project, key: string): { folder: ProjectFolder; dir: string } {
   const real = key.startsWith("/") ? realPath(key) : null;
-  const parent = real === null ? undefined : project.folders.find((f) => real.startsWith(`${realPath(f.path)}/`));
+  const parent = real === null ? undefined : project.folders.find((f) => real.startsWith(`${realPath(f.path)}/`) && holds(f, relative(realPath(f.path), real)));
   if (parent && real) {
     if (!isFolder(real)) throw new UserError("not_found", `Folder not found: ${key}`);
     return { folder: parent, dir: relative(realPath(parent.path), real).split(sep).join("/") };
@@ -213,7 +220,7 @@ async function foldersData(c: CommandContext, project: Project) {
   const names = sidebarNames(c, project);
   const counts = new Map<string, number>();
   for (const { entry } of await c.files(project)) counts.set(entry.folderId, (counts.get(entry.folderId) ?? 0) + 1);
-  return project.folders.map((f) => ({ id: f.id, name: names[f.id]!, ownName: f.label, path: f.path, missing: !isFolder(f.path), files: counts.get(f.id) ?? 0 }));
+  return project.folders.map((f) => ({ id: f.id, name: names[f.id]!, ownName: f.label, path: f.path, missing: !isFolder(f.path), files: counts.get(f.id) ?? 0, ...(f.only && { only: f.only }) }));
 }
 
 /** Needs a folder or a name. Without a name it is called like the first folder. */
@@ -227,12 +234,12 @@ export function addProject(c: CommandContext, paths: string[], name?: string): {
   return { project: c.state.addProject(paths, cleanName), created: true };
 }
 
-/** The project that has all of these folders. */
+/** The project that has all of these folders, each as a whole. */
 export function projectWith(c: CommandContext, paths: string[]): Project | undefined {
   if (paths.length === 0) return undefined;
   const wanted = new Set(paths.map(realPath));
   return c.state.projects.find((p) => {
-    const has = new Set(p.folders.map((f) => realPath(f.path)));
+    const has = new Set(p.folders.filter((f) => !f.only).map((f) => realPath(f.path)));
     return [...wanted].every((w) => has.has(w));
   });
 }
@@ -241,6 +248,66 @@ export async function addFolders(c: CommandContext, project: Project, paths: str
   paths.forEach(requireFolder);
   for (const path of paths) c.state.addFolder(project, path);
   await c.windows.projectChanged(project);
+}
+
+/** Folders, and files each without the rest of its folder. Nothing is added when one can't be. */
+export async function addTo(c: CommandContext, project: Project, paths: string[]): Promise<void> {
+  const files = paths.filter((p) => !isFolder(p));
+  files.forEach((path) => checkFile(c, project, path));
+  for (const path of paths) if (!files.includes(path)) c.state.addFolder(project, path);
+  // After the folders, which may bring some of the files.
+  for (const path of files) if (!inProject(project, path)) c.state.addFile(project, path);
+  await c.windows.projectChanged(project);
+}
+
+/** Dropped on a project's window: everything joins that project and the files
+ *  open there, even when another project has them too. One that can't doesn't
+ *  stop the others; what went wrong is said at the end. */
+export async function dropOn(c: CommandContext, project: Project, paths: string[]): Promise<void> {
+  const failed: UserError[] = [];
+  const each = async (list: string[], act: (path: string) => unknown): Promise<string[]> => {
+    const done: string[] = [];
+    for (const path of list) {
+      try {
+        await act(path);
+        done.push(path);
+      } catch (err) {
+        if (!(err instanceof UserError)) throw err;
+        failed.push(err);
+      }
+    }
+    return done;
+  };
+  // Filemark's own settings.jsonc opens in a window and joins no project.
+  const own = settingsPath(c.state.home);
+  const isOwn = (path: string): boolean => realPath(path) === realPath(own);
+  const files = await each(paths.filter((p) => !isFolder(p)), (path) => isOwn(path) || checkFile(c, project, path));
+  const add = [...paths.filter(isFolder), ...files.filter((path) => !isOwn(path) && !inProject(project, path))];
+  if (add.length) await addTo(c, project, add);
+  await each(files, (path) => openFile(c, path, {}, true, isOwn(path) ? undefined : project));
+  if (failed.length === 1) throw failed[0]!;
+  if (failed.length) throw new UserError(failed[0]!.code, failed.map((e) => e.message).join("\n"));
+}
+
+const inProject = (project: Project, path: string): boolean => foldersContaining([project], path).some((m) => m.relPath !== "");
+
+/** The folder entry and name of a file that was added without the rest of its folder. */
+function fileAddedAlone(project: Project, path: string): { folder: ProjectFolder; relPath: string } | null {
+  const found = foldersContaining([project], path).find((m) => m.folder.only?.includes(m.relPath));
+  return found ? { folder: found.folder, relPath: found.relPath } : null;
+}
+
+function checkFile(c: CommandContext, project: Project, path: string): void {
+  const kind = statSync(path, { throwIfNoEntry: false });
+  if (!kind) throw new UserError("not_found", `Not found: ${path}`);
+  if (!kind.isFile()) throw new UserError("invalid", `Not a file or a folder: ${path}`);
+  requireShown(c, project, path);
+}
+
+/** The sidebar's rule: documents always, any other file while the project shows all files. */
+function requireShown(c: CommandContext, project: Project, path: string): void {
+  if (isRenderable(path) || showsAll(c.state, project.id)) return;
+  throw new UserError("not_supported", `${project.name} shows documents only, so ${path} can't open. To open any file, show all files: filemark file show-all ${quote(project.name)}`);
 }
 
 export async function removeFolder(c: CommandContext, project: Project, folderId: string): Promise<void> {
@@ -276,15 +343,14 @@ export async function openFile(
   path: string,
   target: OpenTarget,
   raise: boolean,
+  /** Only this project, when others may have the file too. */
+  within?: Project,
 ): Promise<{ project: string; projectId: string; path: string; target: OpenTarget; shown: boolean; missed?: MissedLine }> {
   const kind = statSync(path, { throwIfNoEntry: false });
   if (!kind) throw new UserError("not_found", `File not found: ${path}`);
   if (!kind.isFile()) throw new UserError("invalid", `Not a file: ${path}. To open a folder as a project: filemark project add ${quote(path)}`);
-  const { project, address } = c.locate(path);
-  // The sidebar's rule: documents always, any other file while the project shows all files.
-  if (!isRenderable(path) && !showsAll(c.state, project.id)) {
-    throw new UserError("not_supported", `${project.name} shows documents only, so ${path} can't open. To open any file, show all files: filemark file show-all ${quote(project.name)}`);
-  }
+  const { project, address } = c.locate(path, within);
+  requireShown(c, project, path);
   const text = target.line === undefined && target.heading === undefined ? "" : await readFile(path, "utf8");
   const lines = lineCount(text);
   let resolved = target;

@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { flag, folderKey, option, splitLine, toPath, toProject, UsageError } from "../args";
 import type { EntryChoices, PaletteEntry, PaneInfo, RunResult, SideAction, SideInfo } from "../../shared/requests/core";
-import { addedText, columns, plural, projectLines, short, type ProjectInfo } from "../render";
+import { addedText, columns, onlyText, plural, projectLines, short, type ProjectInfo } from "../render";
 import { appFiles } from "../connection";
 import { readSettingsFile } from "../../main/settingsFile";
 import type { SettingsFileCheck } from "../../shared/contract";
@@ -97,6 +97,8 @@ interface FolderInfo {
   path: string;
   missing: boolean;
   files: number;
+  /** Set when single files were added: the project has only these of the folder. */
+  only?: string[];
 }
 
 interface WindowInfo {
@@ -108,7 +110,7 @@ interface WindowInfo {
 }
 
 const folderText = (f: FolderInfo): string =>
-  `${f.name}  ${short(f.path)}  ${f.missing ? "(not found)" : plural(f.files, "file")}${f.name === f.ownName ? "" : `  (own name: ${f.ownName})`}`;
+  `${f.name}  ${short(f.path)}  ${f.missing ? "(not found)" : plural(f.files, "file")}${onlyText(f)}${f.name === f.ownName ? "" : `  (own name: ${f.ownName})`}`;
 
 export const windowText = (w: WindowInfo): string =>
   [w.focused ? "in front" : w.visible ? "open" : "open, hidden", w.fullScreen && "full screen", `${w.bounds.width}×${w.bounds.height}`, `zoom ${w.zoom}%`].filter(Boolean).join(", ");
@@ -291,12 +293,16 @@ export const coreCommands: CommandSpec[] = [
   {
     name: "folder add",
     runs: "starts",
-    summary: "Add a folder to a project",
-    args: [{ name: "FOLDER", summary: "The folder to add." }],
+    summary: "Add a folder, or a single file, to a project",
+    args: [{ name: "FOLDER", summary: "The folder to add, or one file: the rest of its folder stays out." }],
     options: { project: PROJECT_OPTION },
-    output: "The project and its folders. --json: the project.",
-    errors: [NO_PROJECT, "The folder is not there, or is a file."],
-    examples: ["filemark folder add ~/notes/site --project site", "filemark folder add ../shared"],
+    details: [
+      "A file is listed under its folder's name, alone. More files of that folder join it; adding the folder itself brings the rest.",
+      "The same as dropping it on the project's window, which also opens a file.",
+    ],
+    output: "The project and its folders; (only NAMES) follows one with single files. --json: the project.",
+    errors: [NO_PROJECT, "The folder or file is not there.", "Filemark can't show this kind of file."],
+    examples: ["filemark folder add ~/notes/site --project site", "filemark folder add ../shared", "filemark folder add ~/Downloads/report.md --project site"],
     request: (typed) => ({ cmd: "folder.add", project: toProject(option(typed, "project")), path: toPath(typed.args[0]!) }),
     render: projectLines,
   },
@@ -304,11 +310,11 @@ export const coreCommands: CommandSpec[] = [
     name: "folder remove",
     runs: "starts",
     summary: "Take a folder out of a project; the folder is not touched",
-    args: [{ name: "FOLDER", summary: "The folder to take out." }],
+    args: [{ name: "FOLDER", summary: "The folder to take out, or a file that was added by itself." }],
     options: { project: PROJECT_OPTION },
     details: ["A project keeps its name when its last folder is taken out. Its tabs are closed in every group."],
     output: "The project and its folders. --json: the project.",
-    errors: [NO_PROJECT, "The folder is not in the project."],
+    errors: [NO_PROJECT, "The folder is not in the project, or the file was not added by itself."],
     examples: ["filemark folder remove ~/notes/site --project site", "filemark folder remove ./drafts"],
     request: (typed) => ({ cmd: "folder.remove", project: toProject(option(typed, "project")), path: toPath(typed.args[0]!) }),
     render: projectLines,
@@ -318,7 +324,7 @@ export const coreCommands: CommandSpec[] = [
     runs: "reads",
     summary: "List a project's folders with their names in the sidebar",
     args: [PROJECT_ARG],
-    output: "Name in the sidebar, path and number of files per folder. --json: [{id, name, ownName, path, missing, files}].",
+    output: "Name in the sidebar, path and number of files per folder. --json: [{id, name, ownName, path, missing, files}], with only: [names] for a folder that has just those files in the project.",
     errors: [NO_PROJECT],
     examples: ["filemark folder list", "filemark folder list site --json"],
     request: (typed) => ({ cmd: "folder.list", project: toProject(typed.args[0]) }),

@@ -1,6 +1,6 @@
 {
   "name": "@filemark/desktop",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Filemark Desktop: read and edit your projects' documents.",

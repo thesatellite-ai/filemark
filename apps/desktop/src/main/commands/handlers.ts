@@ -7,7 +7,7 @@ export interface ProjectDescription {
   id: string;
   name: string;
   open: boolean;
-  folders: { path: string; label: string; missing: boolean }[];
+  folders: { path: string; label: string; missing: boolean; only?: string[] }[];
   lastOpenedAt: number | null;
 }
 
@@ -17,8 +17,9 @@ export interface CommandContext {
   windows: WindowManager;
   /** By id, name or path. Throws a UserError when there is none, or several. */
   find(key: string): Project;
-  /** The project and address of a file. Throws a UserError when it is in none. */
-  locate(path: string): { project: Project; address: FileAddress };
+  /** The project and address of a file, looked for only in `within` when given.
+   *  Throws a UserError when it is in none. */
+  locate(path: string, within?: Project): { project: Project; address: FileAddress };
   pathOf(project: Project, file: FileAddress): string | null;
   /** False when it did not happen in time or the window is closed. */
   waitForSession(project: Project, done: () => boolean): Promise<boolean>;
