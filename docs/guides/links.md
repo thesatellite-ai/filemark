@@ -33,7 +33,7 @@ A link to nothing is red with a dashed line. Point at it to see what is missing.
 filemark links check
 ```
 
-This looks at links only. [Check documents](./check-documents.md) finds more, and is what you want most of the time.
+It exits with 1 when it finds a broken link, like `filemark check`. This looks at links only. [Check documents](./check-documents.md) finds more, and is what you want most of the time.
 
 ## Move a file and keep its links
 
@@ -41,7 +41,7 @@ This looks at links only. [Check documents](./check-documents.md) finds more, an
 2. Filemark lists the links in other documents that point at the old place.
 3. Click **Update links**, or leave them as they are.
 
-The commands `file rename` and `file move` change the links only with `--update-links`.
+The commands `file rename` and `file move` change the links only with `--update-links`. `file undo` puts those links back too, in each document nobody changed since, and lists the links that stay.
 
 If you moved it in Finder or a shell, or left that option out, tell Filemark afterwards:
 
@@ -57,3 +57,4 @@ filemark links update docs/plan.md docs/archive/plan.md
 - Each link keeps its style: relative, from the top, without `.md`, or a wiki link.
 - A document with unsaved text is left alone, and the list says so.
 - Web links open in your browser and are not checked.
+- A link finds a file whose name has accents however either of them stores them.

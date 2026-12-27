@@ -4,14 +4,14 @@ import { TASK_EXTS } from "../../../../chrome-ext/src/app/taskViews";
 import { fileId, type FileAddress, type Project } from "../../shared/contract";
 import type { ContentRequest, FoldAction, NoteAction, ViewName, WindowView } from "../../shared/requests/content";
 import { APPEARANCE_KEY, hasOwn, OWN_THEME_KEYS, readOwn, withOwn, type OwnAppearance, type OwnThemeKey } from "../../shared/appearance";
-import { UserError } from "../errors";
+import { UserError, withNotes } from "../errors";
 import { readProjectFile } from "../files";
 import { sameFile } from "../match";
 import { CURRENT, revisionInfo, revisionNamed, storedRevisions, textOf, unifiedDiff } from "../revisions";
 import { headless, setFullScreen } from "../screen";
 import { MAX_SEARCH_BYTES } from "../search";
 import { defaults, describe, parseValue, SETTINGS, settingNamed, STORED_KEYS, type SettingInfo, type SettingSpec, type Stored } from "../settings";
-import { findTasks, TaskCache } from "../tasks";
+import { findTasks, TaskCache, tooLarge } from "../tasks";
 import { appearanceChanged, changeZoom, MAX_ZOOM_PERCENT, MIN_ZOOM_PERCENT } from "../zoom";
 import type { CommandContext, Handlers } from "./handlers";
 
@@ -142,10 +142,17 @@ export const contentHandlers: Handlers<ContentRequest> = {
     const project = r.project === undefined ? located!.project : c.find(r.project);
     if (located && located.project.id !== project.id) throw new UserError("invalid", `${r.file} is not in project "${project.name}".`);
     const settings = storedSettings(c).settings;
-    const files = (await c.files(project)).filter(({ entry }) => {
+    const only = located ? c.pathOf(project, located.address) : null;
+    const skipped: string[] = [];
+    const files = (await c.files(project)).filter(({ entry, path }) => {
       const ext = extname(entry.name).slice(1).toLowerCase();
-      return TASK_EXTS.has(ext) && isFormatEnabled(settings, ext) && entry.size <= MAX_SEARCH_BYTES;
+      if (!TASK_EXTS.has(ext) || !isFormatEnabled(settings, ext)) return false;
+      if (entry.size <= MAX_SEARCH_BYTES) return true;
+      if (only === null || only === path) skipped.push(`Not read: ${path}, ${tooLarge(entry.size)}.`);
+      return false;
     });
+    // The one file asked for can't be read: that is no empty list.
+    if (only !== null && skipped.length) throw new UserError("not_supported", `${skipped[0]} Its tasks are not listed.`);
     const read = (path: string): Promise<string> =>
       // As in the panel: a file that can't be read has no tasks.
       readProjectFile(path).then((b) => b.toString("utf8"), () => "");
@@ -154,8 +161,7 @@ export const contentHandlers: Handlers<ContentRequest> = {
       files.map(({ entry, path }) => ({ path, relPath: entry.relPath, stamp: `${entry.size}:${entry.mtimeMs}` })),
       read,
     );
-    const only = located ? c.pathOf(project, located.address) : null;
-    return findTasks(tasks, { filter: r.filter, sort: r.sort, only: only === null ? undefined : (path) => path === only });
+    return withNotes(findTasks(tasks, { filter: r.filter, sort: r.sort, only: only === null ? undefined : (path) => path === only }), skipped);
   },
 };
 

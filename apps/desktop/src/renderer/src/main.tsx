@@ -36,6 +36,7 @@ import { LinkUpdateQuestion } from "./linkUpdate";
 import { Notice } from "./Notice";
 import { editorFilesChanged, editorSettingsFileChanged, startEditor } from "./editor";
 import { filesEdited } from "./follow";
+import { filesDeleted } from "./deletedTabs";
 import { SaveQuestion } from "./editor/SaveQuestion";
 import { StartWindow } from "./StartWindow";
 import { keepTasksIndexed } from "./projectTasks";
@@ -54,6 +55,7 @@ function onEvent(event: WindowEvent): void {
       applySnapshots(event.folders, { all: false, changes: event.changes });
       filesChanged(event.changes);
       editorFilesChanged(event.changes);
+      filesDeleted(event.changes);
       break;
     case "files-edited":
       filesEdited(event.result);

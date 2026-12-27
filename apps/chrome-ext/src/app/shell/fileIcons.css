@@ -1,0 +1,43 @@
+/* File icon colours (fileIcons.tsx). Light values sit on white, sepia and
+   solarized paper; dark values on dark and neon. Each reads on the row's
+   hover and selected colour too. */
+:root {
+  --fv-icon-blue: oklch(0.55 0.16 255);
+  --fv-icon-violet: oklch(0.52 0.2 295);
+  --fv-icon-indigo: oklch(0.5 0.18 275);
+  --fv-icon-sky: oklch(0.56 0.13 235);
+  --fv-icon-cyan: oklch(0.56 0.1 210);
+  --fv-icon-teal: oklch(0.55 0.1 180);
+  --fv-icon-green: oklch(0.55 0.14 150);
+  --fv-icon-lime: oklch(0.56 0.14 130);
+  --fv-icon-yellow: oklch(0.6 0.13 95);
+  --fv-icon-amber: oklch(0.62 0.15 70);
+  --fv-icon-orange: oklch(0.6 0.17 45);
+  --fv-icon-red: oklch(0.56 0.19 25);
+  --fv-icon-pink: oklch(0.56 0.19 350);
+  --fv-icon-folder: oklch(0.6 0.08 240);
+}
+html:is([data-theme="dark"], [data-theme="neon"]) {
+  --fv-icon-blue: oklch(0.72 0.14 255);
+  --fv-icon-violet: oklch(0.74 0.15 300);
+  --fv-icon-indigo: oklch(0.72 0.13 275);
+  --fv-icon-sky: oklch(0.76 0.12 230);
+  --fv-icon-cyan: oklch(0.78 0.11 210);
+  --fv-icon-teal: oklch(0.76 0.11 180);
+  --fv-icon-green: oklch(0.76 0.15 150);
+  --fv-icon-lime: oklch(0.8 0.16 130);
+  --fv-icon-yellow: oklch(0.86 0.15 95);
+  --fv-icon-amber: oklch(0.8 0.15 75);
+  --fv-icon-orange: oklch(0.75 0.15 50);
+  --fv-icon-red: oklch(0.7 0.17 25);
+  --fv-icon-pink: oklch(0.74 0.15 350);
+  --fv-icon-folder: oklch(0.75 0.07 240);
+}
+/* Neon's canvas is violet: the colours near it are lifted so they stand apart. */
+html[data-theme="neon"] {
+  --fv-icon-violet: oklch(0.82 0.13 305);
+  --fv-icon-indigo: oklch(0.8 0.11 265);
+  --fv-icon-blue: oklch(0.78 0.13 250);
+  --fv-icon-pink: oklch(0.8 0.15 350);
+  --fv-icon-folder: oklch(0.8 0.07 240);
+}

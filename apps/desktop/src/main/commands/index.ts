@@ -35,6 +35,9 @@ const SHOWN_TIMEOUT_MS = 8000;
 const SHOWN_CHECK_MS = 25;
 
 /** Everything the app can do, used by the CLI, the menu and the windows alike. */
+/** Every folder of a project, for a list in a message. */
+const foldersOf = (p: Project): string => (p.folders.length ? p.folders.map((f) => f.path).join(", ") : NO_FOLDERS);
+
 export class Commands implements CommandContext {
   private readonly handlers: Handlers<CliRequest> = { ...coreHandlers, ...filesHandlers, ...appHandlers, ...groupsHandlers, ...contentHandlers, ...linksHandlers, ...findHandlers, ...editHandlers, ...imagesHandlers, ...githubHandlers, ...reviewHandlers, ...uiHandlers };
   readonly github: Github;
@@ -62,7 +65,7 @@ export class Commands implements CommandContext {
     const match = matchProject(this.state.projects, key);
     if (match.kind === "one") return match.project;
     if (match.kind === "many") {
-      const list = match.projects.map((p) => `  ${p.id}  ${p.name}  ${p.folders[0]?.path ?? NO_FOLDERS}`).join("\n");
+      const list = match.projects.map((p) => `  ${p.id}  ${p.name}  ${foldersOf(p)}`).join("\n");
       throw new UserError("ambiguous", `More than one project matches "${key}". Use an id:\n${list}`);
     }
     if (!key.startsWith(sep)) {
@@ -71,7 +74,7 @@ export class Commands implements CommandContext {
     }
     // A path is the folder the command ran in. Naming a project comes first:
     // adding this folder may make a project that overlaps one already there.
-    const names = this.state.projects.map((p) => `  ${p.name}  ${p.folders[0]?.path ?? NO_FOLDERS}`).join("\n");
+    const names = this.state.projects.map((p) => `  ${p.name}  ${foldersOf(p)}`).join("\n");
     throw new UserError(
       "not_found",
       `No project contains ${key}. Name one with --project NAME (or as PROJECT where the command takes it)${names ? `:\n${names}` : "."}\n${this.addHint(key, "Or make this folder a project")}`,

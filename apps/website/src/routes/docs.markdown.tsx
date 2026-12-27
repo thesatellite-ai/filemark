@@ -93,6 +93,13 @@ function Markdown(): React.ReactElement {
         <code>```mindmap</code> renders an interactive markmap. Math uses KaTeX —{" "}
         block math with <code>$$…$$</code> (and a <code>```math</code> fence).
       </p>
+      <h3 id="alerts">GitHub alerts</h3>
+      <p>
+        A quote that starts with <code>[!NOTE]</code>, <code>[!TIP]</code>,{" "}
+        <code>[!IMPORTANT]</code>, <code>[!WARNING]</code> or{" "}
+        <code>[!CAUTION]</code> shows as a coloured callout, the same as on
+        GitHub. Any other quote stays a quote.
+      </p>
       <h3 id="export">Save diagrams and charts as images</h3>
       <p>
         Every diagram and chart has an <strong>Export</strong> button: save it as

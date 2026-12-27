@@ -15,7 +15,10 @@ The preview reuses the host-agnostic `@filemark/*` packages unchanged — this e
 - **Remembers your place** — the preview restores its scroll position per file when you reopen it.
 - **Zoom** — `Cmd/Ctrl` `+` / `-` / `0`, or the zoom controls in the preview toolbar (persists across files).
 - **GitHub preview mode** — flip the preview between the full filemark render and a GitHub-flavored approximation ("how it looks pushed to GitHub") via the toolbar toggle or **Filemark: Toggle GitHub Preview**. Scroll sync and jump-to-source work in both modes.
-- **Interactive tasks** — click a task checkbox in the preview and it edits the source file (`- [ ]` ↔ `- [x]`).
+- **Interactive tasks** — click a task checkbox in the preview and it edits the source file (`- [ ]` ↔ `- [x]`). Tasks in progress `[/]`, blocked `[!]`, with a question `[?]` and cancelled `[-]` get their own checkbox.
+- **Save diagrams and charts** — the Export button on a diagram or chart saves it as SVG or PNG, or copies it as PNG. Point at a picture to save it. VS Code asks where to put the file.
+- **GitHub alerts** — `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]` show as callouts.
+- **Links between files** — a link to another file opens it, at the heading when the link names one (`plan.md#next-steps`).
 - **Open in browser** — open the current file as `file://…` in Chrome (where the filemark Chrome extension renders it) via the globe icon or **Filemark: Open in Browser**.
 - **Workspace task tree** — a Filemark view in the activity bar listing every task across the workspace's Markdown files, grouped by file; click a task to jump to it. Refreshes as files change.
 - **Native editor integration** (on the raw `.md`): Outline / breadcrumbs / Go-to-Symbol from headings, section + fence + frontmatter folding, `[[wikilink]]` navigation, and a status-bar reading-time / word-count / task-progress readout.

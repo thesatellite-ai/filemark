@@ -29,6 +29,22 @@ test("blocks that show wrong are found, at their line", () => {
   assert.deepEqual(faults("<Tabs>", "", '<Tab label="a">', "", "x", "", "</Tabs>"), [[3, "block"]], "the inner one is not closed");
 });
 
+test("HTML's own tags left open are found, those HTML lets you leave open are not", () => {
+  assert.deepEqual(faults("<details><summary>More</summary>", "", "hidden text"), [[1, "block"]], "details");
+  assert.deepEqual(faults("Press <b>here", "", "more"), [[1, "block"]], "bold");
+  assert.deepEqual(faults('<div align="center">', "", "text"), [[1, "block"]], "a box with something on it");
+  assert.deepEqual(faults("<B>x</b> and more"), [], "any capitals");
+  const fine: Record<string, string[]> = {
+    "closed": ["<details>", "<summary>More</summary>", "", "x", "", "</details>"],
+    "may stay open": ["<ul><li>one<li>two</ul>", "", "<p>text", "", "a<br>b <img src='x.png'> <hr> <input>", "", "<table><tr><td>a<td>b</table>"],
+    "a plain box": ["<div>", "", "text"],
+    "nested": ["<details><details>", "", "x", "</details></details>"],
+    "in code": ["`<details>`", "", T, "<details>", T],
+    "svg shapes": ["<svg><g><path d='M0'><rect></svg>"],
+  };
+  for (const [name, lines] of Object.entries(fine)) assert.deepEqual(faults(...lines), [], name);
+});
+
 test("tables, code, front matter", () => {
   assert.deepEqual(faults("| a | b |", "|---|", "| 1 | 2 |"), [[2, "table"]]);
   assert.deepEqual(faults("| a | b |", "|---|---|", "| 1 | `x|y` |"), [[3, "table"]]);
@@ -78,7 +94,8 @@ test("filemark check with the app closed: links, pictures, diagrams, tasks; exit
   const write = (rel: string, ...lines: string[]): void => writeFileSync(join(site, rel), lines.join("\n"));
   write("shot.png", "x");
   write("docs/good.md", "# Good", "", "[a](bad.md#here) ![p](../shot.png)", "", `${T}mermaid`, "graph TD", "  A --> B", T, "", "- [ ] One ^task-one", "- [ ] Two after:task-one");
-  write("docs/bad.md", "---", "title: Bad", "---", "## Here", "[x](none.md)", "[y](good.md#nowhere)", "![p](none.png)", "", `${T}mermaid`, "graph TD", "  A --> --> B", T, "", "- [ ] A ^task-one", "- [ ] B ^task-one", "- [ ] C after:task-none", "", "<!-- [gone](nothing.md) -->");
+  write("docs/bad.md", "---", "title: Bad", "---", "## Here", "[x](none.md)", "[y](good.md#nowhere)", "![p](none.png)", "", `${T}mermaid`, "graph TD", "  A --> --> B", T, "", "- [ ] A ^task-one", "- [ ] B ^task-one", "- [ ] C after:task-none", "", "<!-- [gone](nothing.md) -->", "- [ ] D due:2026-12-20 @alice", "- [ ] E !important");
+  write("docs/big.md", "# Big", "x".repeat(5 * 1024 * 1024));
   const state = new AppState(join(root, "home"));
   state.addProject([site], "Site");
   state.settings.close();
@@ -102,7 +119,26 @@ test("filemark check with the app closed: links, pictures, diagrams, tasks; exit
     ["docs/bad.md", 11, "diagram"],
     ["docs/bad.md", 15, "task"],
     ["docs/bad.md", 16, "task"],
+    ["docs/bad.md", 19, "task"],
   ]);
+  assert.match(all.problems.at(-1)!.message, /due:2026-12-20 is not read as a due date\. Write it as ~2026-12-20/);
   assert.equal(spec.exitCode!(all as never), 1);
   assert.equal((await run(join(site, "docs"))).documents, 2);
+  // Over 5 MB: named as skipped, and no all-clear.
+  const big = await run(join(site, "docs/big.md"));
+  assert.deepEqual([big.documents, big.problemCount, big.skipped.map((s) => s.path.slice(site.length + 1))], [0, 0, ["docs/big.md"]]);
+  assert.match(big.skipped[0]!.reason, /5\.0 MB, over the 5 MB/);
+  assert.equal(spec.exitCode!(big as never), 1);
+  assert.match(String(spec.render!(big as never)), /Not checked: .*big\.md, 5\.0 MB/);
+  // tasks: a note names the file it skipped; asked for alone, it is an error.
+  const ask = async (...words: string[]) => {
+    const parsed = parseCommandLine(["tasks", ...words]) as Extract<ReturnType<typeof parseCommandLine>, { kind: "request" }>;
+    return answerOffline(parsed.request, join(root, "home"));
+  };
+  const listed = await ask("Site");
+  assert.ok(listed.ok);
+  assert.equal(listed.notes?.length, 1);
+  assert.match(listed.notes![0]!, /^Not read: .*docs\/big\.md, 5\.0 MB, over the 5 MB Filemark reads\.$/);
+  const alone = await ask("--file", join(site, "docs/big.md"));
+  assert.ok(!alone.ok && alone.error.code === "not_supported" && /big\.md, 5\.0 MB[^]*not listed/.test(alone.error.message), JSON.stringify(alone));
 });

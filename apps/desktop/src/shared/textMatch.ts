@@ -1,3 +1,5 @@
+import { inOneForm, nfc } from "./sameText";
+
 /**
  * The one rule for what matches, used by find in page, the search panel and
  * the command line, so that their counts agree:
@@ -7,7 +9,10 @@
  * - "Whole word": no letter, digit or "_" right before or after the match.
  * - A regular expression is JavaScript's, with the `u` flag. Empty matches
  *   are skipped.
+ * - An accented letter matches in either Unicode form ("é" as one letter, or
+ *   "e" and an accent); spans are always of the text as written.
  */
+
 export interface MatchOptions {
   matchCase: boolean;
   wholeWord: boolean;
@@ -26,7 +31,7 @@ const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/]/g, "\
 
 export function compile(query: string, options: MatchOptions): Compiled {
   if (query === "") return { ok: false, error: "The search text is empty." };
-  let source = options.regex ? query : escape(query);
+  let source = options.regex ? nfc(query) : escape(nfc(query));
   if (options.wholeWord) source = `(?<!${WORD})(?:${source})(?!${WORD})`;
   try {
     return { ok: true, pattern: new RegExp(source, options.matchCase ? "gu" : "giu") };
@@ -37,7 +42,13 @@ export function compile(query: string, options: MatchOptions): Compiled {
 }
 
 /** Every match in one line, at most `limit`. */
-export function matchLine(pattern: RegExp, line: string, limit = Infinity): Span[] {
+export function matchLine(pattern: RegExp, written: string, limit = Infinity): Span[] {
+  const form = inOneForm(written);
+  const spans = matchIn(pattern, form?.text ?? written, limit);
+  return form ? spans.map(([s, e]): Span => [form.start[s]!, form.end[e - 1]!]) : spans;
+}
+
+function matchIn(pattern: RegExp, line: string, limit: number): Span[] {
   const spans: Span[] = [];
   pattern.lastIndex = 0;
   while (spans.length < limit) {
@@ -65,5 +76,5 @@ export function splitLines(text: string): string[] {
 export function mayMatch(pattern: RegExp, options: MatchOptions, text: string): boolean {
   if (options.regex) return true;
   pattern.lastIndex = 0;
-  return pattern.test(text);
+  return pattern.test(nfc(text));
 }

@@ -1,5 +1,5 @@
 import { UI_REGIONS, type PageSnapshot, type UiRegion, type UiShow } from "../../../shared/requests/ui";
-import { cut, disabledWhy, EDITOR, isControl, nameOf, quote, roleOf, squash, statesOf, textIn } from "./names";
+import { cut, disabledWhy, EDITOR, EDITOR_WIDGETS, isControl, nameOf, quote, roleOf, squash, statesOf, textIn } from "./names";
 import { find, nextNumber, refOf, sawAs } from "./refs";
 import { editorAt } from "./textEditor";
 
@@ -266,11 +266,23 @@ export function read(root: Element = document.body, opts: { visible?: boolean; w
   const editorLines = (el: Element, at: Place): void => {
     const editor = editorAt(el);
     const ref = refOf(el);
-    if (!editor) return add(at, `text editor [${ref}], still loading`, { ref, label: "text editor" });
+    if (!editor) {
+      add(at, `text editor [${ref}], still loading`, { ref, label: "text editor" });
+      return widgets(el, at);
+    }
     add(at, `text editor [${ref}], ${editor.summary}`, { ref, label: "text editor" });
     const { lines: text, first } = editor.lines(opts.whole ? null : EDITOR_LINES);
-    text.forEach((line, i) => add({ ...at, content: true, depth: at.depth + 1 }, `${first + i}: ${line}`, { same: line }));
+    // In a compare tab, a line that differs from the other side says how: "-" only here on the left, "+" only here on the right.
+    text.forEach((line, i) => add({ ...at, content: true, depth: at.depth + 1 }, `${first + i}${editor.marks.has(first + i) ? ` ${editor.marks.get(first + i)}` : ""}: ${line}`, { same: line }));
     if (text.length < editor.count) add({ ...at, depth: at.depth + 1 }, `(lines ${first} to ${first + text.length - 1} of ${editor.count}; all of them: filemark ui snapshot --ref ${ref})`);
+    widgets(el, at);
+  };
+
+  /** The find bar and the other boxes over an editor's text; a closed one is moved out of sight. */
+  const widgets = (el: Element, at: Place): void => {
+    for (const box of el.querySelectorAll(EDITOR_WIDGETS)) {
+      for (const widget of box.children) if (widget.getAttribute("aria-hidden") !== "true" && inSight(widget)) walk(widget, { ...at, content: false, depth: at.depth + 1 });
+    }
   };
 
   const start: Place = { region: "page", depth: 0, content: root !== document.body && !!root.closest("[data-fv-file]") && !root.closest("[data-page]"), named: false };

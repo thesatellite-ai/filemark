@@ -21,6 +21,23 @@ export interface FoundTask {
   tags: string[];
   project: string | null;
   id: string;
+  /** As written, such as 2h. */
+  estimate: string | null;
+  start: string | null;
+  percent: number | null;
+  /** As written, such as 1200 or 500usd. */
+  cost: string | null;
+  area: string | null;
+  goal: string | null;
+  /** As written after every:, such as weekly. */
+  recurrence: string | null;
+  created: string | null;
+  completed: string | null;
+  /** Ids of the tasks this one waits for (after:) or names (related:). */
+  after: string[];
+  related: string[];
+  /** Labels written a way Filemark does not read, each with the right way. */
+  problems: string[];
 }
 
 export interface TaskSource {
@@ -36,6 +53,9 @@ export interface FileTasks {
   path: string;
   tasks: { task: Task; line: number }[];
 }
+
+/** Why a file over the 5 MB limit is not read. */
+export const tooLarge = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB, over the 5 MB Filemark reads`;
 
 /** Shown after a filter that can't be read. */
 const FILTER_EXAMPLES = "Examples: is:open, is:overdue, owner=alice, priority<=p1, tag=area/work, joined with AND, OR, NOT. Every word: filemark tasks --help";
@@ -103,6 +123,8 @@ export class TaskCache {
   }
 }
 
+const timeOf = (t: Task["due"]): string | null => (t ? (t.iso ?? t.keyword ?? t.start ?? null) : null);
+
 /** Filters the whole project, so "is:blocked" sees every task it depends on,
  *  and only then keeps the files asked for. */
 export function findTasks(files: FileTasks[], opts: { filter?: string; sort?: string; only?: (path: string) => boolean }): FoundTask[] {
@@ -121,11 +143,23 @@ export function findTasks(files: FileTasks[], opts: { filter?: string; sort?: st
         status: task.status,
         text: task.text,
         priority: task.priority ?? null,
-        due: task.due ? (task.due.iso ?? task.due.keyword ?? task.due.start ?? null) : null,
+        due: timeOf(task.due),
         owners: task.owners,
         tags: task.tags,
         project: task.project ?? null,
         id: task.stableId ?? task.id,
+        estimate: task.estimate?.display ?? null,
+        start: timeOf(task.start),
+        percent: task.percent ?? null,
+        cost: task.cost ? `${task.cost.amount}${task.cost.currency ?? ""}` : null,
+        area: task.area ?? null,
+        goal: task.goal ?? null,
+        recurrence: task.recurrence?.display ?? null,
+        created: task.created ?? null,
+        completed: task.completed ?? null,
+        after: task.dependencies.filter((d) => d.relation === "after").flatMap((d) => d.ids),
+        related: task.dependencies.filter((d) => d.relation === "related").flatMap((d) => d.ids),
+        problems: task.diagnostics.map((d) => d.message),
       },
     ];
   });

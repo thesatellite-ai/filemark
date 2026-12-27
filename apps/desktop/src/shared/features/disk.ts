@@ -7,7 +7,7 @@ export const diskFeatures: Feature[] = [
     guide: "edit-files#make-rename-move-and-copy-files",
     area: "Command line",
     title: "Change files from the terminal",
-    text: "Make, rename, move, copy and duplicate files and folders, put them in the Trash and take back the last change or do it again. Open tabs, stars and notes follow a rename or move, also in closed projects. Nothing is ever replaced by surprise.",
+    text: "Make, rename, move, copy and duplicate files and folders, put them in the Trash and take back the last change (a delete too, from the Trash) or do it again. Open tabs, stars and notes follow a rename or move, also in closed projects. Nothing is ever replaced by surprise.",
     cli: ["file new", "file mkdir", "file rename", "file move", "file copy", "file duplicate", "file delete", "file undo", "file redo"],
     since: "0.1.2",
     words: ["mv", "cp", "rm", "touch", "trash", "undo"],

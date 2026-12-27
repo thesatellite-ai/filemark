@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { FileText } from "lucide-react";
+import { FileIcon } from "@/app/shell/fileIcons";
 import { getHost } from "@/app/host";
 import { useLibrary } from "@/app/store";
 import { MENU_ROW } from "@/components/ui/menu-styles";
@@ -123,7 +123,7 @@ export function TabSwitcher() {
           const page = getHost().pages?.tabOf(id);
           const file = files[id] ?? (page && { name: page.name, path: "" });
           if (!file) return null;
-          const Icon = page?.Icon ?? FileText;
+          const Icon = page?.Icon;
           return (
             <button
               key={id}
@@ -136,7 +136,7 @@ export function TabSwitcher() {
               }}
               className={cn(MENU_ROW, i === state.at ? "bg-accent text-accent-foreground" : "hover:bg-accent/60")}
             >
-              <Icon className="text-muted-foreground size-3.5 shrink-0" />
+              {Icon ? <Icon className="text-muted-foreground size-3.5 shrink-0" /> : <FileIcon name={file.name} className="size-3.5" />}
               <span className="truncate">{file.name}</span>
               <span className="text-muted-foreground ml-auto min-w-0 truncate text-[11px]">{dirOf(file.path)}</span>
             </button>

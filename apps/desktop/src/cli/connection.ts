@@ -10,7 +10,15 @@ import { BACKGROUND_FLAG, HEADLESS_ENV, LOG_NAME, NO_WINDOWS_FLAG, SOCKET_NAME, 
 const START_TIMEOUT_MS = 30_000;
 const START_CHECK_MS = 50;
 
-export class AppUnavailable extends Error {}
+export class AppUnavailable extends Error {
+  constructor(
+    message: string,
+    /** app_closed: Filemark was quit while the command waited; internal: it stopped some other way. */
+    readonly code: "app_closed" | "internal" = "internal",
+  ) {
+    super(message);
+  }
+}
 
 const home = resolve(stateHome(process.env, homedir()));
 /** The data folder and log of the app this command talks to, known without asking it. */
@@ -62,7 +70,10 @@ export async function send(request: CliCall, start: boolean, windows = true): Pr
       done(JSON.parse(answer.slice(0, end)) as CliResponse);
     });
     socket.on("error", (err) => fail(new AppUnavailable(`Lost the connection to Filemark: ${err.message}`)));
-    socket.on("close", () => fail(new AppUnavailable("Filemark stopped before it answered.")));
+    // A quit takes its socket away; a crash leaves it behind.
+    socket.on("close", () =>
+      fail(existsSync(socketPath) ? new AppUnavailable("Filemark stopped before it answered.") : new AppUnavailable("Filemark was quit before it answered.", "app_closed")),
+    );
     socket.write(`${JSON.stringify({ ...request, wakes: start && windows } satisfies CliCall)}\n`);
   });
 }

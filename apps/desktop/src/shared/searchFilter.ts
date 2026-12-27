@@ -1,3 +1,5 @@
+import { foldName } from "./sameText";
+
 /**
  * Which files a search looks at. The search panel's two fields and the
  * command line's --type and --exclude both end up here.
@@ -7,7 +9,7 @@
  *   file when its path holds those names one after the other, anywhere, so
  *   "old" is every directory called "old". The folder's own name counts as
  *   the first part of the path.
- * - Capitals don't matter, as on the Mac's disks.
+ * - Capitals and the Unicode form of accents don't matter, as on the Mac's disks.
  */
 export interface FileFilter {
   include: { types: string[]; paths: string[][] };
@@ -24,7 +26,7 @@ function part(list: string[]): FileFilter["include"] {
     const ending = /^\*?\.([^./*]+)$/.exec(word);
     if (ending) types.push(ending[1]!.toLowerCase());
     else {
-      const names = word.toLowerCase().split("/").filter((n) => n && n !== ".");
+      const names = foldName(word).split("/").filter((n) => n && n !== ".");
       if (names.length) paths.push(names);
     }
   }
@@ -46,7 +48,7 @@ function holds(names: string[], inside: string[]): boolean {
 }
 
 export function keeps(filter: FileFilter, folderName: string, relPath: string): boolean {
-  const names = [folderName.toLowerCase(), ...relPath.toLowerCase().split("/")];
+  const names = [foldName(folderName), ...foldName(relPath).split("/")];
   const ending = names.at(-1)!.includes(".") ? names.at(-1)!.split(".").pop()! : "";
   const { include, exclude } = filter;
   if (include.types.length && !include.types.includes(ending)) return false;

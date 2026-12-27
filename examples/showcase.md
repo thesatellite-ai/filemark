@@ -178,7 +178,7 @@ A table with inline code, links, and emphasis:
 
 | Option | Default | Description |
 | --- | :---: | --- |
-| `theme` | `auto` | Follows the host theme; override via [options page](#settings) |
+| `theme` | `auto` | Follows the host theme; override in the options page |
 | `collapsedDepth` | `2` | Initial JSON tree expand depth |
 | `shortenTextAfterLength` | `140` | *Strings longer than this are truncated* |
 

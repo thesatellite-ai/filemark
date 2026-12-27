@@ -76,6 +76,7 @@ export const DOCS_NAV: DocsNavItem[] = [
   { to: "/docs/settings", label: "Settings & permissions" },
   { to: "/docs/shortcuts", label: "Keyboard shortcuts" },
   { to: "/docs/troubleshooting", label: "Troubleshooting" },
+  { to: "/docs/guides", label: "Desktop app guides" },
 ];
 
 // Typographic scale for docs body copy. Applied to the wrapper; child elements

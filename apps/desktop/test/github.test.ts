@@ -263,6 +263,19 @@ test("an update brings new, changed and deleted files, and new pictures", async 
   assert.equal((await a.run<GithubUpdate[]>({ cmd: "github.update" }))[0]!.state, "current");
 });
 
+test("a copy edited here says how many files differ from GitHub, in github list and in an update with nothing new", async () => {
+  hub.repo("acme/edited", { "a.md": "a1\n", "b.md": "b1\n" });
+  const a = app();
+  await a.add("Reading", "acme/edited");
+  const list = async () => (await a.run<GithubFolderInfo[]>({ cmd: "github.list" }))[0]!;
+  assert.equal((await list()).changed, 0);
+  writeFileSync(join(copyRoot(a), "a.md"), "a1\nmine\n");
+  assert.equal((await list()).changed, 1);
+  const [done] = await a.run<GithubUpdate[]>({ cmd: "github.update" });
+  assert.deepEqual([done!.state, done!.changed], ["current", 1]);
+  assert.match(done!.message, /up to date with GitHub; 1 file here differs from it, changed here\./);
+});
+
 test("an update never touches a copy with changes of yours", async () => {
   hub.repo("acme/mine", { "a.md": "a1\n", "b.md": "b1\n", ".gitignore": "*.log\n" });
   const changes: [string, (root: string, a: ReturnType<typeof app>) => void][] = [

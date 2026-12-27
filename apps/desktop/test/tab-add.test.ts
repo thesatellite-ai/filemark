@@ -79,3 +79,20 @@ test("group save says it saved; tab list names the group and the side", async ()
   const split = await run<ListedTab[]>({ cmd: "tab.list", project: "Site" });
   assert.deepEqual(split.map((t) => [t.group, t.side]), [["Review", "right"]]);
 });
+
+test("side by side: group list and tab list count and list both sides, saying which side", async () => {
+  const { run, session, folderId } = setUp();
+  const s = session();
+  s.tabs = [{ folderId, relPath: "a.md" }];
+  s.active = s.tabs[0]!;
+  s.split = { side: "left", ratio: 0.5, other: { tabs: [{ folderId, relPath: "b.md" }, { folderId, relPath: "SUMMARY.md" }], active: { folderId, relPath: "b.md" }, pinned: [], preview: null, scroll: {} } } as never;
+  const groups = await run<GroupsData>({ cmd: "group.list", project: "Site" });
+  assert.equal(groups.groups[0]!.tabs, 3, "both sides count");
+  assert.deepEqual(groups.groups[0]!.sides, { left: 1, right: 2 });
+  const listed = await run<ListedTab[]>({ cmd: "tab.list", project: "Site" });
+  assert.deepEqual(listed.map((t) => [t.path?.split("/").pop(), t.side]), [["a.md", "left"], ["b.md", "right"], ["SUMMARY.md", "right"]]);
+  // With the right side active, the left side is still listed first.
+  session().split = { ...session().split!, side: "right" } as never;
+  const flipped = await run<ListedTab[]>({ cmd: "tab.list", project: "Site" });
+  assert.deepEqual(flipped.map((t) => t.side), ["left", "left", "right"]);
+});

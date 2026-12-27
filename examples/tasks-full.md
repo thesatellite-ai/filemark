@@ -427,8 +427,8 @@ Unrecognized specs emit a warning chip with suggested alternatives — malformed
 Blocked-by detection walks the task graph. A task with `after:task-xyz` or `requires:task-xyz` shows a **🚧 blocked by N** chip listing prerequisites that aren't `done` or `cancelled`. When a blocker finishes, the chip disappears on next render.
 
 - [x] Schema design complete @linus ^task-schema
-- [ ] Write migration @grace !p0 ~2026-04-30 after:task-schema #db
-- [ ] QA migration @karen !p1 after:task-schema,task-migration-run
+- [ ] Write migration ^task-migration-run @grace !p0 ~2026-04-30 after:task-schema #db
+- [ ] QA migration ^task-qa-migration @karen !p1 after:task-schema,task-migration-run
 - [ ] Deploy ^task-deploy requires:task-qa-migration @alice !p0 #launch
 
 Predicate `is:unblocked` now correctly returns tasks whose prerequisites are all done. `is:blocked` matches `status=blocked` OR any open prerequisite.

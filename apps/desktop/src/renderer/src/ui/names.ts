@@ -24,6 +24,9 @@ const CONTROLS = [
 
 /** The editor's own elements stand behind one line, see snapshot.ts. */
 export const EDITOR = ".monaco-editor";
+/** What the editor shows over its text (find and replace, suggestions, hovers):
+ *  controls of their own, read and used like any other. */
+export const EDITOR_WIDGETS = ".overlayWidgets, .contentWidgets, .overflowingContentWidgets, .overflowingOverlayWidgets";
 
 export function isControl(el: Element): boolean {
   if (el.matches(CONTROLS)) return true;

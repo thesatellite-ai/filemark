@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { MIN_PANE_SHARE, type FileAddress, type PaneTabs, type ProjectSession, type Split, type TabGroup, type ViewMode } from "../shared/contract";
+import { fileId, MIN_PANE_SHARE, type FileAddress, type PaneTabs, type ProjectSession, type Split, type TabGroup, type ViewMode } from "../shared/contract";
 import { applyTabOp, sameAddress, TabOpError, tidyTabs, type TabOp, type Tabs } from "../shared/tabOps";
 import { didYouMean } from "../shared/nearest";
+import { comparedFiles, compareOfId } from "../shared/pages";
 import { UserError } from "./errors";
 
 /**
@@ -360,6 +361,14 @@ export function saveShownTabs(s: ProjectSession): void {
 
 /** A folder, or some files of it, left the project: their tabs leave every group. */
 export function dropFolder(s: ProjectSession, folderId: string, gone: (relPath: string) => boolean = () => true): void {
+  dropTabs(s, folderId, gone);
+  for (const g of s.groups) dropTabs(g, folderId, gone);
+}
+
+type Holder = Tabs & { scroll: Record<string, number>; split?: Split };
+
+/** Takes files out of the tabs of a session or a group, both sides; a second pane left with no tabs closes. */
+function dropTabs(o: Holder, folderId: string, gone: (relPath: string) => boolean): void {
   const keep = (t: FileAddress): boolean => t.folderId !== folderId || !gone(t.relPath);
   const clean = (o: Tabs & { scroll: Record<string, number> }): void => {
     o.tabs = o.tabs.filter(keep);
@@ -367,15 +376,34 @@ export function dropFolder(s: ProjectSession, folderId: string, gone: (relPath: 
     Object.assign(o, tidyTabs(o));
     for (const k of Object.keys(o.scroll)) if (k.startsWith(`${folderId}:`) && gone(k.slice(folderId.length + 1))) delete o.scroll[k];
   };
-  // A second pane left with no tabs closes.
-  const cleanAll = (o: Tabs & { scroll: Record<string, number>; split?: Split }): void => {
-    clean(o);
-    if (!o.split) return;
-    clean(o.split.other);
-    if (!o.split.other.tabs.length) delete o.split;
+  clean(o);
+  if (!o.split) return;
+  clean(o.split.other);
+  if (!o.split.other.tabs.length) delete o.split;
+}
+
+/**
+ * Files deleted on disk leave the groups that are not shown, on both sides.
+ * The shown group's tabs are the window's to close. A locked group keeps its
+ * saved tabs: it is a list the user saved, and the file may come back (another
+ * branch, the Trash). True when a group changed.
+ */
+export function dropDeleted(s: ProjectSession, files: readonly FileAddress[]): boolean {
+  const ids = new Set(files.map(fileId));
+  // The file's own tabs, and compare tabs that show it.
+  const gone = (t: FileAddress): boolean => {
+    if (ids.has(fileId(t))) return true;
+    const pair = compareOfId(fileId(t));
+    return pair !== null && comparedFiles(pair).some((id) => ids.has(id));
   };
-  cleanAll(s);
-  s.groups.forEach(cleanAll);
+  let changed = false;
+  for (const g of s.groups) {
+    if (g.id === s.group || g.locked) continue;
+    const drop = [...g.tabs, ...(g.split?.other.tabs ?? [])].filter(gone);
+    for (const t of drop) dropTabs(g, t.folderId, (rel) => rel === t.relPath);
+    if (drop.length) changed = true;
+  }
+  return changed;
 }
 
 /** Which groups have this file as a tab. */

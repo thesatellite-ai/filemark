@@ -278,7 +278,7 @@ Author-controlled rendering area — useful when a mindmap has lots of depth or 
 
 ## 12. Legacy `<MindMap>` wrapping a markdown list
 
-Still supported as a fallback. Prefer the fenced form for reliability (see [MINDMAP_ADR.md](./MINDMAP_ADR.md) — the markdown-block-edge gotcha).
+Still supported as a fallback. Prefer the fenced form for reliability: markdown inside an HTML block only renders when blank lines surround it.
 
 <MindMap title="Wrapper form (legacy)">
 

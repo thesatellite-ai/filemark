@@ -31,9 +31,22 @@ function movedText(r: ChangesAnswer): string {
   return `${moved}\n${plural(links.count, "link")} now ${links.count === 1 ? "leads" : "lead"} nowhere:\n${columns(rows)}\nTo change them: ${how} (or add --update-links next time).`;
 }
 
+/** An undo or redo, then the links it put back and those that stay. */
+function undoneText(r: ChangesAnswer): string {
+  const done = changesText(r);
+  const links = r.links;
+  if (!links?.files.length) return done;
+  const back = links.files.filter((f) => !f.skipped).flatMap((f) => f.fixes.map((x) => [`${short(f.path)}:${x.line}`, x.from, `-> ${x.to}`]));
+  const stay = links.files.filter((f) => f.skipped).flatMap((f) => f.fixes.map((x) => [`${short(f.path)}:${x.line}`, x.from, `(${f.skipped})`]));
+  const parts = [done];
+  if (back.length) parts.push(`Links changed back:\n${columns(back)}`);
+  if (stay.length) parts.push(`${plural(stay.length, "link")} ${stay.length === 1 ? "stays" : "stay"} as ${stay.length === 1 ? "it is" : "they are"}; check ${stay.length === 1 ? "it" : "them"} with filemark links check:\n${columns(stay)}`);
+  return parts.join("\n");
+}
+
 const UPDATE_LINKS: OptionSpec = { summary: "Also change the links in other files that pointed at the old place, in the style they were written." };
 const LINKS_DETAIL =
-  "Links in other documents that led to the old place are not changed by themselves: they are listed, and links update FROM TO changes them. With --update-links they are changed at once. A document with unsaved text in a window is left alone and listed. Changed links are not part of file undo.";
+  "Links in other documents that led to the old place are not changed by themselves: they are listed, and links update FROM TO changes them. With --update-links they are changed at once. A document with unsaved text in a window is left alone and listed. file undo puts changed links back, in each document not changed since.";
 const MOVED = `${CHANGES} After a rename or move also links: {files: [{path, project, fixes: [{line, from, to}], skipped}], count, written}.`;
 
 const paths = (typed: Typed): string[] => typed.args.map(toPath);
@@ -132,7 +145,7 @@ export const editCommands: CommandSpec[] = [
     summary: "Put files or folders in the Trash",
     args: [ENTRIES_ARG],
     options: { recursive: { summary: "Needed for a folder with something in it." } },
-    details: ["To get one back, put it back from the Trash in Finder."],
+    details: ["filemark file undo brings it back from the Trash, or put it back from the Trash in Finder."],
     output: CHANGES,
     errors: [OUTSIDE, PROJECT_FOLDER, "A folder with files in it needs --recursive."],
     examples: ["filemark file delete docs/old.md", "filemark file delete docs/drafts --recursive --json"],
@@ -142,26 +155,30 @@ export const editCommands: CommandSpec[] = [
   {
     name: "file undo",
     runs: "starts",
-    summary: "Take back the last new, rename, move, copy or duplicate in a project",
+    summary: "Take back the last new, rename, move, copy, duplicate or delete in a project",
     args: [PROJECT_ARG],
-    details: ["A delete is not taken back here: put it back from the Trash in Finder."],
-    output: `${CHANGES} --json also has project.`,
+    details: [
+      "A delete comes back from the Trash when it is there unchanged and its name is free; else the answer says where it is.",
+      "The links a rename or move changed (--update-links) go back too, in each file not changed since; the answer lists the links that stay.",
+      "A step that can't be undone any more (its file was changed, taken or deleted since) is dropped with an error, so the next undo takes back the change before it.",
+    ],
+    output: `${CHANGES} --json also has project, and after a rename or move with changed links also links (as file rename prints them; skipped says why a file kept its links).`,
     errors: [NO_PROJECT, "Nothing to undo.", "The file was changed or taken since: nothing is undone."],
     examples: ["filemark file undo", "filemark file undo site --json"],
     request: (typed) => ({ cmd: "file.undo", project: toProject(typed.args[0]) }),
-    render: changesText,
+    render: undoneText,
   },
   {
     name: "file redo",
     runs: "starts",
     summary: "Do again what the last file undo took back in a project",
     args: [PROJECT_ARG],
-    details: ["Any new change after the undo ends the chance to redo it."],
-    output: `${CHANGES} --json also has project.`,
+    details: ["Any new change after the undo ends the chance to redo it.", "Links an undo put back are changed again, in each file not changed since."],
+    output: `${CHANGES} --json also has project, and links as for file undo.`,
     errors: [NO_PROJECT, "Nothing to redo.", "The name is taken again: nothing is redone."],
     examples: ["filemark file redo", "filemark file redo site --json"],
     request: (typed) => ({ cmd: "file.redo", project: toProject(typed.args[0]) }),
-    render: changesText,
+    render: undoneText,
   },
   {
     name: "file write",
@@ -272,11 +289,17 @@ export const editCommands: CommandSpec[] = [
     runs: "window",
     summary: "Open a compare tab in the window: unsaved and disk, or two files, side by side",
     args: [FILE_ARG, { name: "OTHER", summary: "A second file of the same project. Default: the window's unsaved text against the disk.", optional: true }],
-    details: ["It opens in a tab of its own, like a file. The same pair again goes to its tab; typing on a file's side is that file's unsaved text."],
-    output: "The files. --json: {path, with, project}.",
+    options: { diff: { summary: "Print the differences as a unified diff instead of opening a tab; needs no window." } },
+    readsWith: ["diff"],
+    details: [
+      "It opens in a tab of its own, like a file. The same pair again goes to its tab; typing on a file's side is that file's unsaved text.",
+      "In filemark ui snapshot, a line of the tab that differs from the other side is marked - on the left and + on the right.",
+    ],
+    output: "The files. --json: {path, with, project}. With --diff: the differences, empty when there are none; --json: {path, with, project, diff}.",
     errors: [OUTSIDE, NOT_OPEN, "The two files are in different projects."],
-    examples: ["filemark file compare docs/PLAN.md", "filemark file compare docs/PLAN.md docs/PLAN-old.md --json"],
-    request: (typed) => ({ cmd: "file.compare", path: toPath(typed.args[0]!), ...(typed.args[1] !== undefined && { with: toPath(typed.args[1]) }) }),
-    render: (r: { path: string; with: string | null }) => `Comparing ${short(r.path)} with ${r.with ? short(r.with) : "its unsaved text"}, in a tab`,
+    examples: ["filemark file compare docs/PLAN.md", "filemark file compare docs/PLAN.md docs/PLAN-old.md --json", "filemark file compare docs/PLAN.md docs/PLAN-old.md --diff"],
+    request: (typed) => ({ cmd: "file.compare", path: toPath(typed.args[0]!), ...(typed.args[1] !== undefined && { with: toPath(typed.args[1]) }), ...(flag(typed, "diff") && { diff: true }) }),
+    render: (r: { path: string; with: string | null; diff?: string }) =>
+      r.diff !== undefined ? r.diff.trim() || `No differences between ${short(r.path)} and ${r.with ? short(r.with) : "its unsaved text"}.` : `Comparing ${short(r.path)} with ${r.with ? short(r.with) : "its unsaved text"}, in a tab`,
   },
 ];

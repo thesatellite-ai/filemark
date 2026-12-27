@@ -21,7 +21,7 @@ Filemark renders `.md` / `.mdx` / `.json` / `.csv` / `.tsv` / `.sql` / `.prisma`
 - Extending filemark itself — the source is at `chrome-extensions/filemark/packages/**`, use repo conventions
 - VS Code / GitHub rendering — filemark-specific syntax (Callout, Tabs, TaskList, `::` fence) does not render there
 
-**Which files are filemark docs.** Load this skill BEFORE writing or editing any internal doc that is read through filemark: brainstorms, plans, problem docs, roadmaps, ADRs, architecture notes, task lists and component specs, i.e. `.ai/**/*.md`, `docsi/**/*.md`, and any `PLAN.md`, `ROADMAP.md`, `*_ADR.md` or `*_SPEC.md`. Do not freehand components from memory. Keep plain markdown (no filemark components) in files that GitHub or a public site renders: `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, a public `docs/` folder, and per-module READMEs. Chat replies are never filemark. Components to prefer: `<Callout type="info|warn|danger|tip">` for rules and gotchas, `<Tabs>`, `<Details>`, `<ADR>`, `<Stats>`, `<Datagrid>`, `<Chart>`, `<Kanban>`, `<TaskList>` / `<TaskStats>` / `<TaskTimeline>` with sigil task bullets (`- [ ]`, `- [>]`, `- [x]`) and the filter DSL. Always obey the two rules below (blank lines inside block components, explicit closing tags), and never put a raw `<` inside prose: write it as `&lt;` or inside backticks.
+**Which files are filemark docs.** Load this skill BEFORE writing or editing any internal doc that is read through filemark: brainstorms, plans, problem docs, roadmaps, ADRs, architecture notes, task lists and component specs, i.e. `.ai/**/*.md`, `docsi/**/*.md`, and any `PLAN.md`, `ROADMAP.md`, `*_ADR.md` or `*_SPEC.md`. Do not freehand components from memory. Keep plain markdown (no filemark components) in files that GitHub or a public site renders: `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, a public `docs/` folder, and per-module READMEs. Chat replies are never filemark. Components to prefer: `<Callout type="info|warn|danger|tip">` for rules and gotchas, `<Tabs>`, `<Details>`, `<ADR>`, `<Stats>`, `<Datagrid>`, `<Chart>`, `<Kanban>`, `<TaskList>` / `<TaskStats>` / `<TaskTimeline>` with sigil task bullets (`- [ ]`, `- [/]`, `- [x]`) and the filter DSL. Always obey the two rules below (blank lines inside block components, explicit closing tags), and never put a raw `<` inside prose: write it as `&lt;` or inside backticks.
 
 ## File formats Filemark opens
 
@@ -898,7 +898,7 @@ Extras: `show-table` (a11y fallback), `reference-line=<y>`, `annotations=<x1:lab
   bullet marker (`- [ ]` is GFM; all extra sigils are filemark conventions)
 ```
 
-Sigils scanned **tail-first** (from end of line back) — leading prose stays untouched.
+Sigils scanned **tail-first** (from end of line back) — leading prose stays untouched. Reading stops at the first plain word, so a sigil before it stays text: in `- [ ] Call @alice about it !p1`, `@alice` is text. A `word:value` Filemark does not know (`est:3h`, `due:2026-12-20`) stays in the text and does not stop the reading. Fields in other tools' style are not read: write `~2026-12-20`, not `due:2026-12-20`; `&3h`, not `est:3h`, `~3h` or `[estimate:: 3h]`. Such a task shows a ⚠ with the right way, and `filemark check` lists it.
 
 ### Six statuses
 

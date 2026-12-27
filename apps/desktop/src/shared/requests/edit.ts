@@ -1,4 +1,5 @@
 import type { FileAddress, FileEntry } from "../contract";
+import type { LinksUpdate } from "./links";
 
 /**
  * Changing files on disk. Main does every write, after one path check; a
@@ -61,6 +62,8 @@ export interface EditResult {
   undo: string | null;
   /** What `redo` would do again now ("Redo Rename"); null when nothing. */
   redo: string | null;
+  /** After an undo or redo of a rename or move: the links it put back, and those that stay (skipped says why). */
+  links?: LinksUpdate;
 }
 
 /** Text typed in a window and not saved yet; kept by main so it survives a crash. */
@@ -176,7 +179,8 @@ export type EditRequest =
   | { cmd: "file.save"; project: string; path?: string }
   | { cmd: "file.revert"; path: string }
   /** `with` absent: the window's unsaved text against the disk. */
-  | { cmd: "file.compare"; path: string; with?: string };
+  /** `diff`: print the differences instead of opening a tab. */
+  | { cmd: "file.compare"; path: string; with?: string; diff?: boolean };
 
 /** Main -> window for the editor commands; the window answers as for other requests. */
 export type EditWindowRequest =

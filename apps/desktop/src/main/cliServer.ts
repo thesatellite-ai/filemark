@@ -2,7 +2,7 @@ import { chmodSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import type { CliCall, CliResponse } from "../shared/contract";
 import type { Commands } from "./commands";
-import { UserError } from "./errors";
+import { notesOf, UserError } from "./errors";
 import { log } from "./log";
 import { withNamedPaths } from "./namedPaths";
 import { stateNotes } from "./stateFile";
@@ -29,9 +29,24 @@ export function startCliServer(socketPath: string, commands: Commands, before: (
   });
 }
 
+/** Commands still waiting for their answer: a quit answers them itself. */
+const waiting = new Set<Socket>();
+
+/**
+ * At quit: every command still waiting (review wait, a slow window) hears
+ * app_closed, a normal end, instead of a cut connection that reads as a fault.
+ */
+export function answerWaitingAtQuit(): void {
+  const answer: CliResponse = { ok: false, error: { code: "app_closed", message: "Filemark was quit before it answered." } };
+  for (const socket of waiting) if (!socket.destroyed) socket.end(`${JSON.stringify(answer)}\n`);
+  waiting.clear();
+}
+
 function serve(socket: Socket, commands: Commands, before: (request: CliCall) => void): void {
   let buffer = "";
   let work = Promise.resolve();
+  let open = 0;
+  socket.on("close", () => waiting.delete(socket));
   // The command was stopped (Ctrl+C), or has its answer and left.
   const gone = new AbortController();
   socket.on("close", () => gone.abort());
@@ -44,9 +59,12 @@ function serve(socket: Socket, commands: Commands, before: (request: CliCall) =>
       const line = buffer.slice(0, end);
       buffer = buffer.slice(end + 1);
       if (line.trim()) {
+        open++;
+        waiting.add(socket);
         work = work.then(async () => {
           const answer = await respond(line, commands, gone.signal, before);
-          if (!socket.destroyed) socket.write(`${JSON.stringify(answer)}\n`);
+          if (--open === 0) waiting.delete(socket);
+          if (!socket.destroyed && !socket.writableEnded) socket.write(`${JSON.stringify(answer)}\n`);
         });
       }
     }
@@ -62,7 +80,7 @@ async function respond(line: string, commands: Commands, signal: AbortSignal, be
   const answer = await answerOf(line, commands, signal, before);
   const notes = stateNotes.slice(notesShown);
   notesShown = stateNotes.length;
-  return notes.length ? { ...answer, notes } : answer;
+  return notes.length ? { ...answer, notes: [...(answer.notes ?? []), ...notes] } : answer;
 }
 
 async function answerOf(line: string, commands: Commands, signal: AbortSignal, before: (request: CliCall) => void): Promise<CliResponse> {
@@ -79,7 +97,9 @@ async function answerOf(line: string, commands: Commands, signal: AbortSignal, b
 /** The answer to one request, as the app and the command with the app closed give it. */
 export async function answerRequest({ typedIn, ...request }: CliCall, commands: Commands, signal?: AbortSignal): Promise<CliResponse> {
   try {
-    return { ok: true, data: await commands.run(typedIn === undefined ? request : withNamedPaths(commands, request, typedIn), signal) };
+    const data = await commands.run(typedIn === undefined ? request : withNamedPaths(commands, request, typedIn), signal);
+    const notes = notesOf(data);
+    return notes.length ? { ok: true, data, notes } : { ok: true, data };
   } catch (err) {
     if (err instanceof UserError) return { ok: false, error: { code: err.code, message: err.message } };
     log("error", "Command failed", err);

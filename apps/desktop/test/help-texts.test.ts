@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { allCommands } from "../src/cli/commands";
 import { commandHelp } from "../src/cli/help";
+import { TASK_LABELS, taskLabelTable } from "@filemark/tasks/pure";
 
 const help = (name: string): string => commandHelp(allCommands.find((c) => c.name === name)!);
 const file = (rel: string): string => readFileSync(join(process.cwd(), rel), "utf8");
@@ -17,6 +18,13 @@ test("tasks: how one is finished, what a tick does, and which priority is the hi
     assert.match(text, /most urgent|highest/, `${name}: scale`);
     assert.match(text, /!high/, name);
   }
+});
+
+test("tasks: how to write every label a filter can use, from the one list", () => {
+  for (const rel of ["../../docs/guides/tasks-notes-and-revisions.md", "src/cli/skill/playbooks/find-and-read.md"]) assert.ok(file(rel).includes(taskLabelTable()), `${rel} has the table of taskLabelTable()`);
+  const text = help("tasks");
+  for (const l of TASK_LABELS) assert.ok(text.includes(`${l.field} ${l.write}`), `help tasks: ${l.field}`);
+  assert.match(text, /est:3h, stays in the text/);
 });
 
 test("rename and move: links change only when asked", () => {

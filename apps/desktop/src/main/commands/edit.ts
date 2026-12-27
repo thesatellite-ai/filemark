@@ -5,6 +5,7 @@ import type { CommandContext } from "./handlers";
 import { updateLinks } from "../linkMoves";
 import { copyEntries, createEntry, moveEntries, renameEntry, redoLast, trashEntries, undoLast, unsavedList, writeFromCli } from "../edit/actions";
 import { folderFor, showAll } from "../edit/calls";
+import { compareDiff } from "../edit/compareText";
 import { appsFor } from "../edit/openWith";
 import { checkedPath } from "../edit/places";
 import { UserError } from "../errors";
@@ -39,10 +40,23 @@ function rows(result: EditResult): ChangesAnswer {
         return { op: ch.op, from: ch.from.path, to: ch.to.path, kind: ch.to.kind };
     }
   });
-  return { changes, undo: result.undo, redo: result.redo };
+  return { changes, undo: result.undo, redo: result.redo, ...(result.links && { links: result.links }) };
 }
 
 const refs = (paths: string[]) => paths.map((path) => ({ path }));
+
+/**
+ * A change by a Filemark command is the user's own, not another program's.
+ * While a review is open in a project that holds one of the paths, it is an
+ * agent's edit to review, so it shows in Changes like any other program's.
+ */
+function byCommand<T>(c: CommandContext, paths: readonly string[], work: () => Promise<T>): Promise<T> {
+  const inside = (folder: string, path: string) => path === folder || path.startsWith(`${folder}/`);
+  const reviewed = c.state.projects.some(
+    (p) => p.folders.some((f) => paths.some((path) => inside(f.path, path))) && c.state.review(p.id).value.requests.some((r) => r.state === "open"),
+  );
+  return asWriter(reviewed ? "outside" : "command", work);
+}
 
 /** A rename or move, then the links that led to the old places: rewritten when asked, else listed. */
 async function withLinks(c: CommandContext, result: EditResult, write: boolean): Promise<ChangesAnswer> {
@@ -51,15 +65,15 @@ async function withLinks(c: CommandContext, result: EditResult, write: boolean):
 }
 
 /** `file new`, `file rename` and the rest: changes on disk from the command line.
- *  They show in Changes like those of any other program; a rename takes everything kept with it. */
+ *  They are the user's own, except while a review is open (see byCommand); a rename takes everything kept with it. */
 export const editHandlers: Handlers<EditRequest> = {
-  "file.new": async (r, c) => rows(await asWriter("outside", () => createEntry(c, null, { path: dirname(r.path) }, basename(r.path), "file", r.text ?? ""))),
-  "file.mkdir": async (r, c) => rows(await asWriter("outside", () => createEntry(c, null, { path: dirname(r.path) }, basename(r.path), "folder"))),
+  "file.new": async (r, c) => rows(await byCommand(c, [r.path], () => createEntry(c, null, { path: dirname(r.path) }, basename(r.path), "file", r.text ?? ""))),
+  "file.mkdir": async (r, c) => rows(await byCommand(c, [r.path], () => createEntry(c, null, { path: dirname(r.path) }, basename(r.path), "folder"))),
   "file.rename": async (r, c) => withLinks(c, await renameEntry(c, null, { path: r.path }, r.name), r.updateLinks),
   "file.move": async (r, c) => withLinks(c, await moveEntries(c, null, refs(r.paths), { path: r.to }), r.updateLinks),
-  "file.copy": async (r, c) => rows(await asWriter("outside", () => copyEntries(c, null, refs(r.paths), { path: r.to }, false))),
-  "file.duplicate": async (r, c) => rows(await asWriter("outside", () => copyEntries(c, null, refs(r.paths), null, true))),
-  "file.delete": async (r, c) => rows(await asWriter("outside", () => trashEntries(c, null, refs(r.paths), r.recursive))),
+  "file.copy": async (r, c) => rows(await byCommand(c, [r.to], () => copyEntries(c, null, refs(r.paths), { path: r.to }, false))),
+  "file.duplicate": async (r, c) => rows(await byCommand(c, r.paths, () => copyEntries(c, null, refs(r.paths), null, true))),
+  "file.delete": async (r, c) => rows(await byCommand(c, r.paths, () => trashEntries(c, null, refs(r.paths), r.recursive))),
   "file.undo": async (r, c) => {
     const project = c.find(r.project);
     return { project: project.name, ...rows(await undoLast(c, project)) };
@@ -69,7 +83,7 @@ export const editHandlers: Handlers<EditRequest> = {
     return { project: project.name, ...rows(await redoLast(c, project)) };
   },
   "file.write": async (r, c) => {
-    const answer = await asWriter("outside", () => writeFromCli(c, r.path, r.text, r.create, r.force));
+    const answer = await byCommand(c, [r.path], () => writeFromCli(c, r.path, r.text, r.create, r.force));
     if (answer.kind === "conflict") throw new UserError("invalid", `${r.path} changed while it was being written. Nothing was written; try again.`);
     return { path: answer.file.path, bytes: answer.version.size, hash: answer.version.hash };
   },
@@ -123,6 +137,7 @@ export const editHandlers: Handlers<EditRequest> = {
     return { path: r.path, project: project.name };
   },
   "file.compare": async (r, c) => {
+    if (r.diff) return compareDiff(c, r.path, r.with);
     const { project, address } = c.locate(r.path);
     const other = r.with !== undefined ? c.locate(r.with) : null;
     if (other && other.project.id !== project.id) throw new UserError("invalid", "Both files must be in the same project to compare them in its window.");

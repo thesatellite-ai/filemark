@@ -99,8 +99,14 @@ function fix(parent: Node, source: string, options: UnclosedTagsOptions): void {
 }
 
 /** A start tag at a given place in the source: its name, and the `/` of a
- *  written `/>`. */
-const START_TAG = /<([A-Za-z][\w-]*)[^>]*?(\/?)>/y;
+ *  written `/>`. A `>` inside a quoted value (`filter="estimate>2h"`) does
+ *  not end the tag. Each part starts with a different character (a quote or
+ *  not), so a long tag or an unclosed quote is read once, not tried again in
+ *  many ways. */
+const START_TAG = /<([A-Za-z][\w-]*)(?:[^>"']|"[^"]*"|'[^']*')*?(\/?)>/y;
+/** The same without quotes, for a tag the one above cannot read: a stray
+ *  quote in an unquoted value (`title=it's`), as the HTML parser allows. */
+const START_TAG_PLAIN = /<([A-Za-z][\w-]*)[^>]*?(\/?)>/y;
 
 /** How the tag was written in the source: closed with `</Tag>`, self-closed
  *  with `/>`, or left open. Null when the source position is unknown. */
@@ -114,7 +120,8 @@ function howWritten(
   // Read only the start tag and the end, not the whole element: an open
   // tag can hold the rest of a long document.
   START_TAG.lastIndex = start;
-  const startTag = START_TAG.exec(source);
+  START_TAG_PLAIN.lastIndex = start;
+  const startTag = START_TAG.exec(source) ?? START_TAG_PLAIN.exec(source);
   if (!startTag || startTag[1].toLowerCase() !== node.tagName) return null;
   const name = startTag[1];
   // A closed element's position ends right after its `</tag>`.

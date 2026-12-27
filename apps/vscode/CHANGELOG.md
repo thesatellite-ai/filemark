@@ -2,11 +2,24 @@
 
 All notable changes to the Filemark VS Code extension are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.1.5 — 2026-12-27
+
+### Added
+
+- **Save diagrams, charts and pictures** — every diagram and chart (Mermaid, mind maps, charts, heatmaps, treemaps, timelines, database schemas) has an Export button: save it as SVG or PNG, or copy it as PNG. Point at a picture in the document to save it as it is. VS Code asks where to put the file. Before, charts showed an SVG button that did nothing in VS Code.
+- **GitHub alerts** — `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]` show as coloured callouts, as on GitHub. Other types stay quotes.
+- **Every task state** — tasks in progress `[/]`, blocked `[!]`, with a question `[?]` and cancelled `[-]` get their own checkbox instead of showing as text. Clicking one marks it done.
+- **More task filters** in `<TaskList>`, `<Kanban>` and the other task views: `not in (...)`, `text:"two words"`, dates such as `due<=+3d`, estimates such as `estimate>2h`, and an owner or tag now matches a task that has several.
 
 ### Fixed
 
-- **A code block can no longer freeze the preview** — certain one-line Go code blocks made the syntax highlighter's Go grammar backtrack for minutes, freezing the whole preview. Highlighting now runs in background workers with a time limit per block; a block that runs over shows as plain text and the rest of the document is unaffected. (Shared `@filemark/mdx` fix — also affects the Chrome extension + website.)
+- **A code block can no longer freeze the preview** — certain one-line Go code blocks made the syntax highlighter's Go grammar backtrack for minutes, freezing the whole preview. Highlighting now runs in background workers with a time limit per block; a block that runs over shows as plain text and the rest of the document is unaffected.
+- **Links to other files** — a link to a heading in another file (`plan.md#next-steps`) opens that file at the heading, names with spaces written as `%20` open, a link to a folder shows it in the Explorer, and pictures or PDFs open in VS Code's viewer for them. Before, these did nothing.
+- **No hidden words in tasks** — words of a task line that are not labels, such as `due:2026-12-20`, stay visible. The ⚠ mark shows only for a likely mistake and says how to write it right. Owners and tags accept letters of every language.
+- **Long documents** with many lists and tasks open faster.
+- **Mind maps inside a folded section** draw when the section is opened, and chart labels no longer cover the legend.
+- **`<Diff>`, `<Heatmap>` and `<Treemap>`** show again, JSON colours are readable in dark mode, wide pages no longer scroll sideways, and an unclosed HTML tag no longer swallows the rest of the document.
+- **Diagrams** — the diagram library is upgraded (Mermaid 12). Diagrams keep their look, and ER diagrams show relations that were missing before.
 
 ## 0.1.4 — 2026-11-05
 

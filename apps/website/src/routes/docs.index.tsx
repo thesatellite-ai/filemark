@@ -73,6 +73,11 @@ const SECTIONS = [
     title: "Troubleshooting",
     body: "Blank viewers, permissions, sandboxed pages, and other gotchas — with fixes.",
   },
+  {
+    to: "/docs/guides",
+    title: "Desktop app guides",
+    body: "Filemark Desktop, the Mac app you build from source: projects, tabs, editing, links, checks and the filemark command.",
+  },
 ];
 
 function DocsIndex(): React.ReactElement {

@@ -49,7 +49,9 @@ Hover any cell for the date + value. Cells colour-grade from `--muted` (no activ
 <AnnotatedImage src="https://markmap.js.org/favicon.png" alt="Markmap logo" caption="Click any pin to see the hotspot description.">
 
 <Hotspot x="0.20" y="0.30" label="Top-left">
+
 The top-left quadrant of the logo. Hotspots can hold any markdown — **bold**, `code`, [links](https://markmap.js.org).
+
 </Hotspot>
 
 <Hotspot x="0.78" y="0.32" label="Top-right">
@@ -58,6 +60,7 @@ Right side. Markdown body works fully — even nested lists:
 - one
 - two
 - three
+
 </Hotspot>
 
 <Hotspot x="0.50" y="0.78" label="Bottom-center">

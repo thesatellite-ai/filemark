@@ -22,6 +22,8 @@ export interface GithubFolderInfo {
   problem: string | null;
   /** Files changed in the copy, when that is what stopped the update. */
   edits: number;
+  /** Files that differ from GitHub's version now (changed, added or deleted here), from git status; null when it can't be asked. */
+  changed?: number | null;
   busy: boolean;
 }
 

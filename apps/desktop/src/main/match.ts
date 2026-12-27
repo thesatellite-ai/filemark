@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { FileAddress, Project, ProjectFolder } from "../shared/contract";
 import { holds } from "../shared/onlyFiles";
+import { sameName } from "../shared/sameText";
 
 /** Real location, or the cleaned path itself when it is not on disk. A missing
  *  tail is kept, so a deleted file still maps to its folder. */
@@ -54,7 +55,7 @@ export type ProjectMatch =
   | { kind: "none" }
   | { kind: "many"; projects: Project[] };
 
-/** Finds a project by id, by name (any letter case), or by a path inside it. */
+/** Finds a project by id, by name (any letter case, either Unicode form), or by a path inside it. */
 export function matchProject(projects: Project[], key: string): ProjectMatch {
   const byId = projects.find((p) => p.id === key);
   if (byId) return { kind: "one", project: byId };
@@ -65,7 +66,7 @@ export function matchProject(projects: Project[], key: string): ProjectMatch {
     return toMatch([...new Set(best.map((m) => m.project))]);
   }
   const exact = projects.filter((p) => p.name === key);
-  return toMatch(exact.length ? exact : projects.filter((p) => p.name.toLowerCase() === key.toLowerCase()));
+  return toMatch(exact.length ? exact : projects.filter((p) => sameName(p.name, key)));
 }
 
 function toMatch(projects: Project[]): ProjectMatch {

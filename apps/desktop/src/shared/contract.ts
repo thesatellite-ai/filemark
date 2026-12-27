@@ -363,6 +363,10 @@ export type CliErrorCode =
   | "not_open"
   /** The window closed while it was asked something. */
   | "window_closed"
+  /** Filemark was quit while the command waited for its answer: a normal end, not a fault. */
+  | "app_closed"
+  /** The command was typed wrong (exit 2): unknown word or option, a missing or extra argument. */
+  | "usage"
   /** Filemark is not running and the command needs a live window. The message
    *  names the command that starts it. */
   | "not_running"

@@ -40,7 +40,7 @@ filemark settings set github.auto-update off
 
 ## When you changed a file
 
-A folder with a file you changed is not updated, so your text is never overwritten. The line says **not updated: you changed files**, and `github update` names them. Put your text somewhere else and bring the old text back, and updates go on.
+A folder with a file you changed is not updated, so your text is never overwritten. The line says **not updated: you changed files**, and `github update` names them. Put your text somewhere else and bring the old text back, and updates go on. `github list` and `github update` also say how many files differ from GitHub right now, before any new change comes from GitHub.
 
 An update from GitHub is not listed in [Needs you](./work-with-agents.md#needs-you): only edits by a program on your Mac are.
 

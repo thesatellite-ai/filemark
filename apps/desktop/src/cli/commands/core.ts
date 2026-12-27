@@ -236,14 +236,14 @@ export const coreCommands: CommandSpec[] = [
     summary: "Make a project and open it; it can have several folders, or none yet",
     args: [{ name: "FOLDER", summary: "Its folders, or links to GitHub.", optional: true, many: true }],
     options: {
-      name: { value: "NAME", summary: "Name to show (default: the first folder's name)." },
+      name: { value: "NAME", summary: "Name to show (default: the first folder's name, with a number when a project has it already)." },
       "no-open": { summary: "Only add it." },
       account: ACCOUNT_OPTION,
       background: BACKGROUND,
     },
     details: ["Needs a folder, a link or a name. Folders can be added later: filemark folder add", "Adding the same folders again gives back the project that has them.", ...LINK_DETAILS],
     output: "Added, or Already a project, with its folders. --json: the project, with created.",
-    errors: ["A folder is not there, or is a file. For a project without a folder give --name.", NO_ACCESS, OFFLINE],
+    errors: ["A folder is not there, or is a file. For a project without a folder give --name.", "Another project has that name already (capitals and accents aside): nothing is added.", NO_ACCESS, OFFLINE],
     examples: ["filemark project add .", "filemark project add ~/work/site ~/notes/site --name Site", 'filemark project add --name "Client work"', "filemark project add https://github.com/acme/guides", "filemark project add https://github.com/acme/site/tree/main/docs --name Docs"],
     request(typed) {
       const name = option(typed, "name");
@@ -294,7 +294,7 @@ export const coreCommands: CommandSpec[] = [
     summary: "Change a project's name",
     args: [PROJECT_NAMED, { name: "NAME", summary: "The new name." }],
     output: "Renamed to NAME. --json: the project.",
-    errors: [NO_PROJECT, "The name is empty."],
+    errors: [NO_PROJECT, "The name is empty.", "Another project has that name already (capitals and accents aside)."],
     examples: ['filemark project rename site "Site docs"', "filemark project rename ./docs Notes --json"],
     request: (typed) => ({ cmd: "project.rename", project: toProject(typed.args[0]), name: typed.args[1]! }),
     render: (p: ProjectInfo) => `Renamed to ${p.name}`,

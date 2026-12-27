@@ -48,6 +48,8 @@ export interface CommandSpec {
   withoutWindows?: true;
   /** Options that make a reading command show or change something, so it starts Filemark. */
   startsWith?: string[];
+  /** Options that make a window command only read, so it answers with Filemark closed. */
+  readsWith?: string[];
   /** More help, one line each. */
   details?: string[];
   /** What comes back, and the fields of `data` with --json. */

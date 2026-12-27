@@ -44,7 +44,7 @@ filemark review cancel r-4c1f0a
 
 ## See what changed
 
-When a program edits a file, the edit is on disk at once. Filemark keeps the text from before and shows a bar above the document.
+When a program edits a file, the edit is on disk at once. Filemark keeps the text from before and shows a bar above the document. Files made or changed with the `file` commands are your own changes and are not listed, except while a review is open in the project: then an agent's `file write` shows here too.
 
 1. Click **Show** in the bar.
 2. At each change, **Accept** marks it as seen. **Reject** puts the old lines back.

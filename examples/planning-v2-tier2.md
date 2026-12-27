@@ -102,11 +102,3 @@ Coords are 0..1; (0,0) is bottom-left of the inner grid. Top-left = "Quick wins"
 </Timeline>
 
 Diamond markers = single-day events; bars = date-range events (`date` + `end`). `highlight` colour-promotes a milestone to primary. The vertical dashed line marks today (when within range).
-
----
-
-## Source — all tasks
-
-- [ ] Update OKR doc with new target @aman !p1 ~2026-04-26 (q3-planning) ^task-okr-update
-- [ ] Draft infra-hire JD @grace !p2 ~2026-05-01 (q3-planning) ^task-jd-draft
-- [ ] Schedule Q3 kickoff next Monday @linus !p1 ~2026-04-29 (q3-planning) ^task-kickoff

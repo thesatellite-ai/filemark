@@ -132,6 +132,18 @@ export const groupsFeatures: Feature[] = [
     since: "0.1.1",
   },
   {
+    id: "close-deleted-tabs",
+    guide: "tabs-groups-and-sides#when-a-file-is-deleted",
+    area: "Tabs and groups",
+    title: "Tabs of deleted files close",
+    text: "When a file is deleted, by Filemark, the command line, Finder or a script, its tabs close in every group and on both sides, after a short wait so a file that is written again keeps its tab. A tab with unsaved text stays, struck through, and saving writes the file again. A folder that can't be reached closes nothing, and a locked group keeps its saved tabs. Reopen closed tab brings one back once the file is back.",
+    settings: ["sidebar.close-deleted-tabs"],
+    commands: ["reopen-tab"],
+    cli: ["tab reopen"],
+    since: "0.1.3",
+    words: ["deleted", "removed", "close on delete", "closeOnFileDelete", "git checkout", "strike through"],
+  },
+  {
     id: "sidebar-keys",
     guide: "find-and-search#filter-the-sidebar",
     area: "Projects",

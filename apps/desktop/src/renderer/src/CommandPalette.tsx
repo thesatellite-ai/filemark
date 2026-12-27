@@ -3,10 +3,12 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
+import { FileIcon } from "@/app/shell/fileIcons";
 import { cn } from "@/lib/utils";
 import { commandsPage } from "./commands";
 import type { Choice, ListPage, Page, PromptPage } from "./palette";
 import { useWindow } from "./windowState";
+import { nfc } from "../../shared/sameText";
 
 /** More rows than this don't help anyone, and typing one more letter does. */
 const MAX_ROWS = 100;
@@ -151,10 +153,11 @@ function List({ page, onBack, onPick }: { page: ListPage; onBack?: () => void; o
 }
 
 function Row({ choice, showGroup, onPick }: { choice: Choice; showGroup: boolean; onPick: (choice: Choice) => void }) {
-  const { title, detail, mark, keys = [], page, group } = choice;
+  const { title, detail, mark, keys = [], page, group, fileIcon } = choice;
   const note = mark ?? (showGroup ? group : undefined);
   return (
     <CommandItem value={choice.id} onSelect={() => onPick(choice)} className="min-h-7 gap-2 px-2 py-1 text-[13px]">
+      {fileIcon && <FileIcon name={fileIcon} className="size-3.5 shrink-0" />}
       <span className={cn("truncate", detail && "max-w-[60%] shrink-0")}>{title}</span>
       {detail && <span className="text-muted-foreground min-w-0 truncate text-[11px]">{detail}</span>}
       <span className="ml-auto flex shrink-0 items-center gap-1 pl-2">
@@ -169,11 +172,12 @@ function Row({ choice, showGroup, onPick }: { choice: Choice; showGroup: boolean
 }
 
 function rank(choices: Choice[], query: string): Choice[] {
-  const text = query.trim();
+  const text = nfc(query.trim());
   if (!text) return choices.slice(0, MAX_ROWS);
   const score = (choice: Choice, index: number): number => {
-    const title = choice.title.trim();
-    const other = [choice.detail ?? "", ...(choice.keywords ?? [])];
+    // File names can be stored with accents in either Unicode form.
+    const title = nfc(choice.title.trim());
+    const other = [choice.detail ?? "", ...(choice.keywords ?? [])].map(nfc);
     const found = Math.max(defaultFilter(title, text), defaultFilter(title, text, other) * OTHER_WORDS_WEIGHT);
     // Lists are loaded with the most useful entries first.
     return found && found + EARLIER_BONUS * (1 - index / choices.length);

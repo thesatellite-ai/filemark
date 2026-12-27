@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ChevronRight, CornerLeftUp, FileText, Folder, Hash } from "lucide-react";
+import { ChevronRight, CornerLeftUp, Hash } from "lucide-react";
+import { FileIcon } from "@/app/shell/fileIcons";
 import { create } from "zustand";
 import { cn } from "@/lib/utils";
 import { getHost } from "@/app/host";
@@ -253,7 +254,7 @@ export function Breadcrumbs({ fileId, box }: { fileId: string | null; box?: HTML
           const label = d.kind === "more" ? "…" : d.kind === "heading" ? d.label : d.part.label;
           const title = d.kind === "more" ? d.dirs.map((p) => p.label).join("/") : d.kind === "heading" ? d.title : d.part.title;
           const last = i === drawn.length - 1;
-          const Icon = d.kind === "heading" ? Hash : d.kind === "part" && d.part.kind === "file" ? FileText : null;
+          const fileName = d.kind === "part" && d.part.kind === "file" ? d.part.label : null;
           return (
             <span key={`${i}:${label}`} className={cn("flex items-center", squeeze && (d.kind === "heading" || (d.kind === "part" && d.part.kind === "file")) ? "min-w-0" : "shrink-0")}>
               {i > 0 && <ChevronRight aria-hidden className="text-muted-foreground/60 mx-0.5 size-3 shrink-0" />}
@@ -288,7 +289,8 @@ export function Breadcrumbs({ fileId, box }: { fileId: string | null; box?: HTML
                   menu?.at === i && "bg-accent",
                 )}
               >
-                {Icon && <Icon aria-hidden className="size-3 shrink-0 opacity-70" />}
+                {d.kind === "heading" && <Hash aria-hidden className="size-3 shrink-0 opacity-70" />}
+                {fileName !== null && <FileIcon name={fileName} className="size-3" />}
                 <span className="truncate">{label}</span>
               </button>
             </span>
@@ -317,7 +319,7 @@ export function Breadcrumbs({ fileId, box }: { fileId: string | null; box?: HTML
           <ul id="fm-crumb-list" role="listbox" aria-label="Neighbours" className="overflow-y-auto py-1" style={{ maxHeight: LIST_MAX_PX }}>
             {rows.length === 0 && <li className="text-muted-foreground px-2 py-1 text-[12px]">Nothing here has that name.</li>}
             {rows.map((row, i) => {
-              const Icon = row.kind === "up" ? CornerLeftUp : row.kind === "file" ? FileText : row.kind === "heading" ? Hash : Folder;
+              const Icon = row.kind === "up" ? CornerLeftUp : row.kind === "heading" ? Hash : null;
               return (
                 <li
                   key={`${row.kind}:${row.kind === "heading" ? i : row.label}:${i}`}
@@ -337,7 +339,7 @@ export function Breadcrumbs({ fileId, box }: { fileId: string | null; box?: HTML
                   )}
                   style={row.kind === "heading" ? { paddingLeft: 8 + (row.level - 1) * 12 } : undefined}
                 >
-                  <Icon aria-hidden className="text-muted-foreground size-3 shrink-0" />
+                  {Icon ? <Icon aria-hidden className="text-muted-foreground size-3 shrink-0" /> : <FileIcon name={row.label} folder={row.kind !== "file"} className="size-3" />}
                   <span className="truncate">{row.kind === "up" ? `Up to ${row.label}` : row.label}</span>
                   {(row.kind === "dir" || row.kind === "folder") && <ChevronRight aria-hidden className="text-muted-foreground ml-auto size-3 shrink-0" />}
                 </li>

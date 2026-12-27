@@ -14,6 +14,8 @@ filemark ui windows
 
 A snapshot lists every part of the window. Each control has a ref: a short word in `[ ]`, like `kd12`. A ref stays the same as long as its control is there, and is never given to another one.
 
+An open editor lists its lines, then what is over them: the find and replace bar (⌘F, ⌘⌥F) and suggestions, with refs like any control. In a compare tab, a line that differs from the other side is marked `-` on the left and `+` on the right.
+
 A long page stops at 200 lines and says how to read on. Buttons that show only while the mouse is over their row are left out; the last line says how many, and `--hover` lists them. They can be clicked like any other.
 
 ## Click, type and press keys

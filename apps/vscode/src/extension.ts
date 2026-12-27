@@ -29,6 +29,8 @@ import { registerFolding } from "./features/folding";
 import { registerLinks } from "./features/links";
 import { registerStatusBar } from "./features/statusBar";
 import { registerTaskTree } from "./features/taskTree";
+import { handleImageMessage } from "./features/images";
+import { headingLine, splitLink } from "./features/linkTarget";
 
 const MARKDOWN_LANGUAGE_ID = "markdown";
 const CONFIG_SECTION = "filemark";
@@ -503,6 +505,8 @@ function openPreview(
       void context.globalState.update(ZOOM_KEY, clampZoom(raw.zoom)).then(repostAll);
     } else if (raw.type === MSG.toggleTask) {
       void toggleTaskLine(document, raw.line);
+    } else if (raw.type === MSG.saveImages || raw.type === MSG.readPicture) {
+      void handleImageMessage(raw, panel.webview, docDir);
     }
   });
 
@@ -708,21 +712,40 @@ function tryLaunch(
   });
 }
 
-/** Open links / relative file references from the preview. */
+/** Open links / relative file references from the preview. A link may name a
+ *  heading (`plan.md#next-steps`), be URL-encoded (`My%20plan.md`), be a
+ *  `file://` address, or point at a folder (shown in the Explorer). */
 async function handleNavigate(
   href: string,
   docDir: vscode.Uri,
 ): Promise<void> {
-  if (/^https?:\/\//i.test(href)) {
+  if (/^(https?|mailto):/i.test(href)) {
     await vscode.env.openExternal(vscode.Uri.parse(href));
     return;
   }
   if (href.startsWith("#")) return; // in-doc anchor — nothing to open
-  const target = vscode.Uri.file(path.resolve(docDir.fsPath, href));
+  const { path: linkPath, fragment } = splitLink(href);
+  const target = /^file:/i.test(linkPath)
+    ? vscode.Uri.parse(linkPath)
+    : vscode.Uri.file(path.resolve(docDir.fsPath, linkPath));
   try {
-    await vscode.window.showTextDocument(target);
+    const stat = await vscode.workspace.fs.stat(target);
+    if (stat.type & vscode.FileType.Directory) {
+      await vscode.commands.executeCommand("revealInExplorer", target);
+      return;
+    }
+    if (!fragment) {
+      // Pictures, PDFs and the like open in VS Code's own viewer for them.
+      await vscode.commands.executeCommand("vscode.open", target);
+      return;
+    }
+    const document = await vscode.workspace.openTextDocument(target);
+    const line = headingLine(document.getText().split(/\r?\n/), fragment) ?? 0;
+    await vscode.window.showTextDocument(document, {
+      selection: new vscode.Range(line, 0, line, 0),
+    });
   } catch {
-    /* not a file we can open — ignore */
+    void vscode.window.showWarningMessage(`Filemark: cannot open ${href}`);
   }
 }
 

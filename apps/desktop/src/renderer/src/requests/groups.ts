@@ -36,7 +36,8 @@ export const groupsRequests: Handlers<GroupWindowRequest> = {
 
   async "tab.reopen"() {
     if (!canReopenTab()) throw new RequestError("not_found", "No closed tab to reopen in this group. Closed tabs are kept while the window is open.");
-    await reopenTab();
+    const problem = await reopenTab();
+    if (problem) throw new RequestError("not_found", problem);
     await saveSession();
     return null;
   },

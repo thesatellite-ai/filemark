@@ -124,7 +124,9 @@ export function filterTasks(
  */
 export function parseFilter(source: string): Predicate | null {
   try {
-    const parser = new Parser(tokenize(source));
+    // Accents can be stored two ways (é as one letter or as e + mark); the
+    // parser keeps owners and tags in the composed form, so the filter does too.
+    const parser = new Parser(tokenize(source.normalize("NFC")));
     const ast = parser.parseExpr();
     if (!parser.done) return null;
     return ast;
@@ -290,7 +292,7 @@ function tokenize(src: string): Token[] {
       continue;
     }
     // Identifier / bareword (includes `.`, `-`, `+`, `_`, `/`, `*`, `:`, `#`, `@` for field-name tokens and values)
-    const m = /^[A-Za-z0-9_.\-+\/*:#@]+/.exec(src.slice(i));
+    const m = /^[\p{L}\p{M}\p{N}_.\-+\/*:#@]+/u.exec(src.slice(i));
     if (m) {
       const value = m[0];
       // Keywords recognized in upper-case too, but normalize.
@@ -621,11 +623,11 @@ function evalText(
 ): boolean {
   if (kind === "mentions") {
     return (
-      t.text.includes(`@${value}`) || t.owners.includes(value) || t.raw.includes(`@${value}`)
+      t.text.normalize("NFC").includes(`@${value}`) || t.owners.includes(value) || t.raw.normalize("NFC").includes(`@${value}`)
     );
   }
-  const needle = value.toLowerCase();
-  const hay = (kind === "text" ? t.text : t.raw).toLowerCase();
+  const needle = value.normalize("NFC").toLowerCase();
+  const hay = (kind === "text" ? t.text : t.raw).normalize("NFC").toLowerCase();
   return hay.includes(needle);
 }
 

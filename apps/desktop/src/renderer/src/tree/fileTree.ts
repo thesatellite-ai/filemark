@@ -20,6 +20,7 @@ import { openBeside } from "../split";
 import { openFile } from "../tabActions";
 import { markRead, useUnread } from "../unread";
 import { useWindow } from "../windowState";
+import { foldName } from "../../../shared/sameText";
 
 /** What the tree's file actions keep between clicks. */
 interface FileTreeState {
@@ -188,7 +189,7 @@ export async function redo(): Promise<void> {
 function entriesOf(folderId: string): { files: Set<string>; all: Map<string, string> } {
   const files = new Set<string>();
   const all = new Map<string, string>();
-  const add = (path: string) => all.set(path.toLowerCase(), path);
+  const add = (path: string) => all.set(foldName(path), path);
   for (const f of Object.values(useLibrary.getState().files)) {
     if (f.folderId !== folderId || f.missing) continue;
     files.add(f.path);
@@ -221,7 +222,7 @@ export function nameProblem(naming: Naming, name: string): string | null {
     if (files.has(join(dir, on))) return `"${on}" is a file, so nothing can go inside it.`;
   }
   const full = join(dir, name);
-  const there = all.get(full.toLowerCase());
+  const there = all.get(foldName(full));
   if (!there || there === self) return null;
   if (there === full) return `"${name}" is already here. Choose another name.`;
   return `"${there.split("/").pop()}" is already here, in other capitals. The Mac sees them as the same name.`;

@@ -1,5 +1,9 @@
 import type { CommandSpec, Runs } from "./spec";
 
+/** The one rule for exit codes, in the general help and the skill. */
+export const EXIT_CODES =
+  "Exit codes: 0 done, 1 failed, 2 wrong usage (error code usage). Exit 1 with ok:true in --json means the command worked and the answer is no, or something was found: check and links check found problems, review wait ran out of time, changes accept or reject left a file alone. Each such command says so in its help.";
+
 /** Options every command takes. */
 export const COMMON_OPTIONS = {
   json: "Print {\"ok\":true,\"data\":…} or {\"ok\":false,\"error\":{\"code\",\"message\"}}.",
@@ -28,10 +32,11 @@ export interface CommandData {
 }
 
 /** What a command does while Filemark is closed. Also in the skill's reference. */
-export function whenClosed(spec: Pick<CommandSpec, "runs" | "startsWith">): string {
+export function whenClosed(spec: Pick<CommandSpec, "runs" | "startsWith" | "readsWith">): string {
   const showing = spec.startsWith?.length ? ` With ${spec.startsWith.map((o) => `--${o}`).join(" or ")} it starts Filemark.` : "";
+  const reading = spec.readsWith?.length ? ` With ${spec.readsWith.map((o) => `--${o}`).join(" or ")} it reads the stored files instead.` : "";
   if (spec.runs === "reads") return `Reads the stored files; never starts Filemark.${showing}`;
-  if (spec.runs === "window") return "Needs a live window: fails with not_running (exit 1); start Filemark with: filemark app start.";
+  if (spec.runs === "window") return `Needs a live window: fails with not_running (exit 1); start Filemark with: filemark app start.${reading}`;
   return "Starts Filemark, in the background, when it is not running.";
 }
 
@@ -84,8 +89,9 @@ export function overview(specs: readonly CommandSpec[]): string {
     "",
     ...[...areas].flatMap(([area, list]) => [`${area}:`, ...list.map((s) => `  ${s.name.padEnd(width)}${s.summary}`), ""]),
     "Options for every command:",
-    "  --json      Print {\"ok\":true,\"data\":…} or {\"ok\":false,\"error\":…}",
-    "  -h, --help  Help and examples for a command",
+    "  --json        Print {\"ok\":true,\"data\":…} or {\"ok\":false,\"error\":…}",
+    "  -h, --help    Help and examples for a command",
+    "  --background  Leave the window you are in at the front (most commands never bring one forward)",
     "",
     "Examples:",
     "  filemark project add .",
@@ -93,7 +99,7 @@ export function overview(specs: readonly CommandSpec[]): string {
     "  filemark search \"build order\" --json",
     "  filemark help --json",
     "",
-    "Exit codes: 0 done, 1 failed, 2 wrong usage.",
+    EXIT_CODES,
   ].join("\n");
 }
 
@@ -102,6 +108,7 @@ export function commandHelp(spec: CommandSpec): string {
   const args = d.args.map((a): [string, string] => [a.name, a.summary]);
   const opts = d.options.map((o): [string, string] => [`--${o.name}${o.value ? ` ${o.value}` : ""}`, o.summary]);
   opts.push(["--json", "Print the result as JSON."]);
+  if (!spec.options?.background && spec.runs !== "reads") opts.push(["--background", "Taken, and changes nothing: this command never brings a window to the front."]);
   return [
     `Usage: ${d.usage}`,
     "",

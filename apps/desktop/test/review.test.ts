@@ -175,13 +175,26 @@ test("text saved in a window is no change; a change that waits stays one", async
   assert.equal(readFileSync(s.at("docs/plan.md"), "utf8"), edited({ 5: "mine", 8: "mine too" }), "the user's own text stays");
 });
 
-test("filemark file write counts as an outside change, a file made in the window does not", async () => {
+test("files made or changed with filemark file commands are the user's own, unless a review is open", async () => {
   const s = await setUp();
-  await s.run({ cmd: "file.write", path: s.at("a.md"), text: "# A changed\n" } as never);
-  assert.deepEqual((await s.list()).map((f) => f.path), [s.at("a.md")]);
+  const needs = () => s.run<NeedRow[]>({ cmd: "needs.list" });
+  await s.run({ cmd: "file.new", path: s.at("notes/fresh.md"), text: "# f" } as never);
+  await s.run({ cmd: "file.write", path: s.at("a.md"), text: "# A changed\n", create: false, force: false } as never);
+  await s.run({ cmd: "file.mkdir", path: s.at("drafts") } as never);
+  await s.run({ cmd: "file.copy", paths: [s.at("a.md")], to: s.at("drafts") } as never);
+  await s.run({ cmd: "file.duplicate", paths: [s.at("a.md")] } as never);
+  await s.run({ cmd: "file.delete", paths: [s.at("a copy.md")], recursive: false } as never);
+  assert.deepEqual(await s.list(), [], "nothing listed as changed by other programs");
+  assert.ok(!JSON.stringify(await needs()).includes("fresh.md"), "nor as a new file that needs you");
   const { editCall } = await import("../src/main/edit/calls");
   await editCall(s.ctx, s.project, { cmd: "create", parent: s.file(""), name: "mine.md", kind: "file", text: "hi\n" });
-  assert.equal((await s.list()).length, 1);
+  assert.deepEqual(await s.list(), []);
+  // While a review is open, an agent's file write is an edit to review.
+  await s.run<ReviewInfo>({ cmd: "review.request", paths: [s.at("docs/plan.md")], message: "Look" });
+  await s.run({ cmd: "file.write", path: s.at("docs/plan.md"), text: edited({ 3: "three" }), create: false, force: false } as never);
+  await s.run({ cmd: "file.new", path: s.at("agent.md"), text: "# by the agent\n" } as never);
+  assert.deepEqual((await s.list()).map((f) => [f.kind, f.path]).sort(), [["added", s.at("agent.md")], ["changed", s.at("docs/plan.md")]]);
+  assert.deepEqual((await s.show("docs/plan.md")).pieces!.map((p) => p.after), [["three"]]);
 });
 
 test("new, deleted and renamed files", async () => {
@@ -357,4 +370,12 @@ test("state that is odd or from another version never costs the rest", async () 
   const notes = (await commands.run({ cmd: "review.notes", path: s.at("a.md") })) as ReviewNote[];
   assert.equal(notes.length, 1);
   assert.deepEqual(state.review(state.projects[0]!.id).value.requests, []);
+});
+
+test("a project that matches nothing lists every folder of each project, not only the first", async () => {
+  const s = await setUp();
+  const two = join(s.root, "two");
+  mkdirSync(two);
+  s.state.addFolder(s.project, two);
+  assert.throws(() => s.ctx.find(join(s.root, "nowhere")), (e: Error) => e.message.includes(`Site  ${s.site}, ${two}`));
 });

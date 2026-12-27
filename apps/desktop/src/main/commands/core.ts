@@ -24,6 +24,8 @@ import { type AppRequest, windowState } from "./app";
 import type { FileRequest } from "./files";
 import { showGroup } from "./groups";
 import type { CommandContext, Handlers } from "./handlers";
+import { sameName } from "../../shared/sameText";
+import { nameTaken } from "../state";
 
 export const coreHandlers: Handlers<Exclude<CoreRequest, FileRequest | AppRequest>> = {
   status: (_r, c) => ({
@@ -218,10 +220,9 @@ function sideOf(c: CommandContext, project: Project, answer: SideAnswer | null):
 export function folderOf(c: CommandContext, project: Project, key: string): ProjectFolder {
   if (isLinkText(key)) return c.github.folderFor(project, key);
   const names = sidebarNames(c, project);
-  const wanted = key.toLowerCase();
   const found =
     project.folders.find((f) => f.path === key || realPath(f.path) === realPath(key)) ??
-    project.folders.find((f) => names[f.id]!.toLowerCase() === wanted || f.label.toLowerCase() === wanted);
+    project.folders.find((f) => sameName(names[f.id]!, key) || sameName(f.label, key));
   if (found) return found;
   const list = project.folders.map((f) => `  ${names[f.id]}  ${f.path}`).join("\n");
   throw new UserError("not_found", `Project "${project.name}" has no folder "${key}".${list ? ` Its folders:\n${list}` : ""}`);
@@ -287,6 +288,9 @@ export function addProject(c: CommandContext, paths: string[], name?: string): {
  */
 async function addFromGithub(c: CommandContext, paths: string[], links: string[], o: { name?: string; account?: string }, signal?: AbortSignal): Promise<{ project: Project; created: boolean }> {
   const name = o.name === undefined ? undefined : checkName(o.name);
+  // Before anything is got; checked again when the project is made.
+  const taken = name === undefined ? undefined : c.state.projectNamed(name);
+  if (taken) throw nameTaken(taken);
   paths.forEach(requireFolder);
   links.forEach((link) => void c.github.link(link));
   const got: Got[] = [];
@@ -295,7 +299,7 @@ async function addFromGithub(c: CommandContext, paths: string[], links: string[]
     const has = (p: Project): boolean => got.every((g) => p.folders.some((f) => f.source.kind === "github" && realPath(f.path) === realPath(g.path))) && (paths.length === 0 || projectWith(c, paths, [p]) !== undefined);
     const existing = c.state.projects.find(has);
     if (existing) return { project: existing, created: false };
-    const project = c.state.addProject(paths, name ?? got[0]!.source.repo);
+    const project = c.state.addProject(paths, name ?? c.state.freeName(got[0]!.source.repo));
     for (const g of got) c.github.attach(project, g);
     return { project, created: true };
   } finally {

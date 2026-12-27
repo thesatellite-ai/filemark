@@ -23,7 +23,8 @@ export type {
   TasksVersion,
 } from "./types";
 
-export { parseTaskLine } from "./parseLine";
+export { parseTaskLine, visibleTaskText, mistakeOf } from "./parseLine";
+export { TASK_LABELS, taskLabelLines, taskLabelTable, type TaskLabel } from "./labels";
 export { extractTasks } from "./extractTasks";
 export { serializeTask, serializeTaskLine } from "./serialize";
 export { filterTasks, parseFilter, filterProblems, FILTER_WORDS } from "./predicate";

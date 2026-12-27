@@ -1,7 +1,7 @@
 // First: a test build stops here unless it has a test home.
 import "./testGuard";
 import type { CliResponse } from "../shared/contract";
-import { appFiles, send } from "./connection";
+import { AppUnavailable, appFiles, send } from "./connection";
 import { answerOffline } from "./offline";
 import { usageOf } from "./help";
 import { CommandFailed, cwd } from "./args";
@@ -72,9 +72,10 @@ async function main(argv: string[]): Promise<number> {
     if (err instanceof UsageError) {
       const spec = specOf(err.command);
       const more = spec ? `Usage: ${usageOf(spec)}\nMore: filemark ${spec.name} --help` : "See: filemark --help";
-      return failWith("invalid", `${err.message}\n${more}`, 2);
+      return failWith("usage", `${err.message}\n${more}`, 2);
     }
     if (err instanceof CommandFailed) return failWith(err.code, err.message, 1);
+    if (err instanceof AppUnavailable) return failWith(err.code, err.message, 1);
     return failWith("internal", err instanceof Error ? err.message : String(err), 1);
   }
 }
