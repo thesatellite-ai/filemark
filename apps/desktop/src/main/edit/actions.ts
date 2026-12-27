@@ -2,7 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, statSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileId, type FileAddress, type Project } from "../../shared/contract";
+import { fileId, type FileAddress, type Project, type ProjectFolder } from "../../shared/contract";
+import { holds } from "../../shared/onlyFiles";
 import { rekey, type AddressMove } from "../../shared/rekey";
 import type { DiskVersion, EditResult, EntryChange, EntryKind, EntryPlace, EntryRef, SaveAnswer, TextForEdit, UnsavedText } from "../../shared/requests/edit";
 import { KEPT_FOLDERS_KEY, READ_KEY } from "../../shared/shelfKeys";
@@ -124,7 +125,7 @@ function addressesOf(c: CommandContext, path: string): { project: Project; addre
     let best: { folderId: string; rel: string; depth: number } | null = null;
     for (const folder of project.folders) {
       const rel = relative(folder.path, path);
-      if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || rel.startsWith(sep)) continue;
+      if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || rel.startsWith(sep) || !holds(folder, rel)) continue;
       if (!best || folder.path.length > best.depth) best = { folderId: folder.id, rel: rel.split(sep).join("/"), depth: folder.path.length };
     }
     if (best) out.push({ project, address: { folderId: best.folderId, relPath: best.rel } });
@@ -151,6 +152,7 @@ function unsavedOf(c: CommandContext, projectId: string): StateFile<Record<strin
  */
 async function finish(c: CommandContext, acting: Project | null, changes: EntryChange[], step: UndoStep | null): Promise<EditResult> {
   if (acting && step) await remember(acting, step);
+  const listed = listNew(c, changes);
   const projects = new Set<Project>();
   for (const change of changes) {
     for (const place of [change.op === "created" ? null : change.from, change.op === "trashed" ? null : change.to]) {
@@ -182,7 +184,56 @@ async function finish(c: CommandContext, acting: Project | null, changes: EntryC
       }
     }
   }
+  dropOldNames(c, changes);
+  for (const project of listed) await c.windows.projectChanged(project);
   return { changes, ...labels(acting?.id ?? null) };
+}
+
+/** Where a path is after a move, or null when the move doesn't touch it. */
+function movedPath(path: string, change: EntryChange): string | null {
+  if (change.op !== "moved") return null;
+  const { from, to } = change;
+  return path === from.path || path.startsWith(`${from.path}${sep}`) ? to.path + path.slice(from.path.length) : null;
+}
+
+/** Each project folder that has only some of its files, with their full paths. */
+function* limitedFolders(c: CommandContext): Iterable<{ project: Project; folder: ProjectFolder; only: { rel: string; path: string }[] }> {
+  for (const project of c.state.projects) {
+    for (const folder of project.folders) if (folder.only) yield { project, folder, only: folder.only.map((rel) => ({ rel, path: join(folder.path, rel) })) };
+  }
+}
+
+/** The path inside the folder, "/" separated, or null outside it. */
+function relIn(folder: ProjectFolder, path: string): string | null {
+  const rel = relative(folder.path, path);
+  return rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? null : rel.split(sep).join("/");
+}
+
+/** A folder that has only some of its files gets what was just made in it, and
+ *  the new name of what was renamed; answers the projects it changed. */
+function listNew(c: CommandContext, changes: EntryChange[]): Set<Project> {
+  const changed = new Set<Project>();
+  for (const { project, folder, only } of limitedFolders(c)) {
+    const add = changes.flatMap((ch) => {
+      const made = ch.op !== "trashed" && ch.to.folderId === folder.id ? [ch.to.relPath] : [];
+      return [...made, ...only.flatMap(({ path }) => relIn(folder, movedPath(path, ch) ?? "/") ?? [])];
+    });
+    let next = folder.only!;
+    for (const rel of add) if (rel && !holds({ only: next }, rel)) next = [...next, rel];
+    if (next === folder.only) continue;
+    c.state.setOnly(folder, next);
+    changed.add(project);
+  }
+  return changed;
+}
+
+/** The old names go once everything kept under them has moved. One that left
+ *  the folder stays named, as does one in the Trash: it can come back. */
+function dropOldNames(c: CommandContext, changes: EntryChange[]): void {
+  for (const { folder, only } of limitedFolders(c)) {
+    const gone = only.filter(({ path }) => changes.some((ch) => { const to = movedPath(path, ch); return to !== null && to !== path && relIn(folder, to) !== null; }));
+    if (gone.length) c.state.setOnly(folder, folder.only!.filter((rel) => !gone.some((g) => g.rel === rel)));
+  }
 }
 
 /** A change in the addresses of one project; a side outside it drops out. */
@@ -453,9 +504,12 @@ export async function redoLast(c: CommandContext, project: Project): Promise<Edi
 }
 
 async function moveBetween(c: CommandContext, from: string, to: string): Promise<EntryChange> {
-  const before = entryOf(placeOf(c, { path: from }, null));
+  const at = placeOf(c, { path: from }, null);
+  const before = entryOf(at);
+  // Its old name is no longer one of the folder's when the project has only some files of it.
+  const back = at.folder.only && relIn(at.folder, to) !== null ? placeAt(at, to) : null;
   await moveEntry(from, to);
-  return { op: "moved", from: before, to: entryOf(placeOf(c, { path: to }, null)) };
+  return { op: "moved", from: before, to: entryOf(back ?? placeOf(c, { path: to }, null)) };
 }
 
 // ---- text ----

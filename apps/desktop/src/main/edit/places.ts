@@ -1,6 +1,7 @@
 import { lstatSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Project, ProjectFolder } from "../../shared/contract";
+import { holds } from "../../shared/onlyFiles";
 import type { EntryKind, EntryPlace, EntryRef } from "../../shared/requests/edit";
 import type { CommandContext } from "../commands/handlers";
 import { UserError } from "../errors";
@@ -40,6 +41,7 @@ export function placeOf(c: CommandContext, ref: EntryRef, within: Project | null
   const folder = within.folders.find((f) => f.id === ref.folderId);
   if (!folder) throw new UserError("not_found", "That folder is not in this project any more.");
   if (ref.relPath === "") return check({ project: within, folder, relPath: "", path: folder.path });
+  if (!holds(folder, ref.relPath)) throw new UserError("not_found", `${ref.relPath} is not in this project: it has only some files of ${folder.path}.`);
   const path = resolveInFolder(folder, ref.relPath);
   if (!path) throw new UserError("invalid", `Not a path inside the folder: ${ref.relPath}`);
   return check({ project: within, folder, relPath: ref.relPath, path });
@@ -54,7 +56,10 @@ export function placeOfPath(c: CommandContext, typed: string, within: Project | 
     for (const folder of project.folders) {
       const rel = relative(folder.path, path);
       if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue;
-      if (!best || folder.path.length > best.folder.path.length) best = { project, folder, rel };
+      // Of a folder with only some files in the project: those, and the folder as a place for a new one.
+      if (rel !== "" && !holds(folder, rel)) continue;
+      const deeper = folder.path.length - (best?.folder.path.length ?? -1);
+      if (deeper > 0 || (deeper === 0 && best?.folder.only && !folder.only)) best = { project, folder, rel };
     }
   }
   if (!best) throw new UserError("not_found", `${path} is in no project, and Filemark changes files only inside project folders.`);

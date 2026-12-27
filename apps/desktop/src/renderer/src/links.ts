@@ -4,7 +4,7 @@ import { fileExt } from "@/app/fs";
 import { type LinkCell, linkCell, useLinkIndex } from "@/app/linkIndex";
 import { useLibrary, type LibraryFile } from "@/app/store";
 import type { FileAddress, OpenTarget } from "../../shared/contract";
-import { addressIn, linkBases, parseLink, type PathAnswer, ProjectLinks, type Resolution, wikilinkHref } from "../../shared/linkRules";
+import { linkBases, parseLink, type PathAnswer, pictureIn, ProjectLinks, type Resolution, wikilinkHref } from "../../shared/linkRules";
 import { attempt, bridge } from "./bridge";
 import { dirHandle } from "./handles";
 import { addressOf, fileId, filesOnDisk, savedScroll } from "./library";
@@ -381,7 +381,7 @@ export function assetsFor(file: LibraryFile): AssetResolver {
       let url: string | null = null;
       if (source && link.kind === "path") {
         for (const base of linkBases(link.path, source)) {
-          const at = addressIn(links.folders, base);
+          const at = pictureIn(links.folders, base);
           if (!at?.relPath) continue;
           try {
             const handle = await dirHandle(at.folderId, "").getFileHandle(at.relPath);

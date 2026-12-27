@@ -74,14 +74,16 @@ class MoveReader {
     const forward = mover(moves, false);
     const home = homedir();
     const now = new ProjectLinks(project.folders, files.map((f) => f.entry), home);
-    const old = files.flatMap((f) => addressIn(project.folders, back(f.path)) ?? []);
-    const before = new ProjectLinks(project.folders, old, home);
+    // A folder with only some files in the project named them as they were then.
+    const folders = project.folders.map((f) => (f.only ? { ...f, only: f.only.flatMap((rel) => under(back(cleanPath(join(f.path, rel))), cleanPath(f.path))?.slice(1) || []) } : f));
+    const old = files.flatMap((f) => addressIn(folders, back(f.path)) ?? []);
+    const before = new ProjectLinks(folders, old, home);
     return new MoveReader(project, now, before, files.filter((f) => MARKDOWN.test(f.path)), back, forward);
   }
 
   /** The changes one document's text needs. */
   fixes(doc: Doc, text: string): LinkFix[] {
-    const oldAddress = addressIn(this.project.folders, this.back(doc.path));
+    const oldAddress = addressIn(this.before.folders, this.back(doc.path));
     if (!oldAddress) return [];
     const out: LinkFix[] = [];
     const seen = new Set<string>();

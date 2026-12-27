@@ -314,6 +314,7 @@ export class WindowManager {
     const win = this.byProject.get(project.id);
     if (!win) return;
     this.syncWatchers(win, project);
+    await Promise.all([...win.watchers.values()].map((w) => (w.outdated ? w.recheck() : null)));
     win.send({ type: "project-changed", project, folders: await win.snapshots(project) });
   }
 

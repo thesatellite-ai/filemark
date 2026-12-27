@@ -16,6 +16,8 @@
    filemark project add docs --name Site --no-open
    ```
 
+   To put just this file in a project that is there already: `filemark folder add docs/PLAN.md --project Site`.
+
 2. **Pick the place.** A line when you know it; else a heading. `file headings` lists them:
 
    ```bash

@@ -6,6 +6,7 @@ import { sessionHandles } from "@/app/sessionHandles";
 import { isFormatEnabled, useSettings } from "@/app/settings";
 import { KEYS, useLibrary, type LibraryFile, type LibraryFolder } from "@/app/store";
 import { arm } from "@/app/renderGuard";
+import { holds } from "../../shared/onlyFiles";
 import { fileId, type FileAddress, type FileChange, type FileEntry, type FolderSnapshot, type ProjectSession } from "../../shared/contract";
 import { tidyTabs, type Tabs } from "../../shared/tabOps";
 import { LABELS_KEY, MARKS_KEY } from "../../shared/shelfKeys";
@@ -136,7 +137,9 @@ function buildFiles(prev: Record<string, LibraryFile>, open: FileAddress[]): Rec
       out[id] ??= prev[id] ?? newFile(address, 0);
       continue;
     }
-    if (out[id] || !snapshots.has(address.folderId)) continue;
+    const folder = snapshots.get(address.folderId)?.folder;
+    // A file taken out of the project is no file that is gone: its tab closes.
+    if (out[id] || !folder || !(holds(folder, address.relPath) || isLeaving(id))) continue;
     const held = prev[id];
     out[id] = held && isLeaving(id) ? held : { ...marks[id], ...(held ?? newFile(address, 0)), missing: true };
   }

@@ -31,6 +31,9 @@ export interface ProjectFolder {
   /** Name shown in the sidebar. Defaults to the folder's own name. */
   label: string;
   source: FolderSource;
+  /** Only these of its files (relative paths) are in the project, as when a
+   *  single file was dropped on it. Left out: the whole folder. See onlyFiles.ts. */
+  only?: string[];
 }
 
 export interface Project {

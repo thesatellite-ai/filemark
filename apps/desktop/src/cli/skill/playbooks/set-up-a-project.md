@@ -22,6 +22,8 @@
 
    `project add` can take several folders at once. Adding the same folders again gives back the project that has them. `folder list` shows each folder's name in the sidebar and its number of files. Taking a folder out (`filemark folder remove ~/notes/site --project Site`) never touches the folder on disk.
 
+   One file can be added without the rest of its folder: `filemark folder add ~/Downloads/brief.md --project Site`. `folder list --json` then shows that folder with `only`, the names it has in the project. `folder remove` with the file's path takes it out again.
+
 3. **Make one group per topic.** Each starts with the files you name. `--no-open` keeps the group that is shown now.
 
    ```bash

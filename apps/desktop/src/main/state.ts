@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
-import { basename, join } from "node:path";
-import type { Project, ProjectFolder, ProjectSession } from "../shared/contract";
+import { basename, dirname, join } from "node:path";
+import { holds } from "../shared/onlyFiles";
+import type { FileAddress, Project, ProjectFolder, ProjectSession } from "../shared/contract";
 import { realPath } from "./match";
 import { SettingsFile } from "./settingsFile";
 import { StateFile } from "./stateFile";
@@ -24,7 +25,8 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 // Only what the app can't work without is checked. A field that a later version
 // adds must not make an older file look broken.
 const isFolder = (f: unknown): f is ProjectFolder =>
-  isObject(f) && typeof f.id === "string" && typeof f.path === "string" && typeof f.label === "string";
+  isObject(f) && typeof f.id === "string" && typeof f.path === "string" && typeof f.label === "string" &&
+  (f.only === undefined || (Array.isArray(f.only) && f.only.every((o) => typeof o === "string")));
 
 const isProject = (p: unknown): p is Project =>
   isObject(p) && typeof p.id === "string" && typeof p.name === "string" && Array.isArray(p.folders) && p.folders.every(isFolder);
@@ -117,14 +119,47 @@ export class AppState {
     if (change.name !== undefined) this.onProjectsChanged();
   }
 
+  /** The whole folder: one the project had only some files of keeps its id, so
+   *  its tabs and stars stay, and now brings the rest too. */
   addFolder(project: Project, path: string): ProjectFolder {
     const existing = project.folders.find((f) => realPath(f.path) === realPath(path));
-    if (existing) return existing;
-    const folder = newFolder(path);
-    project.folders.push(folder);
+    if (existing && !existing.only) return existing;
+    const folder = existing ?? newFolder(path);
+    if (existing) delete existing.only;
+    else project.folders.push(folder);
     this.projectsFile.saveNow();
     this.onProjectsChanged();
     return folder;
+  }
+
+  /** One file, without the rest of its folder. */
+  addFile(project: Project, path: string): FileAddress {
+    const dir = dirname(path);
+    const relPath = nameOnDisk(path);
+    let folder = project.folders.find((f) => realPath(f.path) === realPath(dir));
+    if (!folder) project.folders.push((folder = { ...newFolder(dir), only: [] }));
+    if (!holds(folder, relPath)) folder.only = [...folder.only!, relPath];
+    this.projectsFile.saveNow();
+    this.onProjectsChanged();
+    return { folderId: folder.id, relPath };
+  }
+
+  /** Takes out a file that was added by itself; its folder entry goes with the last one. */
+  removeFile(project: Project, folder: ProjectFolder, relPath: string): void {
+    const left = folder.only!.filter((o) => o !== relPath);
+    if (left.length === 0) return this.removeFolder(project, folder.id);
+    folder.only = left;
+    this.projectsFile.saveNow();
+    const file = this.session(project.id);
+    dropFolder(file.value, folder.id, (rel) => !holds(folder, rel));
+    file.save();
+    this.onProjectsChanged();
+  }
+
+  /** After Filemark itself made, renamed or moved files. */
+  setOnly(folder: ProjectFolder, only: string[]): void {
+    folder.only = only;
+    this.projectsFile.saveNow();
   }
 
   removeFolder(project: Project, folderId: string): void {
@@ -181,6 +216,13 @@ export class AppState {
   flush(): void {
     for (const file of [...this.sessions.values(), ...this.shelves.values()]) file.flush();
   }
+}
+
+/** The name as the disk writes it, when it was typed in other capitals. */
+function nameOnDisk(path: string): string {
+  const typed = basename(path);
+  const real = basename(realPath(path));
+  return real.normalize().toLowerCase() === typed.normalize().toLowerCase() ? real : typed;
 }
 
 function newFolder(path: string): ProjectFolder {

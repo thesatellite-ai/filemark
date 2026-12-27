@@ -1,4 +1,4 @@
-import { type FSWatcher, watch } from "node:fs";
+import { type FSWatcher, statSync, watch } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { FileChange, FileEntry, FolderSnapshot, ProjectFolder } from "../shared/contract";
@@ -33,6 +33,8 @@ export class FolderWatcher {
   private empty: string[] = [];
   private all = false;
   private links = "";
+  /** What `only` was at the last scan: another list is watched in other places. */
+  private only = "";
   private missing = false;
   private rootKey = "";
   private watchers: FSWatcher[] = [];
@@ -140,10 +142,12 @@ export class FolderWatcher {
       if (this.watchers.length === 0) this.startWatching([]);
       walk = await walkFolder(this.folder, view.all);
       const links = JSON.stringify(walk.links.map((l) => [l.relPath, l.realPath]).sort());
-      if (links !== this.links) {
+      const only = this.onlyNow();
+      if (links !== this.links || only !== this.only) {
         // Watch the linked places first, then look again, so an edit made in
         // between is not lost.
         this.links = links;
+        this.only = only;
         this.stopWatching();
         this.startWatching(walk.links);
         walk = await walkFolder(this.folder, view.all);
@@ -174,7 +178,8 @@ export class FolderWatcher {
 
   private startWatching(links: Walk["links"]): void {
     this.recheckTimers.push(...RECHECK_MS.map((ms) => setTimeout(() => void this.recheck(), ms)));
-    this.watch(this.folder.path, true, "");
+    if (this.folder.only) this.watchOnly(this.folder.only);
+    else this.watch(this.folder.path, true, "");
     for (const link of links) {
       if (link.kind === "dir") this.watch(link.realPath, true, link.relPath);
       // The parent, not the file: an editor that saves by replacing the file
@@ -183,12 +188,28 @@ export class FolderWatcher {
     }
   }
 
+  /** Single files of a folder: their own places, never everything below it. */
+  private watchOnly(only: string[]): void {
+    for (const relPath of only) {
+      const path = join(this.folder.path, relPath);
+      this.watch(dirname(path), false, relPath, basename(relPath));
+      if (statSync(path, { throwIfNoEntry: false })?.isDirectory()) this.watch(path, true, relPath);
+    }
+  }
+
+  private onlyNow = (): string => JSON.stringify(this.folder.only ?? null);
+
+  /** Whether the project has other files of this folder than at the last scan. */
+  get outdated(): boolean {
+    return this.onlyNow() !== this.only;
+  }
+
   private watch(path: string, recursive: boolean, prefix: string, onlyName?: string): void {
     try {
       const watcher = watch(path, { recursive }, (_event, name) => {
         if (name === null) this.changed(null);
         else if (onlyName === undefined) this.changed(prefix ? `${prefix}/${name}` : name);
-        else if (name === onlyName) this.changed(prefix);
+        else if (name.normalize() === onlyName.normalize()) this.changed(prefix);
       });
       watcher.on("error", (err) => log("warn", `Watcher error on ${path}`, err));
       this.watchers.push(watcher);

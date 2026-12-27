@@ -1,4 +1,5 @@
-import { open, readdir, realpath, stat } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, sep } from "node:path";
 import type { FileEntry, ProjectFolder } from "../shared/contract";
 import { isNoiseDir, isRenderable } from "./fileRules";
@@ -26,7 +27,8 @@ export interface Walk {
 export async function walkFolder(folder: ProjectFolder, all = false): Promise<Walk> {
   const walk: Walk & { all: boolean } = { files: new Map(), links: [], dirs: new Set(), all };
   const root = await realpath(folder.path);
-  await visit(folder, walk, folder.path, "", [root], 0);
+  if (folder.only) await visitOnly(folder, walk, folder.only, root);
+  else await visit(folder, walk, folder.path, "", [root], 0);
   const { all: _all, ...out } = walk;
   return out;
 }
@@ -58,37 +60,50 @@ async function visit(
     if (prefix === "") throw err;
     return;
   }
+  await Promise.all(entries.map((entry) => take(folder, walk, entry, join(dir, entry.name), prefix ? `${prefix}/${entry.name}` : entry.name, ancestors, hops)));
+}
+
+/** The named files (or folders) alone: the folder they are in is never listed, however large it is. */
+async function visitOnly(folder: ProjectFolder, walk: Walk & { all: boolean }, only: string[], root: string): Promise<void> {
   await Promise.all(
-    entries.map(async (entry) => {
-      const path = join(dir, entry.name);
-      const relPath = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) {
-        if (isNoiseDir(entry.name)) return;
-        walk.dirs.add(relPath);
-        await visit(folder, walk, path, relPath, [...ancestors, join(ancestors[ancestors.length - 1]!, entry.name)], hops);
-      } else if (entry.isFile()) {
-        if (walk.all || isRenderable(entry.name)) await addFile(folder, walk, path, relPath);
-      } else if (entry.isSymbolicLink()) {
-        if (isNoiseDir(entry.name)) return;
-        try {
-          const target = await stat(path);
-          const real = await realpath(path);
-          if (target.isDirectory()) {
-            const loops = ancestors.some((a) => a === real || a.startsWith(real + sep));
-            if (loops || hops >= MAX_LINK_HOPS) return;
-            walk.links.push({ relPath, realPath: real, kind: "dir" });
-            walk.dirs.add(relPath);
-            await visit(folder, walk, path, relPath, [...ancestors, real], hops + 1);
-          } else if (target.isFile() && (walk.all || isRenderable(entry.name))) {
-            walk.links.push({ relPath, realPath: real, kind: "file" });
-            await addFile(folder, walk, path, relPath);
-          }
-        } catch {
-          /* broken link */
-        }
-      }
+    only.map(async (relPath) => {
+      const path = resolveInFolder(folder, relPath);
+      const entry = path && (await lstat(path).catch(() => null));
+      if (!path || !entry) return; // not there now
+      const [, ...above] = relPath.split("/").reverse();
+      await take(folder, walk, Object.assign(entry, { name: basename(relPath) }), path, relPath, [join(root, ...above.reverse())], 0);
     }),
   );
+}
+
+type Entry = Pick<Dirent, "name" | "isDirectory" | "isFile" | "isSymbolicLink">;
+
+async function take(folder: ProjectFolder, walk: Walk & { all: boolean }, entry: Entry, path: string, relPath: string, ancestors: string[], hops: number): Promise<void> {
+  if (entry.isDirectory()) {
+    if (isNoiseDir(entry.name)) return;
+    walk.dirs.add(relPath);
+    await visit(folder, walk, path, relPath, [...ancestors, join(ancestors[ancestors.length - 1]!, entry.name)], hops);
+  } else if (entry.isFile()) {
+    if (walk.all || isRenderable(entry.name)) await addFile(folder, walk, path, relPath);
+  } else if (entry.isSymbolicLink()) {
+    if (isNoiseDir(entry.name)) return;
+    try {
+      const target = await stat(path);
+      const real = await realpath(path);
+      if (target.isDirectory()) {
+        const loops = ancestors.some((a) => a === real || a.startsWith(real + sep));
+        if (loops || hops >= MAX_LINK_HOPS) return;
+        walk.links.push({ relPath, realPath: real, kind: "dir" });
+        walk.dirs.add(relPath);
+        await visit(folder, walk, path, relPath, [...ancestors, real], hops + 1);
+      } else if (target.isFile() && (walk.all || isRenderable(entry.name))) {
+        walk.links.push({ relPath, realPath: real, kind: "file" });
+        await addFile(folder, walk, path, relPath);
+      }
+    } catch {
+      /* broken link */
+    }
+  }
 }
 
 async function addFile(folder: ProjectFolder, walk: Walk, path: string, relPath: string): Promise<void> {

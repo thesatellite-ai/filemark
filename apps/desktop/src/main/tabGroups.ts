@@ -358,14 +358,14 @@ export function saveShownTabs(s: ProjectSession): void {
   setSplit(g, copySplit(s.split));
 }
 
-/** A folder left the project: its tabs leave every group. */
-export function dropFolder(s: ProjectSession, folderId: string): void {
-  const keep = (t: FileAddress): boolean => t.folderId !== folderId;
+/** A folder, or some files of it, left the project: their tabs leave every group. */
+export function dropFolder(s: ProjectSession, folderId: string, gone: (relPath: string) => boolean = () => true): void {
+  const keep = (t: FileAddress): boolean => t.folderId !== folderId || !gone(t.relPath);
   const clean = (o: Tabs & { scroll: Record<string, number> }): void => {
     o.tabs = o.tabs.filter(keep);
     if (o.active && !keep(o.active)) o.active = o.tabs[0] ?? null;
     Object.assign(o, tidyTabs(o));
-    for (const k of Object.keys(o.scroll)) if (k.startsWith(`${folderId}:`)) delete o.scroll[k];
+    for (const k of Object.keys(o.scroll)) if (k.startsWith(`${folderId}:`) && gone(k.slice(folderId.length + 1))) delete o.scroll[k];
   };
   // A second pane left with no tabs closes.
   const cleanAll = (o: Tabs & { scroll: Record<string, number>; split?: Split }): void => {

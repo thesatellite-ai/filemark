@@ -29,7 +29,7 @@ export function EmptyProject() {
         <>
           <div className="text-center">
             <h1 className="text-foreground text-[15px] font-semibold break-words">{name}</h1>
-            <p className="mt-1">Drop folders here</p>
+            <p className="mt-1">Drop folders or files here</p>
           </div>
           <Button size="sm" className="h-7 text-xs" onClick={() => void attempt(bridge.pickFolder())}>
             <FolderPlus className="size-3.5" />

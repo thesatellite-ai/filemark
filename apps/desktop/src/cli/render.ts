@@ -6,7 +6,7 @@ export interface ProjectInfo {
   id: string;
   name: string;
   open: boolean;
-  folders: { path: string; label: string; missing: boolean }[];
+  folders: { path: string; label: string; missing: boolean; only?: string[] }[];
   created?: boolean;
   wasOpen?: boolean;
 }
@@ -21,8 +21,11 @@ export const plural = (n: number, word: string): string => `${n} ${word}${n === 
 
 export function folderLines(p: ProjectInfo): string[] {
   if (p.folders.length === 0) return [`    (${NO_FOLDERS})`];
-  return p.folders.map((f) => `    ${short(f.path)}${f.missing ? "  (not found)" : ""}`);
+  return p.folders.map((f) => `    ${short(f.path)}${f.missing ? "  (not found)" : ""}${onlyText(f)}`);
 }
+
+/** The files a folder is limited to, when single files were added. */
+export const onlyText = (f: { only?: string[] }): string => (f.only ? `  (only ${f.only.join(", ")})` : "");
 
 export const projectLines = (p: ProjectInfo): string => [`${p.open ? "●" : "○"} ${p.name}  ${p.id}`, ...folderLines(p)].join("\n");
 

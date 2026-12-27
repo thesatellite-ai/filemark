@@ -1,4 +1,5 @@
 import type { FileAddress, OpenTarget } from "./contract";
+import { holds } from "./onlyFiles";
 
 /**
  * Where a link in a document goes. One set of rules for the window (clicks,
@@ -121,22 +122,30 @@ export function fileTries(base: string): string[] {
 export interface LinkFolder {
   id: string;
   path: string;
+  only?: string[];
 }
 
 /** The folder and relative path of an absolute path, deepest folder first.
- *  "" is the folder itself. Lexical: main checks real paths itself. */
+ *  "" is the folder itself. A folder that has only some files in the project
+ *  counts for those alone. Lexical: main checks real paths itself. */
 export function addressIn(folders: readonly LinkFolder[], path: string): FileAddress | null {
   let best: FileAddress | null = null;
   let depth = -1;
   for (const folder of folders) {
     const root = cleanPath(folder.path);
     const relPath = path === root ? "" : path.startsWith(root === "/" ? "/" : `${root}/`) ? path.slice(root === "/" ? 1 : root.length + 1) : null;
-    if (relPath !== null && root.length > depth) {
+    if (relPath !== null && holds(folder, relPath) && root.length > depth) {
       best = { folderId: folder.id, relPath };
       depth = root.length;
     }
   }
   return best;
+}
+
+/** Where a document's picture is: also in a folder that has only some files in
+ *  the project, so a document added by itself still shows its pictures. */
+export function pictureIn(folders: readonly LinkFolder[], path: string): FileAddress | null {
+  return addressIn(folders.map(({ id, path: root }) => ({ id, path: root })), path);
 }
 
 /** The index file a folder link opens, from the names of the files directly in it. */

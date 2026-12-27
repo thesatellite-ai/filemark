@@ -4,7 +4,7 @@ import type { CliResponse, DesktopBridge, FileAddress, Project, ProjectSession }
 import { allCommands } from "../cli/commands";
 import { commandData } from "../cli/help";
 import { ANSWER_CHANNEL, CALL_PREFIX, LISTENING_CHANNEL } from "./channels";
-import { addFolders, addProject, type Commands, isFolder, openPath, projectWith, removeFolder, removeProject, renameProject } from "./commands";
+import { addProject, type Commands, dropOn, isFolder, openPath, projectWith, removeFolder, removeProject, renameProject } from "./commands";
 import { UserError } from "./errors";
 import { isRenderable } from "./fileRules";
 import { readProjectFile, resolveInFolder } from "./files";
@@ -84,12 +84,12 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
     windows.broadcast({ type: "settings-file", check: state.settings.status() });
   };
 
-  /** Folders from a drop or the picker. Files are opened when a project has them. */
+  /** Folders and files from a drop or the picker: into this window's project;
+   *  on the start window a folder is a project and a file opens where it is. */
   const take = async (win: AppWindow, paths: string[]): Promise<void> => {
+    if (win.projectId) return dropOn(commands, projectOf(win), paths);
     const folders = paths.filter(isFolder);
-    if (win.projectId && folders.length) await addFolders(commands, projectOf(win), folders);
-    else for (const path of folders) await openPath(commands, path, true);
-    for (const path of paths) if (!folders.includes(path)) await openPath(commands, path, true);
+    for (const path of [...folders, ...paths.filter((p) => !folders.includes(p))]) await openPath(commands, path, true);
   };
 
   const handlers: Handlers = {

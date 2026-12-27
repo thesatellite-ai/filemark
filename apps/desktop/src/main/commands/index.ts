@@ -21,7 +21,7 @@ import { linksHandlers } from "./links";
 import { editHandlers } from "./edit";
 import type { CommandContext, Handlers, ProjectDescription } from "./handlers";
 
-export { addFolders, addProject, isFolder, openPath, projectWith, removeFolder, removeProject, renameProject } from "./core";
+export { addProject, addTo, dropOn, isFolder, openPath, projectWith, removeFolder, removeProject, renameProject } from "./core";
 
 /** How long to wait for a window to confirm what it was asked to do. */
 const SHOWN_TIMEOUT_MS = 8000;
@@ -68,10 +68,10 @@ export class Commands implements CommandContext {
   }
 
   /** Deepest folder first; an open project wins when two have the same folder. */
-  locate(path: string): { project: Project; address: FileAddress } {
+  locate(path: string, within?: Project): { project: Project; address: FileAddress } {
     const settings = this.settingsAt(path);
     if (settings) return settings;
-    const matches = foldersContaining(this.state.projects, path).filter((m) => m.relPath !== "");
+    const matches = foldersContaining(within ? [within] : this.state.projects, path).filter((m) => m.relPath !== "");
     const best = matches[0];
     if (!best) {
       const parent = path.slice(0, path.lastIndexOf(sep)) || sep;
@@ -166,7 +166,7 @@ export class Commands implements CommandContext {
       id: project.id,
       name: project.name,
       open: this.windows.isOpen(project.id),
-      folders: project.folders.map((f) => ({ path: f.path, label: f.label, missing: !isFolder(f.path) })),
+      folders: project.folders.map((f) => ({ path: f.path, label: f.label, missing: !isFolder(f.path), ...(f.only && { only: f.only }) })),
       lastOpenedAt: project.lastOpenedAt,
     };
   }
