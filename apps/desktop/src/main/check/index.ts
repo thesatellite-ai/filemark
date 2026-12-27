@@ -11,6 +11,7 @@ import { readProjectFile } from "../files";
 import { ProjectReader } from "../links";
 import { log } from "../log";
 import { MAX_SEARCH_BYTES } from "../search";
+import { tooLarge } from "../tasks";
 import { diagramFaults } from "./diagrams";
 import { checkText } from "./rules";
 
@@ -47,11 +48,12 @@ export async function runCheck(c: CommandContext, project: Project, at: string |
     void problems.push({ path: doc.path, file: { folderId: doc.entry.folderId, relPath: doc.entry.relPath }, line, rule, message });
   const diagrams: { doc: Doc; line: number; source: string }[] = [];
   const read: Doc[] = [];
+  const skipped: CheckAnswer["skipped"] = [];
   /** Links from a copy that has only a part of its repository. */
   const outside: { doc: Doc; line: number; path: string; message: string }[] = [];
 
   for (const { path, entry } of docs) {
-    const text = await textOf(path);
+    const text = await textOf(path, (reason) => skipped.push({ path, reason }));
     if (text === null) continue;
     const doc: Doc = { path, entry, tasks: tasksOf(text) };
     read.push(doc);
@@ -73,6 +75,8 @@ export async function runCheck(c: CommandContext, project: Project, at: string |
     }
     const ids = new Map<string, number>();
     for (const { task, line } of doc.tasks) {
+      // A label written the wrong way, which the parser is quite sure of.
+      for (const d of task.diagnostics) add(doc, line, "task", d.message);
       if (!task.stableId) continue;
       const first = ids.get(task.stableId);
       if (first === undefined) ids.set(task.stableId, line);
@@ -96,13 +100,19 @@ export async function runCheck(c: CommandContext, project: Project, at: string |
     throw new UserError("internal", `The diagrams could not be checked: ${err instanceof Error ? err.message : String(err)}`);
   }
   problems.sort((a, b) => a.path.localeCompare(b.path, "en", { numeric: true }) || a.line - b.line);
-  return { project: project.name, documents: read.length, diagrams: diagrams.length, problemCount: problems.length, problems };
+  return { project: project.name, documents: read.length, diagrams: diagrams.length, problemCount: problems.length, problems, skipped };
 }
 
-async function textOf(path: string): Promise<string | null> {
+/** The text of a document; null when it can't be read or is too large, which
+ *  `skip` is told. */
+async function textOf(path: string, skip?: (reason: string) => void): Promise<string | null> {
   try {
     const bytes = await readProjectFile(path);
-    return bytes.length > MAX_SEARCH_BYTES ? null : bytes.toString("utf8");
+    if (bytes.length > MAX_SEARCH_BYTES) {
+      skip?.(tooLarge(bytes.length));
+      return null;
+    }
+    return bytes.toString("utf8");
   } catch (err) {
     log("warn", `Could not read ${path}`, err);
     return null;
@@ -110,7 +120,7 @@ async function textOf(path: string): Promise<string | null> {
 }
 
 function tasksOf(text: string): Doc["tasks"] {
-  if (!/\^task-|after:/.test(text)) return [];
+  if (!/^[ \t>]*[-*+][ \t]+\[.\]/m.test(text)) return [];
   try {
     const { body } = extractFrontmatter(text);
     const offset = frontmatterLineOffset(text);

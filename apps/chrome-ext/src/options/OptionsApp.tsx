@@ -304,6 +304,15 @@ function SidebarSection() {
             />
           </Row>
         )}
+        {getHost().sidebar?.files && (
+          <Row label="Close tabs of deleted files" hint="A file deleted on disk, by Filemark or another app, closes its tabs. A tab with unsaved text stays, marked deleted. Off: the tab stays and says the file is gone.">
+            <Toggle
+              checked={s.closeDeletedTabs}
+              onChange={(v) => void patch({ sidebar: { ...s, closeDeletedTabs: v } })}
+              label={s.closeDeletedTabs ? "On" : "Off"}
+            />
+          </Row>
+        )}
         {getHost().DocumentBar && (
           <Row label="Breadcrumbs" hint="The line above the document: folder › directory › file › heading. Each part opens a list of its neighbours.">
             <Toggle

@@ -21,7 +21,7 @@ export const githubFeatures: Feature[] = [
     guide: "github#keep-it-up-to-date",
     area: "Projects",
     title: "Keep folders from GitHub up to date",
-    text: "They are updated when their project opens, at most every ten minutes, or when you ask. The sidebar shows the branch and the last update. Files you changed are never overwritten: that copy is left alone and it says so. Without a connection the files stay readable.",
+    text: "They are updated when their project opens, at most every ten minutes, or when you ask. The sidebar shows the branch and the last update. Files you changed are never overwritten: that copy is left alone and it says so, and the list says how many files differ from GitHub. Without a connection the files stay readable.",
     mouse: "Click the line under the folder's name in the sidebar, then Update now.",
     commands: ["update-from-github"],
     settings: ["github.auto-update"],

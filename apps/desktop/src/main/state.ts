@@ -9,6 +9,8 @@ import { SettingsFile } from "./settingsFile";
 import { emptyReview, forgetFolder, readReview, type ReviewData, Texts } from "./review/store";
 import { StateFile } from "./stateFile";
 import { dropFolder, emptySession, readSession, writeSession } from "./tabGroups";
+import { sameName } from "../shared/sameText";
+import { UserError } from "./errors";
 
 interface ProjectsFile {
   version: 1;
@@ -98,13 +100,32 @@ export class AppState {
     return this.projects.find((p) => p.id === id);
   }
 
-  /** `name` can only be left out when there is a folder to name it after. */
+  /** The project with this name, capitals and Unicode form aside; `except` itself does not count. */
+  projectNamed(name: string, except?: Project): Project | undefined {
+    return this.projects.find((p) => p !== except && sameName(p.name, name));
+  }
+
+  /** The name, or the name with the first number that is free ("Notes 2"). */
+  freeName(name: string): string {
+    if (!this.projectNamed(name)) return name;
+    let n = 2;
+    while (this.projectNamed(`${name} ${n}`)) n++;
+    return `${name} ${n}`;
+  }
+
+  /** `name` can only be left out when there is a folder to name it after; that
+   *  name gets a number when a project has it already. A name that was given
+   *  must be free: two projects never share one. */
   addProject(paths: string[], name?: string): Project {
+    if (name !== undefined) {
+      const taken = this.projectNamed(name);
+      if (taken) throw nameTaken(taken);
+    }
     const folders: ProjectFolder[] = [];
     for (const path of paths) if (!folders.some((f) => realPath(f.path) === realPath(path))) folders.push(newFolder(path));
     const project: Project = {
       id: randomUUID(),
-      name: name ?? folders[0]!.label,
+      name: name ?? this.freeName(folders[0]!.label),
       folders,
       addedAt: Date.now(),
       lastOpenedAt: null,
@@ -117,6 +138,10 @@ export class AppState {
 
   /** Apply a change to a project and store it. */
   updateProject(project: Project, change: Partial<Pick<Project, "name" | "lastOpenedAt">>): void {
+    if (change.name !== undefined) {
+      const taken = this.projectNamed(change.name, project);
+      if (taken) throw nameTaken(taken);
+    }
     Object.assign(project, change);
     this.projectsFile.saveNow();
     if (change.name !== undefined) this.onProjectsChanged();
@@ -261,6 +286,11 @@ export class AppState {
   flush(): void {
     for (const file of [...this.sessions.values(), ...this.shelves.values(), ...this.reviews.values()]) file.flush();
   }
+}
+
+/** Two projects with one name would make every command that names them ambiguous. */
+export function nameTaken(project: Project): UserError {
+  return new UserError("invalid", `A project is already called "${project.name}" (id ${project.id}). Choose another name. Capitals and accents don't make a name different.`);
 }
 
 /** The name as the disk writes it, when it was typed in other capitals. */

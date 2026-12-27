@@ -7,7 +7,7 @@ import type { FileAddress, Project } from "../shared/contract";
 import { addressIn, cleanPath, linkBases, parseLink, ProjectLinks, wikilinkHref } from "../shared/linkRules";
 import type { LinkFileUpdate, LinkFix, LinksUpdate, PathMove } from "../shared/requests/links";
 import type { CommandContext } from "./commands/handlers";
-import { saveText, unsavedList } from "./edit/actions";
+import { joinLinks, saveText, unsavedList } from "./edit/actions";
 import { decodeText, exists, versionOf } from "./edit/disk";
 import { UserError } from "./errors";
 import { readProjectFile, walkFolder } from "./files";
@@ -255,7 +255,9 @@ export async function updateLinks(c: CommandContext, rawMoves: unknown, write: b
   const moves = checkMoves(rawMoves);
   const files: LinkFileUpdate[] = [];
   const done = new Set<string>();
-  for (const { project, moves: own } of projectsOf(c, moves)) {
+  const edits: Parameters<typeof joinLinks>[2] = [];
+  const owners = projectsOf(c, moves);
+  for (const { project, moves: own } of owners) {
     const reader = await MoveReader.open(project, own);
     for (const doc of reader.docs) {
       if (done.has(doc.path)) continue;
@@ -279,10 +281,14 @@ export async function updateLinks(c: CommandContext, rawMoves: unknown, write: b
       }
       if (!write) continue;
       const { mtimeMs } = await stat(doc.path);
-      const answer = await saveText(c, project, { path: doc.path }, withFixes(decoded.text, fixes), versionOf(bytes, mtimeMs));
+      const text = withFixes(decoded.text, fixes);
+      const answer = await saveText(c, project, { path: doc.path }, text, versionOf(bytes, mtimeMs));
       if (answer.kind !== "saved") entry.skipped = "it changed while Filemark was writing; run it again";
+      else edits.push({ path: doc.path, project: project.name, was: decoded.text, now: text, fixes });
     }
   }
+  // An undo of the rename or move that broke them puts them back too.
+  joinLinks(owners.map((o) => o.project.id), moves, edits);
   const count = files.reduce((n, f) => n + (f.skipped ? 0 : f.fixes.length), 0);
   return { files, count, written: write };
 }

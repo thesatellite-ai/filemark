@@ -48,12 +48,33 @@ filemark tasks Site --filter is:overdue
 filemark tasks --file docs/TASKS.md --filter "owner=alice AND priority<=p1" --sort due:asc --json
 ```
 
-How a task line is written: the words go at the end of the line, after the text, as in `- [ ] Write the intro @alice !p1 ~2026-12-20 (site)`. Owner `@name`, priority `!p0` (the most urgent) to `!p3` (the least; `!high`, `!med`, `!low` are other names of p0, p1, p2), due date `~YYYY-MM-DD` (also `~today`, `~+3d`), project `(name)`, tag `#name`.
-A word like `due:2026-12-20` is not a due date: Filemark reads it as a link, and `due` stays null.
+How a task line is written: the labels go at the end of the line, after the text, as in `- [ ] Write the intro @alice !p1 ~2026-12-20 (site)`. `!p0` is the most urgent and `!p3` the least; `!high`, `!med`, `!low` are other names of p0, p1, p2. Every label:
+
+| Label | Write | Also | Filter |
+|---|---|---|---|
+| owner | `@alice` | `@alice @bob` | `owner=alice` |
+| priority | `!p1` | `!p0`, `!p3`, `!high`, `!med`, `!low` | `priority<=p1` |
+| due | `~2026-12-20` | `~today`, `~eow`, `~+3d` | `due<=2026-12-31` |
+| start | `^2026-04-23` | `^monday` | `start>=2026-04-01` |
+| estimate | `&2h` | `&30m`, `&3d`, `&1w` | `estimate>1h` |
+| percent | `%60` |  | `percent>=50` |
+| cost | `$1200` | `$500usd` | `has:cost` |
+| tag | `#backend` | `#area/work` | `tag=backend` |
+| project | `(launch)` |  | `project=launch` |
+| area | `.work` | `.work/home` | `area=work` |
+| goal | `*q3-goal` |  | `goal=q3-goal` |
+| recurrence | `every:weekly` | `every:daily`, `every:mon,wed,fri`, `every:2weeks` | `is:recurring` |
+| id | `^task-ship` |  | `after:task-ship` |
+| after | `after:task-ship` | `after:task-a,task-b` | `is:blocked` |
+| related | `related:task-ship` |  | `has:dep` |
+| created | `+2026-04-01` |  | `created>=2026-04-01` |
+| completed | `=2026-04-19` |  | `completed>=2026-04-01` |
+
+A word like `due:2026-12-20` or `est:3h` is no label: it stays in the text, `due` stays null, and the task's `problems` says the right way (`~2026-12-20`). `filemark check` lists such problems too.
 
 The order is the task panel's: priority, then due date, then text. For the order in the files, add `--sort file,line`.
 
-Each task has `path`, `line`, `status` (todo, wip, done, blocked, question, cancelled), `text`, `priority`, `due`, `owners`, `tags`, `project` (the task's own `(project)` word, or null when it has none; not the Filemark project) and `id` (its `^id`, or one made from file, line and text). More filter words: `is:today`, `is:blocked`, `tag=area/work`, `status not in (done, cancelled)`, `due<=+3d`, `text:"two words"`, joined with `AND`, `OR`, `NOT`. `owner=alice` also finds a task that alice shares with others. A word that is not known is an error (exit code 1) that lists the ones that are; `filemark help tasks` has them all.
+Each task has `path`, `line`, `status` (todo, wip, done, blocked, question, cancelled), `text`, `priority`, `due`, `owners`, `tags`, `project` (the task's own `(project)` word, or null when it has none; not the Filemark project), `id` (its `^id`, or one made from file, line and text), the other labels of the table (`estimate`, `start`, `percent`, `cost`, `area`, `goal`, `recurrence`, `created`, `completed`, `after`, `related`) and `problems`. A file over 5 MB is not read; a note names it. More filter words: `is:today`, `is:blocked`, `tag=area/work`, `status not in (done, cancelled)`, `due<=+3d`, `text:"two words"`, joined with `AND`, `OR`, `NOT`. `owner=alice` also finds a task that alice shares with others. A word that is not known is an error (exit code 1) that lists the ones that are; `filemark help tasks` has them all.
 
 **To finish a task**, edit its line in the file: `- [ ]` becomes `- [x]`. `filemark tasks` shows it as done the next time you run it. There is no command that ticks a task, and a tick the user makes in the window is kept by Filemark only: the file, and so `filemark tasks`, still has it open.
 

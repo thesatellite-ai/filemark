@@ -13,7 +13,7 @@ import { log } from "../log";
 import { changed } from "./events";
 import { piecesOf, settlePieces, stepBack, withOwnEdit } from "./pieces";
 import { type Decided, nameOf, type ReviewData, type Seen } from "./store";
-import { asWriter, writtenBy } from "./writer";
+import { asWriter, keepsOwnBooks } from "./writer";
 
 /**
  * Changes other programs made to a project's files. Nothing here stands
@@ -313,7 +313,7 @@ async function acceptNow(c: CommandContext, project: Project, id: string): Promi
 
 /** Before and after a save in a window: the user's own edit is no change to look at. */
 export function savedHere(c: CommandContext, project: Project, address: FileAddress, was: string | null, text: string, size: number, mtimeMs: number): void {
-  if (writtenBy()) return;
+  if (keepsOwnBooks()) return;
   const data = dataOf(c, project);
   const s = data.seen[fileId(address)];
   if (!s) return;
@@ -396,7 +396,7 @@ export function movedFiles(c: CommandContext, project: Project, moves: AddressMo
 
 /** Files made, copied or put in the Trash in a window, in this project's addresses. */
 export function changedHere(c: CommandContext, project: Project, changes: readonly EntryChange[]): void {
-  if (writtenBy()) return;
+  if (keepsOwnBooks()) return;
   const data = dataOf(c, project);
   for (const ch of changes) {
     if (ch.op === "created" || ch.op === "copied") mine.set(project.id, (mine.get(project.id) ?? new Set()).add(fileId(ch.to)));

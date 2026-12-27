@@ -22,7 +22,7 @@ You never need permission from Filemark to edit. Change a file on disk with your
 | locked group | Goes back to its saved tabs each time it is opened again. `tab add`, `tab copy` and `tab move` change it only while the window shows it, and `group save` keeps the change. |
 | note | A comment the user left on a line of the file the window shows. The file itself does not change. Notes are kept with the project, so they are there after a restart. `review notes` reads them for any file; the `note` commands work on the file the window shows. |
 | review | A request to look at one or more files, with a message. The user adds notes and presses Done. It never blocks you. |
-| change | A piece of text another program (you too) changed on disk since the user last accepted. **Accept** marks it seen, **reject** puts the old lines back in the file. |
+| change | A piece of text another program (you too; `file write` only while a review is open) changed on disk since the user last accepted. **Accept** marks it seen, **reject** puts the old lines back in the file. |
 | Needs you | The user's list, over all projects, of reviews and of files changed since they were read. |
 | revision | A copy of a file's text that Filemark saved, to compare later. Kept only for files with revisions on. |
 | ref | A short name for one control in a window, like `kd12`. `ui snapshot` prints them, the other `ui` commands take them. |
@@ -32,12 +32,12 @@ You never need permission from Filemark to edit. Change a file on disk with your
 
 1. **Don't take over the screen.** Add `--background` to the commands that open a window (`open`, `project open`, `project add`) unless the user asked to see it now. Other commands never bring a window to the front. `--background` still changes what the window shows; `tab add` does not.
 2. **Use `--json` when you read the answer.** It prints `{"ok":true,"data":…}` or `{"ok":false,"error":{"code":"…","message":"…"}}`. Each command's help names the fields of `data`. Without `--json` you get short text for people. When saved data could not be read (a broken file, a project from a newer version), the next command prints `Note: …` lines on stderr, or a `notes` array with `--json`: tell the user.
-3. **Exit codes:** 0 done, 1 failed (read the message), 2 wrong usage (the message shows the right usage).
+3. **Exit codes:** 0 done, 1 failed (read the message), 2 wrong usage (code `usage`; the message shows the right usage). Exit 1 with `ok:true` means the command worked and the answer is no, or something was found (`check`, `links check`, `review wait` that ran out of time, `changes accept/reject` that left a file alone).
 4. **Some commands need the project's window** (`view`, `note`, `fold`, `commands`, `run`, `side open`, `side focus`, `side together`, `side share`, `side move`, `side close`, `folder expand`, `folder collapse`, `tab reopen`, `tab back`, `tab forward`, `revision view`, `file edit`, `file save`, `file revert`, `file compare`, and all of `ui`). When it is closed they fail with `not_open` and print the command that opens it. Everything else works with the window closed.
-5. **Deleting does not ask.** `group remove`, `note clear`, `revision clear`, `project remove` and `file delete` act at once: be sure first. `file delete` puts files in the Trash (the user gets them back in Finder; `file undo` does not take a delete back). `run` is different: an entry that asks in the app needs `--yes`.
+5. **Deleting does not ask.** `group remove`, `note clear`, `revision clear`, `project remove` and `file delete` act at once: be sure first. `file delete` puts files in the Trash (`file undo` brings the last one back, or the user does in Finder). `run` is different: an entry that asks in the app needs `--yes`.
 6. **Don't switch the file in a window the user is reviewing** without asking. Read files with `file text` instead; notes with `review notes`.
 7. **A busy window can take up to 60 seconds to answer.** If a command fails after waiting, check with `filemark status` before you try again.
-8. **A command that only reads never starts Filemark.** With Filemark closed, `project list`, `tab list`, `files`, `search`, `tasks`, `settings get` and the other reading commands answer from the stored files, the same as with it running (every project then has `open: false`). Commands that need a live window (`view`, `note`, `fold`, `commands` and the like) fail with `not_running`. Commands that show or change something (`open`, `group add`, `tab pin`, `settings set`, `search --show`) start it in the background. `filemark help NAME` says which, under "With Filemark closed". `export images` also starts it, without a window, and it ends again afterwards. So a check that runs in a loop never keeps Filemark open: the user can quit it.
+8. **A command that only reads never starts Filemark.** With Filemark closed, `project list`, `tab list`, `files`, `search`, `tasks`, `settings get` and the other reading commands answer from the stored files, the same as with it running (every project then has `open: false`). Commands that need a live window (`view`, `note`, `fold`, `commands` and the like) fail with `not_running`. Commands that show or change something (`open`, `group add`, `tab pin`, `settings set`, `search --show`) start it in the background. `filemark help search` (any command in place of `search`) says which, under "With Filemark closed". `export images` also starts it, without a window, and it ends again afterwards. So a check that runs in a loop never keeps Filemark open: the user can quit it.
 9. When you are not sure of a command, `filemark help open` shows its options, output and examples (any command in place of `open`). `filemark skills get cli` is the full reference.
 
 ## Errors
@@ -51,11 +51,13 @@ You never need permission from Filemark to edit. Change a file on disk with your
 | `canceled` | The user pressed Cancel when the window asked to save its changes (`app quit`, `project close`); nothing closed | Leave it: the user chose to keep it open |
 | `disk` | The disk refused a write: no permission, a read-only disk or folder, or a full disk. The message names the file | Tell the user; nothing was changed |
 | `window_closed` | The window closed while it was busy with the command | Check with `filemark status`, then try again |
-| `invalid` | The value can't be used here, or the window shows another file | The message says what to type |
+| `app_closed` | Filemark was quit while the command waited (for example `review wait`) | Normal: start it again if the job needs it |
+| `invalid` | The value can't be used here, or the window shows another file (exit 1) | The message says what to type |
+| `usage` | The command was typed wrong: an unknown word, option or a missing argument (exit 2) | The message shows the right usage |
 | `not_supported` | Filemark can't show this kind of file, or the app is older than the command | Tell the user |
 | `internal` | Something broke in the app | Tell the user the message; the log file is the `log` field of `filemark status --json` (also `filemark app data-folder --json`) |
 
-Wrong words (exit 2) print the usage and suggest the nearest command or option.
+Wrong words (exit 2, code `usage`) print the usage and suggest the nearest command or option.
 
 ## Which command
 
@@ -94,12 +96,12 @@ Wrong words (exit 2) print the usage and suggest the nearest command or option.
 | Compare saved revisions of a file | `filemark revision list docs/PLAN.md --json`, `filemark revision diff docs/PLAN.md` |
 | Scroll the window, or see which lines are in sight | `filemark view scroll "Build order"`, `filemark view show --json` (`line` to `lastLine`) |
 | See or change what the window shows | `filemark view show --json`, `filemark view set mode raw`, `filemark view set breadcrumbs off`, `filemark view set sidebar-width 300`, `filemark side share 60`, `filemark folder expand ./docs` |
-| Read or change a setting | `filemark settings list --json`, `filemark settings set theme.mode dark`; all are kept in one file, `filemark settings path`, checked with `filemark settings check` |
+| Read or change a setting | `filemark settings list --json`, `filemark settings set theme.mode dark`; the shared ones are kept in one file, `filemark settings path`, checked with `filemark settings check`; a project's own value (`--project`) is kept with the project, not in that file |
 | How to do something in the app, by mouse, key or command | `filemark guide list group`, `filemark guide show tabs-groups-and-sides`; one line per feature: `filemark features group`; show the guide to the user: `filemark window help tabs-groups-and-sides --background` |
 | Save the diagrams, charts and pictures of a file as image files | `filemark export images docs/PLAN.md --out pictures --json`; `--format svg` for vectors, `--only diagrams` for one kind |
 | Give the user a file without changing what they see (a summary you wrote) | `filemark tab add docs/SUMMARY.md`, then tell them |
 | Which key does what, or change a key | `filemark shortcuts tab --json`; keys are settings: `filemark settings get shortcuts.toggle-raw`, changed with `settings set` |
-| Make, rename, move, copy or delete files | `filemark file new docs/IDEAS.md --text "# Ideas"`, `filemark file rename docs/IDEAS.md PLANS.md`, `filemark file move docs/PLANS.md notes`, `filemark file delete docs/OLD.md`; open tabs, stars and notes follow a rename or move. **Links in other documents do not**, unless you add `--update-links` (or run `filemark links update OLD NEW` afterwards); `filemark file undo` takes back the last one (not a delete) |
+| Make, rename, move, copy or delete files | `filemark file new docs/IDEAS.md --text "# Ideas"`, `filemark file rename docs/IDEAS.md PLANS.md`, `filemark file move docs/PLANS.md notes`, `filemark file delete docs/OLD.md`; open tabs, stars and notes follow a rename or move. **Links in other documents do not**, unless you add `--update-links` (or run `filemark links update OLD NEW` afterwards); `filemark file undo` takes back the last one, a delete and changed links too |
 | Replace a file's text | Text on stdin: `filemark file write docs/PLAN.md --json`. It refuses while the user has unsaved text for the file (`filemark file unsaved --json` lists them): ask before you add `--force` |
 | Anything else the app can do | `filemark commands --json`, then `filemark run next-tab` |
 | Use the window itself: read what it shows, click, type, drag, press keys, take a picture | `filemark ui snapshot --project site`, then `filemark ui click REF`; playbook drive-the-window |

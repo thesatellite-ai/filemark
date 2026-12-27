@@ -152,7 +152,7 @@ export function registerIpc(state: AppState, windows: WindowManager, commands: C
     },
     async createProject(_win, paths, name, links = []) {
       const repos = links.map((link) => commands.github.link(link));
-      const { project } = addProject(commands, paths, name ?? (paths.length === 0 ? repos[0]?.repo : undefined));
+      const { project } = addProject(commands, paths, name ?? (paths.length === 0 && repos[0] ? state.freeName(repos[0].repo) : undefined));
       windows.openProject(project, { raise: true });
       for (const link of links) commands.github.start(project, link);
     },

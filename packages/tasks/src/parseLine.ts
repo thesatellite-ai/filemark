@@ -78,6 +78,7 @@ import type {
   TaskDefaults,
   Recurrence,
 } from "./types";
+import { TASK_LABELS } from "./labels";
 
 // Map: one checkbox char → one status. All 6 statuses + X uppercase alias.
 const STATUS_MAP: Record<string, TaskStatus> = {
@@ -187,33 +188,7 @@ export function parseTaskLine(
     status = "todo";
   }
 
-  // ── STEP 2: split body on `::` fence if present ─────────────────────
-  //
-  // `::` (surrounded by whitespace) is the author's explicit "metadata
-  // starts here" marker. We split on the FIRST occurrence — everything
-  // before is text; everything after is tokenized as metadata.
-  //
-  // When `::` is absent we fall through to tail-scan (step 4).
-  let textPart = body;
-  let metaPart = "";
-  const fenceIdx = findDoubleColonFence(body);
-  if (fenceIdx >= 0) {
-    textPart = body.slice(0, fenceIdx).trimEnd();
-    metaPart = body.slice(fenceIdx + 2).trimStart();
-  }
-
-  // ── STEP 3: tokenize the candidate metadata half ────────────────────
-  //
-  // Tokenizer treats markdown links and inline code as single tokens so
-  // they never get misclassified.
-  const tokens = tokenize(fenceIdx >= 0 ? metaPart : body);
-
-  // ── STEP 4: tail-scan (only when there's no explicit `::` fence) ────
-  //
-  // Walk from the right; consume tokens that CLASSIFY as metadata until
-  // we hit a non-metadata token. The boundary index splits text from
-  // metadata.
-  let boundary = tokens.length; // index of first metadata token
+  // ── STEPS 2-4: split the body into text and labels (see readBody) ────
   const task: Partial<Task> = {
     owners: [],
     tags: [],
@@ -223,36 +198,20 @@ export function parseTaskLine(
     diagnostics,
     depth,
   };
-
-  if (fenceIdx < 0) {
-    // Implicit (tail-scan) mode. Walk right→left, apply tokens to task
-    // fields as we consume them. We accumulate the consumed count; if
-    // we stop mid-scan, the remaining tokens form the text.
-    for (let i = tokens.length - 1; i >= 0; i--) {
-      if (applyToken(tokens[i], task, opts)) {
-        boundary = i;
-      } else {
-        // First non-metadata token from the right halts the scan. Tokens
-        // [0..boundary) are text; [boundary..end) are metadata we've
-        // already consumed into `task`.
-        break;
-      }
-    }
-    textPart = tokens.slice(0, boundary).join(" ");
-  } else {
-    // Explicit `::` fence — consume ALL tokens as metadata, no tail
-    // ambiguity. If a token doesn't classify, emit a diagnostic and
-    // drop it (rather than silently folding into text).
-    for (const tok of tokens) {
-      if (!applyToken(tok, task, opts)) {
-        diagnostics.push({
-          kind: "unknown-sigil",
-          message: `Unknown metadata token '${tok}' after :: fence`,
-          line: opts?.lineNo,
-        });
-      }
+  const read = readBody(body, task, opts);
+  for (const word of read.words) {
+    const wrong = mistakeOf(word);
+    if (wrong) diagnostics.push({ ...wrong, line: opts?.lineNo });
+    else if (read.fenced.includes(word)) {
+      diagnostics.push({
+        kind: "unknown-sigil",
+        message: `${word} after :: is not a label, so it stays in the text.`,
+        line: opts?.lineNo,
+        hint: `Labels: ${TASK_LABELS.map((l) => l.write).join(" ")}`,
+      });
     }
   }
+  const textPart = read.text;
 
   // Unescape backslash-escaped sigils in the final text: `\#grid` → `#grid`.
   const text = unescapeSigils(textPart).trim();
@@ -323,15 +282,117 @@ export function parseTaskLine(
  * Find a ` :: ` fence in the body (whitespace-surrounded) and return the
  * character index of the first colon of the `::`. Returns -1 if absent.
  *
- * Strict about the surrounding whitespace so a JS class/TypeScript type
- * like `Array::from` isn't misread.
+ * Strict about the surrounding whitespace so `Array::from` or a written
+ * field like `[estimate:: 3h]` isn't misread as a fence.
  */
 function findDoubleColonFence(body: string): number {
-  const m = /(^|[^:])::(\s|$)/.exec(body);
+  const m = /(^|\s)::(\s|$)/.exec(body);
   if (!m) return -1;
-  // m.index points at the character before `::` (or start of string when
-  // the match began at position 0 with empty capture group 1).
-  return m.index + (m[1] ? m[1].length : 0);
+  return m.index + m[1].length;
+}
+
+/** Shortcode prefixes that make a link (`gh:org/repo#42`). */
+const SHORTCODES = new Set(["gh", "linear", "jira", "notion", "figma", "yt"]);
+
+/**
+ * A `word:value` whose word is no label (`est:3h`, `due:2026-12-20`). The
+ * tail-scan reads on past it, as it did when such words were links, so the
+ * labels before it keep their meaning; the word itself stays in the text.
+ */
+function isKeptWord(tok: string): boolean {
+  const m = /^([a-z][a-z0-9-]*):(.+)$/.exec(tok);
+  return !!m && m[1] !== "every" && !DEPENDENCY_KINDS.has(m[1]) && !SHORTCODES.has(m[1]);
+}
+
+/**
+ * Split a task body into its text and its labels, applying the labels to
+ * `task`. The text is what is left plus the kept words, in their order.
+ * `cut` is where the labels start in `body`; `kept` the words after it that
+ * stay in the text; `fenced` the kept words after a `::` fence.
+ */
+function readBody(
+  body: string,
+  task: Partial<Task>,
+  opts?: { now?: Date; lineNo?: number }
+): { text: string; words: string[]; cut: number; kept: string[]; fenced: string[] } {
+  const fenceIdx = findDoubleColonFence(body);
+  if (fenceIdx >= 0) {
+    // Explicit `::` fence: everything after it is labels. A word that is no
+    // label stays in the text (with a note), and a closing `::` is dropped.
+    const meta = tokenize(body.slice(fenceIdx + 2));
+    if (meta[meta.length - 1] === "::") meta.pop();
+    const kept = meta.filter((tok) => isKeptWord(tok) || !applyToken(tok, task, opts));
+    const head = body.slice(0, fenceIdx).trimEnd();
+    return { text: [head, ...kept].join(" "), words: [...tokenize(head), ...kept], cut: fenceIdx, kept, fenced: kept };
+  }
+  // Tail-scan: walk right to left, taking labels until a plain word.
+  const spans = tokenSpans(body);
+  let boundary = spans.length;
+  const kept: string[] = [];
+  for (let i = spans.length - 1; i >= 0; i--) {
+    const tok = spans[i].tok;
+    if (isKeptWord(tok)) kept.unshift(tok);
+    else if (!applyToken(tok, task, opts)) break;
+    boundary = i;
+  }
+  const words = [...spans.slice(0, boundary).map((s) => s.tok), ...kept];
+  return { text: words.join(" "), words, cut: boundary < spans.length ? spans[boundary].start : body.length, kept, fenced: [] };
+}
+
+/**
+ * The written text of a task as a reader sees it: the labels taken out the
+ * way `parseTaskLine` reads them, every other word left where it is. The
+ * page uses it on the text of a task line, so the page, the task panel and
+ * `filemark tasks` show the same words.
+ */
+export function visibleTaskText(written: string): string {
+  const scratch: Partial<Task> = { owners: [], tags: [], links: [], dependencies: [], customFields: {}, diagnostics: [] };
+  const { cut, kept } = readBody(written, scratch);
+  if (cut >= written.length) return written;
+  return written.slice(0, cut).trimEnd() + kept.map((k) => ` ${k}`).join("");
+}
+
+/** What a word in the text means to say when it is quite surely a label
+ *  written the wrong way, with the right way. */
+export function mistakeOf(word: string): Omit<Diagnostic, "line"> | null {
+  // `due:2026-12-20` or `[due:: 2026-12-20]`: a field written as in other tools.
+  const field = /^\[([a-z]+)::\s*(.+)\]$/i.exec(word) ?? /^([a-z]+):(.+)$/i.exec(word);
+  if (field) {
+    const key = field[1].toLowerCase();
+    const value = field[2].trim();
+    const label = (sigil: string, what: string, v = value): Omit<Diagnostic, "line"> => ({
+      kind: "unknown-sigil",
+      message: `${word} is not read as ${what}. Write it as ${sigil}${v} at the end of the line.`,
+      hint: `${sigil}${v}`,
+    });
+    if (["due", "deadline"].includes(key) && parseTimeExpr(value)) return label("~", "a due date");
+    if (["start", "starts", "scheduled"].includes(key) && parseTimeExpr(value)) return label("^", "a start date");
+    if (["est", "estimate"].includes(key) && parseDuration(value)) return label("&", "an estimate");
+    if (["priority", "prio"].includes(key) && PRIORITY_ALIASES[value.toLowerCase()]) return label("!", "a priority");
+    if (["owner", "assignee"].includes(key) && isIdent(value.replace(/^@/, ""))) return label("@", "an owner", value.replace(/^@/, ""));
+    if (key === "every" && !parseRecurrence(value)) {
+      return { kind: "unknown-sigil", message: `${word} is not a repeat Filemark knows.`, hint: "Use every:daily, every:weekly, every:mon,wed,fri, every:2weeks or every:first-monday" };
+    }
+    return null;
+  }
+  if (word.startsWith("~")) {
+    const v = word.slice(1);
+    if (parseDuration(v)) return { kind: "bad-date", message: `${word} is not a date, so it is no due date. An estimate is written &${v}.`, hint: `&${v}` };
+    if (/^\d{1,4}[-/.]\d/.test(v) && !parseTimeExpr(v)) return { kind: "bad-date", message: `${word} is not a date Filemark reads. Write a due date as ~YYYY-MM-DD.`, hint: "~2026-12-20, ~today, ~eow or ~+3d" };
+    return null;
+  }
+  if (word.startsWith("!")) {
+    const v = word.slice(1).toLowerCase();
+    if (PRIORITY_ALIASES[v]) {
+      return {
+        kind: "ambiguous-tail",
+        message: `${word} stays in the text and is no priority: a word after it is not a label. Labels are read from the end of the line, so put ${word} after the last plain word.`,
+        hint: "Move it to the end, or write the labels after ::",
+      };
+    }
+    if (/^p\d+$/.test(v)) return { kind: "unknown-priority", message: `${word} is no priority. Priorities are !p0 (the most urgent) to !p3.`, hint: "!p0 !p1 !p2 !p3 !high !med !low" };
+  }
+  return null;
 }
 
 /**
@@ -343,7 +404,12 @@ function findDoubleColonFence(body: string): number {
  * `[…](…)` and `` `…` `` as single tokens.
  */
 function tokenize(body: string): string[] {
-  const tokens: string[] = [];
+  return tokenSpans(body).map((s) => s.tok);
+}
+
+/** The tokens of `tokenize` with where each starts in `body`. */
+function tokenSpans(body: string): { tok: string; start: number }[] {
+  const tokens: { tok: string; start: number }[] = [];
   let i = 0;
   while (i < body.length) {
     // Skip whitespace between tokens.
@@ -399,7 +465,7 @@ function tokenize(body: string): string[] {
       while (i < body.length && !/\s/.test(body[i])) i++;
     }
 
-    tokens.push(body.slice(start, i));
+    tokens.push({ tok: body.slice(start, i), start });
   }
   return tokens;
 }
@@ -423,7 +489,7 @@ function applyToken(
 
   // `@owner` — Layer 3, §4.3.
   if (head === "@" && isIdent(tok.slice(1))) {
-    task.owners!.push(tok.slice(1));
+    task.owners!.push(tok.slice(1).normalize("NFC"));
     return true;
   }
 
@@ -444,12 +510,8 @@ function applyToken(
       task.priority = prio;
       return true;
     }
-    task.diagnostics!.push({
-      kind: "unknown-priority",
-      message: `Unknown priority '${tok}'`,
-      line: opts?.lineNo,
-      hint: "Use !p0..!p3, !high, !med, !low",
-    });
+    // Not a priority: a plain word that ends the labels. A likely mistake
+    // is told by mistakeOf, from the text.
     return false;
   }
 
@@ -460,12 +522,6 @@ function applyToken(
       task.due = t;
       return true;
     }
-    task.diagnostics!.push({
-      kind: "bad-date",
-      message: `Unrecognized date expression '${tok}'`,
-      line: opts?.lineNo,
-      hint: "Use ISO date (~YYYY-MM-DD), keyword (~today, ~eow), or relative (~+3d)",
-    });
     return false;
   }
 
@@ -485,18 +541,12 @@ function applyToken(
       task.start = t;
       return true;
     }
-    // Fall back: treat as unknown — most likely a typo.
-    task.diagnostics!.push({
-      kind: "bad-date",
-      message: `Unrecognized start/id expression '${tok}'`,
-      line: opts?.lineNo,
-    });
     return false;
   }
 
   // `#tag` — Layer 3. Supports `/` hierarchy (`#area/work`).
-  if (head === "#" && /^[A-Za-z0-9_/-]+$/.test(tok.slice(1))) {
-    task.tags!.push(tok.slice(1));
+  if (head === "#" && /^[\p{L}\p{M}\p{N}_/-]+$/u.test(tok.slice(1))) {
+    task.tags!.push(tok.slice(1).normalize("NFC"));
     return true;
   }
 
@@ -531,7 +581,7 @@ function applyToken(
   }
 
   // `.area/path` — area / OKR category.
-  if (head === "." && /^[A-Za-z0-9_\/-]+$/.test(tok.slice(1))) {
+  if (head === "." && /^[\p{L}\p{M}\p{N}_\/-]+$/u.test(tok.slice(1))) {
     task.area = tok.slice(1);
     return true;
   }
@@ -584,12 +634,6 @@ function applyToken(
         task.recurrence = r;
         return true;
       }
-      task.diagnostics!.push({
-        kind: "unknown-sigil",
-        message: `Unrecognized recurrence spec 'every:${payload}'`,
-        line: opts?.lineNo,
-        hint: "Use every:daily / every:weekly / every:mon,wed,fri / every:2weeks / every:first-monday / etc.",
-      });
       return false;
     }
     if (DEPENDENCY_KINDS.has(prefix)) {
@@ -630,8 +674,9 @@ function applyToken(
 
 // ───── tiny helpers ─────────────────────────────────────────────────────
 
+/** Letters of every language, digits, `_` and `-`. */
 function isIdent(s: string): boolean {
-  return /^[A-Za-z0-9_-]+$/.test(s);
+  return /^[\p{L}\p{M}\p{N}_-]+$/u.test(s);
 }
 
 /**

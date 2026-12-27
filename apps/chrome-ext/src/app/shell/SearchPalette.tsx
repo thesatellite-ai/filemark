@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { FileText, FolderClosed, RotateCcw, X } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
+import { FileIcon } from "./fileIcons";
 import FlexSearch from "flexsearch";
 import { useLibrary, type LibraryFile, type LibraryFolder } from "../store";
 import { sessionHandles } from "../sessionHandles";
@@ -239,7 +240,7 @@ export function SearchPalette({
     >
       {activeScope && scopeFolder && (
         <div className="border-border/60 flex flex-wrap items-center gap-2 border-b px-3 py-1.5 text-[11px]">
-          <FolderClosed className="text-muted-foreground size-3.5 shrink-0" />
+          <FileIcon name="" folder className="size-3.5" />
           <span className="text-muted-foreground">Scoped to</span>
           <span
             className="bg-primary/10 text-primary inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium"
@@ -356,7 +357,7 @@ export function SearchPalette({
             className="flex flex-col items-start gap-0.5 py-2"
           >
             <div className="flex w-full items-center gap-2">
-              <FileText className="text-muted-foreground size-3.5 shrink-0" />
+              <FileIcon name={h.name} className="size-3.5" />
               <span className="truncate font-medium">{h.name}</span>
               <span className="bg-muted text-muted-foreground ml-auto shrink-0 rounded px-1.5 py-[1px] text-[10px] font-medium">
                 {h.origin}
@@ -559,7 +560,7 @@ function ScopePicker({
                 : "hover:bg-accent/50",
             ].join(" ")}
           >
-            <FolderClosed className="text-muted-foreground size-3.5 shrink-0" />
+            <FileIcon name="" folder className="size-3.5" />
             <span className="truncate font-medium">{display}</span>
             {subtitle && (
               <span className="text-muted-foreground ml-auto truncate text-[10.5px]">

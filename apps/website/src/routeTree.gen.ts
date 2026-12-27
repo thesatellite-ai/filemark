@@ -33,6 +33,8 @@ import { Route as DocsTasksRouteImport } from './routes/docs.tasks'
 import { Route as DocsTroubleshootingRouteImport } from './routes/docs.troubleshooting'
 import { Route as DocsViewersRouteImport } from './routes/docs.viewers'
 import { Route as DemoGalleryExampleIdRouteImport } from './routes/demo.gallery.$exampleId'
+import { Route as DocsGuidesIndexRouteImport } from './routes/docs.guides.index'
+import { Route as DocsGuidesSlugRouteImport } from './routes/docs.guides.$slug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -154,6 +156,16 @@ const DemoGalleryExampleIdRoute = DemoGalleryExampleIdRouteImport.update({
   path: '/gallery/$exampleId',
   getParentRoute: () => DemoRoute,
 } as any)
+const DocsGuidesIndexRoute = DocsGuidesIndexRouteImport.update({
+  id: '/guides/',
+  path: '/guides/',
+  getParentRoute: () => DocsRoute,
+} as any)
+const DocsGuidesSlugRoute = DocsGuidesSlugRouteImport.update({
+  id: '/guides/$slug',
+  path: '/guides/$slug',
+  getParentRoute: () => DocsRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -180,6 +192,8 @@ export interface FileRoutesByFullPath {
   '/demo/': typeof DemoIndexRoute
   '/docs/': typeof DocsIndexRoute
   '/demo/gallery/$exampleId': typeof DemoGalleryExampleIdRoute
+  '/docs/guides/$slug': typeof DocsGuidesSlugRoute
+  '/docs/guides/': typeof DocsGuidesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -204,6 +218,8 @@ export interface FileRoutesByTo {
   '/demo': typeof DemoIndexRoute
   '/docs': typeof DocsIndexRoute
   '/demo/gallery/$exampleId': typeof DemoGalleryExampleIdRoute
+  '/docs/guides/$slug': typeof DocsGuidesSlugRoute
+  '/docs/guides': typeof DocsGuidesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -231,6 +247,8 @@ export interface FileRoutesById {
   '/demo/': typeof DemoIndexRoute
   '/docs/': typeof DocsIndexRoute
   '/demo/gallery/$exampleId': typeof DemoGalleryExampleIdRoute
+  '/docs/guides/$slug': typeof DocsGuidesSlugRoute
+  '/docs/guides/': typeof DocsGuidesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -259,6 +277,8 @@ export interface FileRouteTypes {
     | '/demo/'
     | '/docs/'
     | '/demo/gallery/$exampleId'
+    | '/docs/guides/$slug'
+    | '/docs/guides/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -283,6 +303,8 @@ export interface FileRouteTypes {
     | '/demo'
     | '/docs'
     | '/demo/gallery/$exampleId'
+    | '/docs/guides/$slug'
+    | '/docs/guides'
   id:
     | '__root__'
     | '/'
@@ -309,6 +331,8 @@ export interface FileRouteTypes {
     | '/demo/'
     | '/docs/'
     | '/demo/gallery/$exampleId'
+    | '/docs/guides/$slug'
+    | '/docs/guides/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -492,6 +516,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DemoGalleryExampleIdRouteImport
       parentRoute: typeof DemoRoute
     }
+    '/docs/guides/': {
+      id: '/docs/guides/'
+      path: '/guides'
+      fullPath: '/docs/guides/'
+      preLoaderRoute: typeof DocsGuidesIndexRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/docs/guides/$slug': {
+      id: '/docs/guides/$slug'
+      path: '/guides/$slug'
+      fullPath: '/docs/guides/$slug'
+      preLoaderRoute: typeof DocsGuidesSlugRouteImport
+      parentRoute: typeof DocsRoute
+    }
   }
 }
 
@@ -523,6 +561,8 @@ interface DocsRouteChildren {
   DocsTroubleshootingRoute: typeof DocsTroubleshootingRoute
   DocsViewersRoute: typeof DocsViewersRoute
   DocsIndexRoute: typeof DocsIndexRoute
+  DocsGuidesSlugRoute: typeof DocsGuidesSlugRoute
+  DocsGuidesIndexRoute: typeof DocsGuidesIndexRoute
 }
 
 const DocsRouteChildren: DocsRouteChildren = {
@@ -539,6 +579,8 @@ const DocsRouteChildren: DocsRouteChildren = {
   DocsTroubleshootingRoute: DocsTroubleshootingRoute,
   DocsViewersRoute: DocsViewersRoute,
   DocsIndexRoute: DocsIndexRoute,
+  DocsGuidesSlugRoute: DocsGuidesSlugRoute,
+  DocsGuidesIndexRoute: DocsGuidesIndexRoute,
 }
 
 const DocsRouteWithChildren = DocsRoute._addFileChildren(DocsRouteChildren)

@@ -236,6 +236,15 @@ export const SETTINGS: SettingSpec[] = [
     write: (s, v) => void (s.settings = { ...s.settings, sidebar: { ...s.settings.sidebar, askBeforeTrash: v === true } }),
   },
   {
+    name: "sidebar.close-deleted-tabs",
+    summary: "A file deleted on disk, by Filemark or another app, closes its tabs in every group and on both sides. A tab with unsaved text stays, marked deleted, and saving writes the file again. A file back within a moment (a save, git checkout) keeps its tab. Off: the tab stays and says the file is gone.",
+    kind: ON_OFF,
+    part: "settings",
+    fields: ["sidebar.closeDeletedTabs"],
+    read: (s) => s.settings.sidebar.closeDeletedTabs,
+    write: (s, v) => void (s.settings = { ...s.settings, sidebar: { ...s.settings.sidebar, closeDeletedTabs: v === true } }),
+  },
+  {
     name: "breadcrumbs",
     summary: "The line above the document: folder, directory, file and the heading being read.",
     kind: ON_OFF,

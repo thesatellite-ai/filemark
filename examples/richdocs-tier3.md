@@ -56,11 +56,15 @@ Trailing `/` marks a folder. Indent unit auto-detected from first indented line.
 <EnvVarsTable>
 
 <Env name="DATABASE_URL" type="url" required secret>
+
 Postgres connection string. Format `postgres://user:pass@host:5432/db?sslmode=require`.
+
 </Env>
 
 <Env name="LOG_LEVEL" type="enum" default="info">
+
 One of `debug` / `info` / `warn` / `error`. Set higher in prod.
+
 </Env>
 
 <Env name="API_KEY" type="string" required secret>
@@ -98,7 +102,9 @@ Multi-image grid (click any to enter fullscreen + arrows / Esc to navigate):
 <Carousel>
 
 <Slide title="Quick start">
+
 Drop a `.md` file onto the toolbar icon. Done.
+
 </Slide>
 
 <Slide title="Drag a folder">
@@ -210,7 +216,9 @@ The playground bundles every example in this directory. Pick any from the sideba
 </CalloutWithAction>
 
 <CalloutWithAction tone="warn" title="MV3 strict CSP applies" action="Read the constraint" href="#">
+
 Inside the chrome extension, no `unsafe-eval` and no remote scripts. Components that need third-party libs (markmap, KaTeX) bundle their deps locally.
+
 </CalloutWithAction>
 
 <CalloutWithAction tone="success" title="All 13 markmap features work" action="See mindmap-full.md" href="./mindmap-full.md">

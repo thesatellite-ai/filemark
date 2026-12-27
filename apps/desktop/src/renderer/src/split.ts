@@ -61,7 +61,7 @@ export function otherShownId(): string | null {
   const active = useSplit.getState().split?.other.active;
   return active ? fileId(active) : null;
 }
-const otherSideOf = (side: PaneSide): PaneSide => (side === "left" ? "right" : "left");
+export const otherSideOf = (side: PaneSide): PaneSide => (side === "left" ? "right" : "left");
 
 /** A session or another group came: its panes are shown, the active one as it was. */
 export function takeSplit(session: Pick<ProjectSession, "split">): void {
@@ -197,6 +197,12 @@ export function closeSide(side: PaneSide): void {
  *  active side; a pane left without tabs closes. */
 export function keepOtherTabs(files: Record<string, unknown>): void {
   const gone = otherTabs().filter((t) => !files[fileId(t)] && !isAppTab(t));
+  if (gone.length) changeOther(...gone.map((file): TabOp => ({ kind: "close", file })));
+}
+
+/** Closes these tabs on the other pane, pinned ones too; a pane left without tabs closes. */
+export function closeOnOther(ids: readonly string[]): void {
+  const gone = otherTabs().filter((t) => ids.includes(fileId(t)));
   if (gone.length) changeOther(...gone.map((file): TabOp => ({ kind: "close", file })));
 }
 

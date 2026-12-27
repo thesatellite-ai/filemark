@@ -85,7 +85,7 @@ beforeEach(() => {
   changes = null;
   decided = [];
   needs = [];
-  check = { project: "Notes", documents: 3, diagrams: 1, problemCount: 0, problems: [] };
+  check = { project: "Notes", documents: 3, diagrams: 1, problemCount: 0, problems: [], skipped: [] };
   bridge.review = vi.fn(async (call: ReviewCall) => answer(call)) as unknown as typeof bridge.review;
   bridge.saveSession = vi.fn(async () => undefined);
   bridge.groups = vi.fn(async () => null) as typeof bridge.groups;

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { AppState } from "../src/main/state";
+import { SOCKET_NAME } from "../src/shared/paths";
 
 // The other tests fake electron, so a reading command that needs it would pass
 // there and fail only in the installed command line. This one runs the built
@@ -87,4 +89,54 @@ test("a command that needs a window says not_running, exit 1, and starts nothing
   assert.equal(r.code, 1);
   assert.equal(JSON.parse(r.out).error.code, "not_running");
   assert.ok(!existsSync(started));
+});
+
+test("wrong usage is code usage with exit 2; a refused value stays invalid with exit 1", () => {
+  const usage = run("search", "x", "--limit", "abc");
+  assert.deepEqual([usage.code, JSON.parse(usage.out).error.code], [2, "usage"]);
+  const help = run("help", "nosuch");
+  assert.deepEqual([help.code, JSON.parse(help.out).error.code], [2, "usage"]);
+  const refused = run("tasks", "site", "--filter", "is:opn");
+  assert.deepEqual([refused.code, JSON.parse(refused.out).error.code], [1, "invalid"]);
+});
+
+test("links check, like check, exits 1 with ok:true when it finds broken links", () => {
+  const clean = run("links", "check", "site");
+  assert.deepEqual([clean.code, JSON.parse(clean.out).data.brokenCount], [0, 0]);
+  writeFileSync(join(site, "docs", "broken.md"), "See [gone](./gone.md).\n");
+  try {
+    const found = run("links", "check", "site");
+    const answer = JSON.parse(found.out);
+    assert.deepEqual([found.code, answer.ok, answer.data.brokenCount], [1, true, 1]);
+  } finally {
+    rmSync(join(site, "docs", "broken.md"));
+  }
+});
+
+test("a quit while a command waits answers app_closed; an app that stops some other way stays internal", async () => {
+  const { answerWaitingAtQuit, startCliServer } = await import("../src/main/cliServer");
+  const ask = (): Promise<{ code: number | null; out: string }> =>
+    new Promise((done) => {
+      const child = spawn(node, [cli, "review", "wait", "r-1a2b3c", "--json"], { cwd: site, env: { PATH: process.env.PATH, HOME: root, FILEMARK_HOME: home } });
+      let out = "";
+      child.stdout.on("data", (d: Buffer) => (out += d.toString()));
+      child.on("close", (code) => done({ code, out }));
+    });
+  for (const how of ["quit", "crash"] as const) {
+    let arrived!: () => void;
+    const asked = new Promise<void>((r) => (arrived = r));
+    const commands = { run: () => (arrived(), new Promise(() => {})) } as unknown as Parameters<typeof startCliServer>[1];
+    const server = await startCliServer(join(home, SOCKET_NAME), commands);
+    const sockets: Socket[] = [];
+    server.on("connection", (s) => sockets.push(s));
+    const answer = ask();
+    await asked;
+    if (how === "quit") answerWaitingAtQuit();
+    // A crash: the connection is cut with no answer, and the socket file stays.
+    else for (const s of sockets) s.destroy();
+    const { code, out } = await answer;
+    await new Promise((r) => server.close(r));
+    assert.equal(code, 1, how);
+    assert.equal(JSON.parse(out).error.code, how === "quit" ? "app_closed" : "internal", how);
+  }
 });

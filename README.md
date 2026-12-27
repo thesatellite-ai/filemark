@@ -70,7 +70,8 @@ Every file can also be viewed in a syntax-highlighted raw source mode (toggle wi
 - **Syntax-highlighted code blocks** — thirty-plus languages with a theme that matches the rest of the UI
 - **Custom components** — Callouts (five variants), Tabs, Collapsible details — all usable in your markdown with simple HTML-like syntax
 - **YAML frontmatter** — rendered as a compact metadata card, not shown as raw text in the body
-- **Task-list checkboxes that actually toggle and persist** — tick a box, reload, it's still ticked
+- **Task-list checkboxes that actually toggle and persist** — tick a box, reload, it's still ticked. Tasks in progress `[/]`, blocked `[!]`, with a question `[?]` and cancelled `[-]` get their own checkbox
+- **GitHub alerts** — `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]` show as callouts, as on GitHub
 
 ### A real library, not just a file dropper
 
@@ -629,20 +630,19 @@ Absolutely — install it from source, unpack the build, distribute the `dist/` 
 
 ## Roadmap
 
-- **Editable raw source mode** — edit files straight from the viewer with full syntax highlighting
 - **Code-file renderer** — `.ts`, `.tsx`, `.js`, `.jsx`, `.py`, `.rs` and friends, with line anchors and copy-link
-- **Standalone `.csv` / `.tsv` viewer** — reusing the datagrid (already shipped inside markdown)
 - **YAML / TOML renderers** — first-class structured viewers, not just syntax highlighting
 - **Image viewer** — zoom, pan, pixel-peep for `.svg`, `.png`, `.jpg`, `.webp`
 - **ORM schema auto-detection** — Drizzle, TypeORM, Sequelize, MikroORM, Kysely
-- **Link graph / backlinks** between markdown files
+- **Link graph** between markdown files (backlinks already show with `<Backlinks>`)
 - **VS Code-style keyboard rebinding** with chord capture and conflict detection
 - **Full MDX with JavaScript expressions** via a sandboxed iframe
 
 ### Shipped
 
-- **Desktop app for macOS** — one window per project, live files and a `filemark` command. See [Desktop app](#desktop-app-macos). (You build it yourself for now.)
-- **VS Code extension** — the same renderers inside a VS Code webview: live preview, open-to-the-side, two-way editor↔preview scroll sync, double-click-to-source, interactive task checkboxes that write back to the file, a GitHub-preview toggle, and a workspace task tree. See [`apps/vscode`](./apps/vscode/README.md). (Not yet on the Marketplace.)
+- **Desktop app for macOS** — one window per project, live files, editing, reviews and a `filemark` command. See [Desktop app](#desktop-app-macos). (You build it yourself for now.)
+- **Standalone `.csv` / `.tsv` viewer** — the same data grid as inside markdown, in Chrome and VS Code
+- **VS Code extension** — the same renderers inside a VS Code webview: live preview, open-to-the-side, two-way editor↔preview scroll sync, double-click-to-source, interactive task checkboxes that write back to the file, a GitHub-preview toggle, image export, and a workspace task tree. See [`apps/vscode`](./apps/vscode/README.md). On the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=khanakia.khanakia-filemark) and [Open VSX](https://open-vsx.org/extension/khanakia/filemark) (Cursor, VSCodium, Windsurf).
 
 ---
 

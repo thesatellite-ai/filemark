@@ -217,6 +217,19 @@ async function saveLabels(folders: Record<string, LibraryFolder>): Promise<void>
   await bridge.storageSet("project", LABELS_KEY, labels);
 }
 
+/**
+ * Where a file of an open tab is now: on disk ("here"), deleted ("gone"), in a
+ * folder that can't be reached or is not in the project ("unreachable"), or
+ * still on its way under a new name that Filemark gave it ("moving").
+ */
+export function diskStateOf(id: string): "here" | "gone" | "unreachable" | "moving" {
+  if (isLeaving(id)) return "moving";
+  const { folderId, relPath } = addressOfMoved(id);
+  const snapshot = snapshots.get(folderId);
+  if (!snapshot || snapshot.missing) return "unreachable";
+  return snapshot.files.some((f) => f.relPath === relPath) ? "here" : "gone";
+}
+
 /** Brings the store in line with the folders. `all` means the list is the whole
  *  project, so folders that are not in it were removed. */
 export function applySnapshots(list: FolderSnapshot[], opts: { all: boolean; changes?: FileChange[] }): void {

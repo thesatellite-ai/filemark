@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CaseSensitive, ChevronDown, ChevronRight, CopyMinus, CopyPlus, Ellipsis, FileText, Folder, Folders, List, ListTree, Regex, Square, WholeWord, X } from "lucide-react";
+import { CaseSensitive, ChevronDown, ChevronRight, CopyMinus, CopyPlus, Ellipsis, Folders, List, ListTree, Regex, Square, WholeWord, X } from "lucide-react";
+import { FileIcon } from "@/app/shell/fileIcons";
 import { WidthResizer } from "@/app/shell/SidebarResizer";
 import { useLibrary } from "@/app/store";
 import { cn } from "@/lib/utils";
@@ -259,7 +260,7 @@ export function SearchPanel() {
           </div>
           {inFolder && (
             <div className="bg-muted/60 flex h-6 min-w-0 items-center gap-1.5 rounded-md pl-2 pr-0.5 text-[12px]" title={`Searching only in ${inFolder.name}, with the folders inside it. Files to include and leave out still apply.`}>
-              <Folder className="text-muted-foreground size-3.5 shrink-0" />
+              <FileIcon name="" folder className="size-3.5" />
               <span className="text-muted-foreground shrink-0">Folder:</span>
               <span className={cn("min-w-0 flex-1 truncate font-medium", gone ? "text-muted-foreground line-through" : "text-foreground")} data-search-folder>
                 {inFolder.name}
@@ -358,7 +359,7 @@ export function SearchPanel() {
                     className={cn(ROW, "hover:bg-accent/60 text-left text-[13px]")}
                   >
                     <Fold folded={folded} />
-                    <Folder className="text-muted-foreground size-4 shrink-0" />
+                    <FileIcon name={row.name} folder open={!folded} className="size-4" />
                     <span className="min-w-0 flex-1 truncate">{row.name}</span>
                     <Count of={row.count} />
                   </button>
@@ -381,7 +382,7 @@ export function SearchPanel() {
                     className={cn(ROW, "hover:bg-accent/60 text-left text-[13px]")}
                   >
                     <Fold folded={folded} />
-                    <FileText className="text-muted-foreground size-4 shrink-0" />
+                    <FileIcon name={name} className="size-4" />
                     <span className="truncate">{name}</span>
                     <span className="text-muted-foreground min-w-0 flex-1 truncate text-[12px]">{s.tree ? "" : dir}</span>
                     <Count of={row.count} />

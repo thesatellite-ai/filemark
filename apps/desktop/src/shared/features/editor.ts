@@ -77,7 +77,7 @@ export const editorFeatures: Feature[] = [
     guide: "edit-files#compare",
     area: "Editing",
     title: "Compare",
-    text: "Compare two files side by side with their differences marked, or the text you have not saved with the file on disk. It opens in a tab of its own, like in VS Code: switch away and back, pin it, close it with ⌘W, or reopen it. The same pair goes back to its tab. Typing on a file's side changes that file, and ⌘S saves the side you typed in.",
+    text: "Compare two files side by side with their differences marked, or the text you have not saved with the file on disk. It opens in a tab of its own, like in VS Code: switch away and back, pin it, close it with ⌘W, or reopen it. The same pair goes back to its tab. Typing on a file's side changes that file, and ⌘S saves the side you typed in. filemark file compare --diff prints the differences without a window.",
     mouse: "Right-click a file in the sidebar, choose Select for Compare, then right-click another and choose Compare with it.",
     commands: ["compare-with-disk", "compare-select", "compare-with-selected"],
     cli: ["file compare"],

@@ -180,6 +180,7 @@ function filesPage(line?: number): ListPage {
         return {
           id: f.id,
           title: f.name,
+          fileIcon: f.name,
           detail: detail === f.name ? undefined : detail,
           mark: f.id === activeFileId ? "shown" : openTabs.includes(f.id) ? "open" : undefined,
           run: () => (line === undefined ? lib().setActive(f.id) : lib().openLocation(f.id, { line })),
@@ -467,7 +468,7 @@ const COMMANDS: Command[] = [
       run: () => closeOtherTabs(), // pinned tabs stay
     },
     { id: "close-all-tabs", title: "Close all tabs", group: "Tabs", when: () => lib().openTabs.length > 0, run: closeAllTabs },
-    { ...MENU.reopenTab, group: "Tabs", keywords: ["undo", "restore"], whileTyping: true, when: canReopenTab, run: reopenTab },
+    { ...MENU.reopenTab, group: "Tabs", keywords: ["undo", "restore"], whileTyping: true, when: canReopenTab, run: async () => void (await reopenTab()) },
     ...HISTORY_COMMANDS,
     { id: "move-tab-left", title: "Move tab left", group: "Tabs", when: canMove(-1), run: () => moveTab(-1) },
     { id: "move-tab-right", title: "Move tab right", group: "Tabs", when: canMove(1), run: () => moveTab(1) },

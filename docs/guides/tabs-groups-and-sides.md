@@ -25,6 +25,23 @@ filemark tab reopen
 
 `tab add` opens a file without changing what the window shows.
 
+## When a file is deleted
+
+When a file is deleted, from Filemark, the `filemark` command, Finder or a script, its tabs close, as in VS Code: in every group, on both sides, pinned tabs too, and compare tabs that show it.
+
+- Filemark waits a moment first. A file that comes back by then keeps its tab: many apps save by deleting the file and writing it again, and so does `git checkout`.
+- A tab with unsaved text stays open, with its name struck through. Save it to write the file again.
+- A file renamed or moved in Filemark keeps its tab under the new name.
+- A folder that can't be reached, such as an unplugged disk or a project folder that moved, closes no tabs. They show the file again when the folder is back.
+- A locked group keeps the file in its saved tabs, since the file may come back (another branch, the Trash).
+- `⇧⌘T` opens a closed tab again once the file is back. If it is still gone, Filemark says so.
+
+To keep such tabs open instead, with a note that the file is gone:
+
+```bash
+filemark settings set sidebar.close-deleted-tabs off
+```
+
 ## Tab groups
 
 A group is a named set of tabs, for example one for each job. Every project starts with the group **Default**.

@@ -335,6 +335,20 @@ export class Github {
 
   folders = (project: Project): GithubFolderInfo[] => project.folders.flatMap((f) => this.info(project, f) ?? []);
 
+  /** With how many files differ from GitHub's version now: one git status of the copy each, nothing is asked of GitHub. */
+  async withChanged(infos: GithubFolderInfo[]): Promise<GithubFolderInfo[]> {
+    return Promise.all(
+      infos.map(async (info) => {
+        const project = this.c.state.projects.find((p) => p.name === info.project && p.folders.some((f) => f.id === info.folderId));
+        const key = this.keyOfFolder(project?.folders.find((f) => f.id === info.folderId) ?? ({ source: { kind: "local" } } as ProjectFolder));
+        if (!key || !this.isThere(key)) return { ...info, changed: null };
+        const collisions = this.c.state.github.value.copies[key]?.collisions ?? {};
+        const edits = await editsIn(this.git, join(this.home, key), collisions).catch(() => null);
+        return { ...info, changed: edits ? edits.files.length : null };
+      }),
+    );
+  }
+
   state(project: Project): GithubState {
     const jobs = [...this.jobs.values()].filter((j) => j.project === project.id);
     return { folders: this.folders(project), jobs: jobs.map(({ id, title, step, percent, error }) => ({ id, title, step, percent, error })) };
@@ -499,7 +513,10 @@ export class Github {
         return { state: "edited", message };
       }
       note({ ...result.copied, updatedAt: this.now(), via: viaOf(route), problem: null, edits: 0 });
-      return { state: result.state, message: result.state === "updated" ? `${name} was updated.` : `${name} is up to date.` };
+      // Nothing new came: files changed here since are said, not hidden behind "up to date".
+      const here = result.state === "current" ? (await editsIn(this.git, dir, result.copied.collisions).catch(() => null))?.files.length ?? 0 : 0;
+      const differ = here ? `; ${here === 1 ? "1 file here differs" : `${here} files here differ`} from it, changed here` : "";
+      return { state: result.state, message: result.state === "updated" ? `${name} was updated.` : `${name} is up to date with GitHub${differ}.` };
     } catch (err) {
       if (err instanceof Canceled || work.signal?.aborted) throw new UserError("canceled", "Canceled. The files stay as they were.");
       if (!(err instanceof UserError)) log("error", `Updating ${name} failed`, err);

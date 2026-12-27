@@ -42,10 +42,12 @@ test("every task line in the guides parses into the fields they name", () => {
   assert.match(guideText, /`- \[ \] Write the intro @alice !p1 ~2026-12-20 \(site\)`/);
   for (const [alias, p] of [["!high", "p0"], ["!med", "p1"], ["!low", "p2"]] as const) assert.equal(task(`- [ ] X ${alias}`).priority, p);
   for (const d of ["~today", "~+3d"]) assert.ok(task(`- [ ] X ${d}`).due?.iso, d);
-  // The guide warns that due:DATE is no due date: keep that true.
+  // The guide warns that due:DATE is no due date: keep that true. The word
+  // stays in the text, and the task says how to write it.
   const wrong = task("- [ ] X due:2026-12-20");
   assert.equal(wrong.due, undefined);
-  assert.equal(wrong.links.length, 1);
+  assert.equal(wrong.text, "X due:2026-12-20");
+  assert.match(wrong.diagnostics[0]!.message, /Write it as ~2026-12-20/);
 });
 
 function render(name: string, data: unknown): string {

@@ -40,6 +40,7 @@ import {
   useTaskByLine,
   useTasks,
   resolveBlockers,
+  visibleTaskText,
   type Task,
   type TaskLink,
   type Priority,
@@ -224,6 +225,7 @@ export function TaskChips({
         <span
           className="fv-chip fv-chip--warn"
           title={task.diagnostics.map((d) => d.message).join("\n")}
+          aria-label={task.diagnostics.map((d) => d.message).join(" ")}
         >
           ⚠ {task.diagnostics.length}
         </span>
@@ -399,21 +401,10 @@ function linkLabel(link: TaskLink): string {
 // are preserved untouched — we only trim the tail text.
 // ─────────────────────────────────────────────────────────────────────────
 
-// Regex for a single trailing sigil token (preceded by whitespace). We
-// iterate, stripping one at a time, until no match remains.
-const TRAILING_SIGIL_RE =
-  /\s+(@[A-Za-z0-9_-]+|![a-z0-9-]+|~\S+|\^\S+|#[A-Za-z0-9_\/-]+|&\d+(?:\.\d+)?[mhdw]|\$\d+(?:\.\d+)?[a-z]*|%\d+|\.[A-Za-z0-9_\/-]+|\*[A-Za-z0-9_-]+|\+\d{4}-\d{2}-\d{2}|=\d{4}-\d{2}-\d{2}|\([A-Za-z0-9_-]+\)|[a-z][a-z0-9-]*:[A-Za-z0-9_./#!@,-]+|https?:\/\/\S+|x-[a-z0-9_-]+=\S+)$/;
-
+// The labels are taken out exactly as the parser reads them, so a word it
+// does not know stays visible here as in the task panel and `filemark tasks`.
 function stripSigilTail(text: string): string {
-  let result = text;
-  // Iteratively strip one sigil at a time.
-  while (TRAILING_SIGIL_RE.test(result)) {
-    result = result.replace(TRAILING_SIGIL_RE, "");
-  }
-  // Also handle `::` metadata fence — strip everything from ` :: ` to end.
-  const fenceMatch = /\s+::\s.*$/.exec(result);
-  if (fenceMatch) result = result.slice(0, fenceMatch.index);
-  return result.trimEnd();
+  return visibleTaskText(text).trimEnd();
 }
 
 function stripTrailingSigils(children: ReactNode): ReactNode {

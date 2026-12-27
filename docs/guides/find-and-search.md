@@ -40,6 +40,8 @@ filemark find docs/plan.md frost --word --json
 
 The panel can match capitals, whole words or a regular expression. It can search only some file types, leave folders out, or search all projects.
 
+An accented letter is found however it is stored: `Résumé` finds a file name or text with the accents as separate marks too. This holds for search, quick open, find in a file and the filters.
+
 ```bash
 filemark search "last frost"
 filemark search frost --type md --exclude archive

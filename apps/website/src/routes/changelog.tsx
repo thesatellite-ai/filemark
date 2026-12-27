@@ -46,6 +46,21 @@ interface Release {
 // from the repo's RELEASES.md (or GitHub API) at build time.
 const RELEASES: Release[] = [
   {
+    version: "0.1.19",
+    date: "2026-12-27",
+    tag: "Tasks and file icons",
+    notes: [
+      "Fixed: some words of a task line, such as due:2026-12-20, were hidden on the page. Every word that is not a label now stays visible",
+      "The ⚠ mark on a task shows only for a likely mistake, and says how to write it right",
+      "Owners, tags and filters accept letters of every language",
+      "Task filters understand estimates, such as estimate>2h",
+      "Long documents with many lists and tasks open faster",
+      "Files get coloured icons by type in the sidebar, tabs and quick open",
+      "Filemark for VS Code 0.1.5: save diagrams, charts and pictures as SVG or PNG; GitHub alerts show as callouts; every task state gets its own checkbox; the new task filters; links to a heading, a folder or a picture in another file open; a code block can no longer freeze the preview",
+      "Guides for Filemark Desktop, the Mac app, are on this site under Docs › Desktop app guides. The app is not offered for download yet; you build it from source",
+    ],
+  },
+  {
     version: "0.1.18",
     date: "2026-12-27",
     tag: "Export images",

@@ -35,6 +35,8 @@ export interface Choice {
   keywords?: string[];
   /** Short note at the right, such as "open". */
   mark?: string;
+  /** A file's name: its type's icon shows before the title. */
+  fileIcon?: string;
   keys?: string[];
   /** One line under the list about the marked entry. */
   explain?: string;

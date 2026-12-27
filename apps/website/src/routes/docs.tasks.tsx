@@ -64,6 +64,14 @@ function Tasks(): React.ReactElement {
           <code>&lt;TaskList filter="is:open AND priority&lt;=p1" group-by="owner" sort="priority:asc" /&gt;</code>
         </li>
         <li>
+          Filters combine with <code>AND</code> / <code>OR</code> and also take{" "}
+          <code>owner not in (alice, bob)</code>,{" "}
+          <code>text:"two words"</code>, dates relative to today such as{" "}
+          <code>due&lt;=+3d</code>, and estimates such as{" "}
+          <code>estimate&gt;2h</code>. An owner or tag filter matches a task
+          that has several.
+        </li>
+        <li>
           <code>&lt;TaskStats md /&gt;</code> — counts by status / priority /
           owner / project.
         </li>

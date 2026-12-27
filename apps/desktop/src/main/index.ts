@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Server } from "node:net";
 import { BACKGROUND_FLAG, JOURNAL_DIR, LOG_NAME, NO_WINDOWS_FLAG, SOCKET_NAME, stateHome } from "../shared/paths";
 import { MOVED_KEY } from "../shared/shelfKeys";
-import { startCliServer } from "./cliServer";
+import { answerWaitingAtQuit, startCliServer } from "./cliServer";
 import { Commands, openPath } from "./commands";
 import { UserError } from "./errors";
 import { clearUndone, foldIn } from "./edit/actions";
@@ -15,6 +15,7 @@ import { registerIpc } from "./ipc";
 import { log, setLogPath } from "./log";
 import { buildMenu } from "./menu";
 import { startReview } from "./review";
+import { closeDeletedTabs } from "./deletedTabs";
 import { registerScheme, serveRenderer } from "./rendererProtocol";
 import { answerPageDialogs, headless, hideAppIfHeadless, showError, showInDock, showNotice } from "./screen";
 import { guardScreen } from "./screenGuard";
@@ -72,6 +73,7 @@ function run(): void {
     commands.github.clean();
     windows.onOpened = (project) => commands.github.opened(project);
     const review = startReview(commands);
+    const stopClosingDeleted = closeDeletedTabs(commands);
 
     // An earlier build could list a file twice: by itself and in a whole folder added later.
     for (const project of state.projects) await foldIn(commands, project).catch((err: unknown) => log("error", `Files of ${project.name} listed twice could not be put together`, err));
@@ -141,9 +143,11 @@ function run(): void {
     });
     app.on("before-quit", () => windows.beginQuit());
     app.on("will-quit", () => {
+      answerWaitingAtQuit();
       server?.close();
       commands.github.close();
       review.close();
+      stopClosingDeleted();
       state.flush();
       state.close();
     });

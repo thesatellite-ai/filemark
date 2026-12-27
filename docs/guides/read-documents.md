@@ -88,5 +88,6 @@ Help › **Writing documents** shows the text behind each of these, ready to cop
 ## Good to know
 
 - Sorting, filtering and zooming change only what you see, never the file.
+- Every file shows an icon and colour for its type (Markdown blue, JSON amber, CSV green, SQL cyan, and so on), in the sidebar, tabs, quick open, search and breadcrumbs. The colours change with the theme.
 - To hide a kind of file from all projects, turn it off in Settings › **File formats**.
 - When a file changes while you read it, your line stays where it is and the new text lights up for a moment.

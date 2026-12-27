@@ -1,5 +1,6 @@
 import type { FileAddress, OpenTarget } from "./contract";
 import { holds } from "./onlyFiles";
+import { foldName, nfc } from "./sameText";
 
 /**
  * Where a link in a document goes. One set of rules for the window (clicks,
@@ -186,9 +187,10 @@ export type Resolution =
  * when the files change; it is cheap next to reading them.
  */
 export class ProjectLinks {
-  private readonly ids = new Set<string>();
-  /** Folder id + directory -> names of the files directly in it. */
-  private readonly dirs = new Map<string, string[]>();
+  /** By folder id + path in one Unicode form: a link finds a file whatever form either is written in. */
+  private readonly ids = new Map<string, FileAddress>();
+  /** Folder id + directory -> the directory as named on disk, and the names of the files directly in it. */
+  private readonly dirs = new Map<string, { relPath: string; names: string[] }>();
   private readonly byStem = new Map<string, FileAddress[]>();
 
   constructor(
@@ -197,21 +199,27 @@ export class ProjectLinks {
     readonly home: string | null,
   ) {
     for (const file of files) {
-      this.ids.add(key(file));
+      this.ids.set(key(file), file);
       const parts = file.relPath.split("/");
       const name = parts.pop()!;
       for (let i = 0; i <= parts.length; i++) {
-        const dir = key({ folderId: file.folderId, relPath: parts.slice(0, i).join("/") });
-        if (!this.dirs.has(dir)) this.dirs.set(dir, []);
-        if (i === parts.length) this.dirs.get(dir)!.push(name);
+        const relPath = parts.slice(0, i).join("/");
+        const dir = key({ folderId: file.folderId, relPath });
+        if (!this.dirs.has(dir)) this.dirs.set(dir, { relPath, names: [] });
+        if (i === parts.length) this.dirs.get(dir)!.names.push(name);
       }
-      const s = loose(stem(name));
+      const s = loose(stem(nfc(name)));
       this.byStem.set(s, [...(this.byStem.get(s) ?? []), file]);
     }
   }
 
   has(file: FileAddress): boolean {
     return this.ids.has(key(file));
+  }
+
+  /** The file as named on disk. */
+  private named(file: FileAddress): FileAddress {
+    return this.ids.get(key(file)) ?? file;
   }
 
   pathOf(file: FileAddress): string | null {
@@ -246,14 +254,14 @@ export class ProjectLinks {
     for (const base of bases) {
       for (const tried of fileTries(base)) {
         const file = addressIn(this.folders, tried);
-        if (file && this.has(file)) return { kind: "file", file, target };
+        if (file && this.has(file)) return { kind: "file", file: this.named(file), target };
       }
       const dir = addressIn(this.folders, base);
-      const names = dir && this.dirs.get(key(dir));
-      if (dir && names) {
-        const index = indexFile(names);
-        if (index) return { kind: "file", file: { folderId: dir.folderId, relPath: join(dir.relPath, index) }, target };
-        return { kind: "folder", file: dir };
+      const found = dir && this.dirs.get(key(dir));
+      if (dir && found) {
+        const index = indexFile(found.names);
+        if (index) return { kind: "file", file: { folderId: dir.folderId, relPath: join(found.relPath, index) }, target };
+        return { kind: "folder", file: { folderId: dir.folderId, relPath: found.relPath } };
       }
     }
     return { kind: "ask", paths: bases, target };
@@ -261,14 +269,14 @@ export class ProjectLinks {
 
   /** Same directory first, then the same folder, then the whole project. */
   private wiki(name: string, target: OpenTarget, from: FileAddress): Resolution {
-    const wanted = name.replace(/^\/+/, "").toLowerCase();
+    const wanted = foldName(name.replace(/^\/+/, ""));
     const slash = wanted.lastIndexOf("/");
     const dirPart = slash < 0 ? "" : wanted.slice(0, slash);
     const namePart = wanted.slice(slash + 1);
     const hasEnding = /\.[^./]+$/.test(namePart);
     const fromDir = from.relPath.slice(0, Math.max(0, from.relPath.lastIndexOf("/")));
     const found = (this.byStem.get(loose(stem(namePart))) ?? []).filter((f) => {
-      const lower = f.relPath.toLowerCase();
+      const lower = foldName(f.relPath);
       const fileName = lower.slice(lower.lastIndexOf("/") + 1);
       if (hasEnding && fileName !== namePart) return false;
       if (!hasEnding && fileName.includes(".") && !DOCUMENT_ENDINGS.some((e) => fileName.endsWith(e))) return false;
@@ -287,7 +295,7 @@ export class ProjectLinks {
   }
 }
 
-const key = (file: FileAddress): string => `${file.folderId}:${file.relPath}`;
+const key = (file: FileAddress): string => `${file.folderId}:${nfc(file.relPath)}`;
 const join = (dir: string, name: string): string => (dir ? `${dir}/${name}` : name);
 
 /** What main found on disk for an "ask". */

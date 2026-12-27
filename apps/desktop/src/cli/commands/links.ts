@@ -75,12 +75,13 @@ export const linksCommands: CommandSpec[] = [
     args: [PROJECT_ARG],
     details: [
       "A link is broken when nothing is where it points, the way a click would find it (missing file), or when the file is there but not the #heading it names (missing heading). Headings are matched the way the app makes their ids. Links to web pages are not checked.",
-      "The exit code stays 0 when broken links are found: the check itself worked. Read brokenCount in --json to act on them.",
+      "Exits with 1 when it finds broken links (--json still says ok:true: the check itself worked), 0 when there are none. Read brokenCount in --json to act on them.",
     ],
     output: "path:line, link and what is missing; then a count. --json: {project, documents, links, brokenCount, broken: [{path, line, href, kind (missing-file or missing-heading), looked, heading}]}.",
     errors: [NO_PROJECT],
     examples: ["filemark links check", "filemark links check site --json"],
     request: (typed) => ({ cmd: "links.check", project: toProject(typed.args[0]) }),
+    exitCode: (r: LinksCheck) => (r.brokenCount ? 1 : 0),
     render(r: LinksCheck) {
       const rows = r.broken.map((b) => [`${short(b.path)}:${b.line}`, b.href, b.kind === "missing-heading" ? `no heading #${b.heading} in ${short(b.looked)}` : `looked for ${short(b.looked)}`]);
       const total = `${rows.length ? plural(rows.length, "broken link") : "No broken links"} in ${plural(r.documents, "document")} (${plural(r.links, "link")} checked).`;

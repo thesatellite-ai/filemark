@@ -1,6 +1,6 @@
-import { File, Folder } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
+import { FileIcon } from "../fileIcons";
 import type { TreeFiles } from "../../host/treeFiles";
 import { stopNaming, useTree } from "./treeState";
 
@@ -68,7 +68,7 @@ export function NameField({ files, padLeft, onDone }: { files: TreeFiles; padLef
 
   return (
     <div className="relative flex min-h-6 w-full items-center gap-1.5 pr-1" style={{ paddingLeft: padLeft }} data-name-field>
-      {isFolder ? <Folder className="text-muted-foreground size-3.5 shrink-0" /> : <File className="text-muted-foreground size-3.5 shrink-0" />}
+      <FileIcon name={naming.draft} folder={isFolder} className="size-3.5" />
       <input
         ref={input}
         value={naming.draft}

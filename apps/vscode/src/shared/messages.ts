@@ -31,6 +31,16 @@ export const MSG = {
   /** webview → host: user clicked a task checkbox; host toggles the `[ ]`↔`[x]`
    *  marker on this 1-based source line via a WorkspaceEdit. */
   toggleTask: "fv:toggle-task",
+  /** webview → host: save these images (a diagram, chart or picture) where the
+   *  reader picks. The host answers with `imagesSaved` and the same `id`. */
+  saveImages: "fv:save-images",
+  /** host → webview: where the images went, or null when the reader cancelled. */
+  imagesSaved: "fv:images-saved",
+  /** webview → host: read a picture on the web the webview may only show. The
+   *  host answers with `pictureRead` and the same `id`. */
+  readPicture: "fv:read-picture",
+  /** host → webview: the picture's bytes, or why it could not be read. */
+  pictureRead: "fv:picture-read",
 } as const;
 
 /** Which renderer the preview uses. "filemark" = full component viewer;
@@ -128,6 +138,46 @@ export interface ToggleTaskMessage {
   line: number;
 }
 
+/** One image file. Its bytes travel as base64 so every VS Code version passes
+ *  them through postMessage unchanged. */
+export interface ImageData {
+  name: string;
+  base64: string;
+}
+
+/** webview → host: save images. `about` names them together (the document). */
+export interface SaveImagesMessage {
+  type: typeof MSG.saveImages;
+  id: number;
+  files: ImageData[];
+  about: string;
+}
+
+/** host → webview: answer to `saveImages`. */
+export interface ImagesSavedMessage {
+  type: typeof MSG.imagesSaved;
+  id: number;
+  /** Where they went, in a few words; null when cancelled. */
+  where: string | null;
+  error?: string;
+}
+
+/** webview → host: read the picture at this https address. */
+export interface ReadPictureMessage {
+  type: typeof MSG.readPicture;
+  id: number;
+  src: string;
+}
+
+/** host → webview: answer to `readPicture`. */
+export interface PictureReadMessage {
+  type: typeof MSG.pictureRead;
+  id: number;
+  mime?: string;
+  base64?: string;
+  error?: string;
+}
+
 /** Anything the webview sends to the host. */
 export type WebviewToHost =
   | ReadyMessage
@@ -136,9 +186,13 @@ export type WebviewToHost =
   | RevealSourceMessage
   | SetViewModeMessage
   | SetZoomMessage
-  | ToggleTaskMessage;
+  | ToggleTaskMessage
+  | SaveImagesMessage
+  | ReadPictureMessage;
 /** Anything the host sends to the webview. */
 export type HostToWebview =
   | UpdateMessage
   | SyncScrollMessage
-  | RestoreScrollMessage;
+  | RestoreScrollMessage
+  | ImagesSavedMessage
+  | PictureReadMessage;

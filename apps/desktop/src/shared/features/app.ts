@@ -328,6 +328,15 @@ export const appFeatures: Feature[] = [
 
   // Appearance
   {
+    id: "file-icons",
+    guide: "read-documents#good-to-know",
+    area: "Appearance",
+    title: "File icons by type",
+    text: "Each kind of file has its own icon and colour, as in VS Code: Markdown, MDX, JSON, CSV and TSV, SQL, Prisma, DBML, code, config, pictures, lock, env and git files, and folders. They show in the sidebar, tabs, quick open, search results and breadcrumbs, and the colours follow the theme.",
+    since: "0.1.3",
+    words: ["icon", "file type", "colour", "color", "extension"],
+  },
+  {
     id: "theme",
     guide: "settings#in-the-app",
     area: "Appearance",

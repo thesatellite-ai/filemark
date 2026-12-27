@@ -98,6 +98,9 @@ export interface Settings {
     followFile: boolean;
     /** Asks before files go to the Trash. Only where the host can delete (the desktop app). */
     askBeforeTrash: boolean;
+    /** A tab closes when its file is deleted on disk; one with unsaved text
+     *  stays. Only where the host watches the disk (the desktop app). */
+    closeDeletedTabs: boolean;
   };
   /** The line above the document: folder › directory › file › heading.
    *  Only where the host draws it (the desktop app). */
@@ -193,6 +196,7 @@ export const DEFAULT_SETTINGS: Settings = {
     previewTabs: true,
     followFile: true,
     askBeforeTrash: true,
+    closeDeletedTabs: true,
   },
   breadcrumbs: true,
   formats: {

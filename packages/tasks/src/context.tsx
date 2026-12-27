@@ -85,6 +85,11 @@ export function useTaskById(id: string | undefined): Task | undefined {
   return tasks.find((t) => t.id === id || t.stableId === id);
 }
 
+/** Each task list's tasks by line, made once per list: every task line of a
+ *  document looks itself up, so a scan each time grows with the square of
+ *  the task count (seconds in a document of thousands of tasks). */
+const byLine = new WeakMap<Task[], Map<number, Task>>();
+
 /**
  * Look up a task by its source line number. Used when the renderer has
  * access to `node.position.start.line` from mdast — far cheaper than
@@ -93,5 +98,12 @@ export function useTaskById(id: string | undefined): Task | undefined {
 export function useTaskByLine(lineNo: number | undefined): Task | undefined {
   const tasks = useTasks();
   if (lineNo == null) return undefined;
-  return tasks.find((t) => t.line === lineNo);
+  let lines = byLine.get(tasks);
+  if (!lines) {
+    lines = new Map();
+    // The first task on a line wins, as a scan from the top would find.
+    for (const t of tasks) if (t.line !== undefined && !lines.has(t.line)) lines.set(t.line, t);
+    byLine.set(tasks, lines);
+  }
+  return lines.get(lineNo);
 }

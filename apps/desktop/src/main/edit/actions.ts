@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { lstat, mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileId, type FileAddress, type Project, type ProjectFolder } from "../../shared/contract";
 import { holds } from "../../shared/onlyFiles";
 import { rekey, rekeyText, type AddressMove } from "../../shared/rekey";
+import type { LinkFix, LinkFileUpdate, LinksUpdate } from "../../shared/requests/links";
 import type { DiskVersion, EditResult, EntryChange, EntryKind, EntryPlace, EntryRef, SaveAnswer, TextForEdit, UnsavedText } from "../../shared/requests/edit";
 import { KEPT_FOLDERS_KEY, READ_KEY } from "../../shared/shelfKeys";
 import { isReadState } from "../../shared/unread";
@@ -14,7 +16,7 @@ import { changedHere, movedFiles, savedHere } from "../review/changes";
 import { writtenBy } from "../review/writer";
 import { shownAs } from "../files";
 import { realPath } from "../match";
-import { moveToTrash } from "../screen";
+import { headless, moveToTrash } from "../screen";
 import { StateFile } from "../stateFile";
 import { copyEntry, createFolder, decodeText, encodeText, exists, freeCopyName, isEmptyFolder, makeFolders, moveEntry, placeNewFile, taken, versionOf, writeOver } from "./disk";
 import { noteOwnMove, noteOwnWrite } from "./ownWrites";
@@ -28,7 +30,7 @@ import { checkName, child, entryOf, type Place, placeOf, requireEntry } from "./
  * them, open or closed, and open windows are told.
  */
 
-/** One step back, as data: an undo is made of moves back and trashing what was made. */
+/** One step back, as data: an undo is made of moves back, trashing what was made, bringing back what was deleted and putting back changed links. */
 interface UndoStep {
   label: string;
   /** Paths, newest change last. */
@@ -36,6 +38,28 @@ interface UndoStep {
   made: Made[];
   /** After an undo: where what was made waits for a redo, in the app's home. */
   held?: { path: string; at: string }[];
+  /** A delete: what went to the Trash, and how it was then. */
+  trashed?: Trashed[];
+  /** After the undo of a delete: what a redo puts in the Trash again. */
+  again?: Made[];
+  /** Documents whose links followed the rename or move: their text before and after. */
+  links?: LinkEdit[];
+}
+
+/** One document's links changed by a rename or move: `was` is put back only while the text is still `now`. */
+interface LinkEdit {
+  path: string;
+  project: string;
+  was: string;
+  now: string;
+  fixes: LinkFix[];
+}
+
+interface Trashed extends Made {
+  /** Where it went: a path in the test Trash, or "the Trash". */
+  trash: string;
+  ino: number;
+  dev: number;
 }
 
 /** Something made here, and how it was then: undo takes back only what nobody has changed since. */
@@ -498,33 +522,159 @@ export async function trashEntries(c: CommandContext, project: Project | null, r
     }
   }
   const changes: EntryChange[] = [];
+  const trashed: Trashed[] = [];
   const failure = await each(places, async (place) => {
     const before = entryOf(place);
+    const [s, print] = [await lstat(place.path), await printOf(place.path)];
     noteOwnMove(place.path);
     const trash = await moveToTrash(place.path);
     changes.push({ op: "trashed", from: before, trash });
+    trashed.push({ path: place.path, print, trash, ino: s.ino, dev: s.dev });
   });
-  const result = await finish(c, places[0]?.project ?? project, changes, null);
+  // A delete is a step of its own; a reject that removes a file keeps its own undo.
+  const step = trashed.length && writtenBy() !== "settling" ? { label: "Delete", moves: [], made: [], trashed } : null;
+  const result = await finish(c, places[0]?.project ?? project, changes, step);
   if (failure) throw stopped(failure, changes.length, places.length, "moved to the Trash");
   return result;
+}
+
+/** A step that can't be done any more leaves the stack, so the steps before it stay usable. */
+function dropTop(c: CommandContext, project: Project, stacks: Map<string, UndoStep[]>, step: UndoStep, why: string): never {
+  const stack = stacks.get(project.id);
+  if (stack?.at(-1) === step) stack.pop();
+  c.windows.forProject(project.id)?.send({ type: "files-edited", result: { changes: [], ...labels(project.id) } });
+  const next = stacks === undoStacks ? "The next undo takes back the change before it." : "";
+  throw new UserError("invalid", `${why} ${next}`.trim());
+}
+
+/** Where a deleted entry is in the Trash now: found by what it is, not by its name, which the Trash may change. */
+async function inTrash(item: Trashed): Promise<string | null> {
+  if (headless || item.trash !== "the Trash") {
+    const s = await lstat(item.trash).catch(() => null);
+    return s && s.ino === item.ino && s.dev === item.dev ? item.trash : null;
+  }
+  const dirs = [join(homedir(), ".Trash")];
+  const volume = /^\/Volumes\/[^/]+/.exec(item.path)?.[0];
+  if (volume && process.getuid) dirs.push(join(volume, ".Trashes", String(process.getuid())));
+  for (const dir of dirs) {
+    for (const name of await readdir(dir).catch(() => [])) {
+      const s = await lstat(join(dir, name)).catch(() => null);
+      if (s && s.ino === item.ino && s.dev === item.dev) return join(dir, name);
+    }
+  }
+  return null;
+}
+
+/** Undo of a delete: each entry comes back from the Trash when it is there unchanged and its place is free. */
+async function undoDelete(c: CommandContext, project: Project, step: UndoStep): Promise<EditResult> {
+  const found: { item: Trashed; at: string }[] = [];
+  for (const item of step.trashed!) {
+    const at = await inTrash(item);
+    const where = at ?? (item.trash === "the Trash" ? "the Trash" : item.trash);
+    if (!at) dropTop(c, project, undoStacks, step, `Can't undo Delete: ${item.path} is not in the Trash any more, so nothing was put back.`);
+    if ((await printOf(at)) !== item.print) dropTop(c, project, undoStacks, step, `Can't undo Delete: ${item.path} was changed in the Trash since, so it stays at ${where}. Put it back from Finder.`);
+    if (await exists(item.path)) dropTop(c, project, undoStacks, step, `Can't undo Delete: ${item.path} is taken again, so the deleted one stays at ${where}. Put it back from Finder.`);
+    found.push({ item, at });
+  }
+  undoStacks.get(project.id)?.pop();
+  const changes: EntryChange[] = [];
+  const back: Made[] = [];
+  const failure = await each(found, async ({ item, at }) => {
+    const place = placeOf(c, { path: item.path }, null);
+    await makeFolders(dirname(item.path), place.folder.path);
+    await moveEntry(at, item.path);
+    changes.push({ op: "created", to: entryOf(placeOf(c, { path: item.path }, null)) });
+    back.push({ path: item.path, print: await printOf(item.path) });
+  });
+  if (failure) push(undoStacks, project.id, { ...step, trashed: step.trashed!.filter((t) => !back.some((b) => b.path === t.path)) });
+  if (back.length) push(redoStacks, project.id, { label: step.label, moves: [], made: [], again: back });
+  const result = await finish(c, project, changes, null);
+  if (failure) throw stopped(failure, back.length, found.length, "put back");
+  return result;
+}
+
+/** Redo of a delete: what came back goes to the Trash again, when nobody changed it since. */
+async function redoDelete(c: CommandContext, project: Project, step: UndoStep): Promise<EditResult> {
+  for (const { path, print } of step.again!) {
+    if (!(await exists(path))) dropTop(c, project, redoStacks, step, `Can't redo Delete: ${path} is not there any more.`);
+    if ((await printOf(path)) !== print) dropTop(c, project, redoStacks, step, `Can't redo Delete: ${path} was changed since, so it stays.`);
+  }
+  redoStacks.get(project.id)?.pop();
+  return trashEntries(c, project, step.again!.map(({ path }) => ({ path })), true);
+}
+
+/**
+ * Links that followed a rename or move go back with it (or forward again with
+ * a redo), each document only while its text is what the rename left; one
+ * changed since keeps its links, and the answer lists them.
+ */
+async function swapLinks(c: CommandContext, edits: LinkEdit[], movedTo: (path: string) => string, backwards: boolean): Promise<{ update: LinksUpdate; next: LinkEdit[] }> {
+  const files: LinkFileUpdate[] = [];
+  const next: LinkEdit[] = [];
+  for (const edit of edits) {
+    const path = movedTo(edit.path);
+    const want = backwards ? edit.now : edit.was;
+    const put = backwards ? edit.was : edit.now;
+    const fixes = edit.fixes.map((f) => (backwards ? { line: f.line, from: f.to, to: f.from } : f));
+    const entry: LinkFileUpdate = { path, project: edit.project, fixes, skipped: null };
+    files.push(entry);
+    const disk = await readForEdit(c, null, { path }).catch(() => null);
+    if (!disk || disk.readOnly || disk.text !== want) {
+      entry.skipped = disk ? "it was changed since, so its links stay as they are" : "it is not there any more";
+      continue;
+    }
+    const answer = await saveText(c, null, { path }, put, disk.version);
+    if (answer.kind !== "saved") {
+      entry.skipped = "it changed while Filemark was writing, so its links stay as they are";
+      continue;
+    }
+    next.push({ ...edit, path });
+  }
+  const count = files.reduce((n, f) => n + (f.skipped ? 0 : f.fixes.length), 0);
+  return { update: { files, count, written: true }, next };
+}
+
+/** Where a path is after these moves. */
+function afterMoves(moves: { from: string; to: string }[]): (path: string) => string {
+  return (path) => {
+    for (const { from, to } of moves) if (path === from || path.startsWith(`${from}${sep}`)) return to + path.slice(from.length);
+    return path;
+  };
+}
+
+/**
+ * The links an update just changed join the rename or move they followed, so
+ * its undo puts them back. Only the last step of a project, and only when
+ * the moves are its moves.
+ */
+export function joinLinks(projectIds: readonly string[], moves: readonly { from: string; to: string }[], edits: LinkEdit[]): void {
+  if (!edits.length) return;
+  for (const id of projectIds) {
+    const top = undoStacks.get(id)?.at(-1);
+    if (!top || !moves.length || !moves.every((m) => top.moves.some((t) => t.from === m.from && t.to === m.to))) continue;
+    top.links = [...(top.links ?? []), ...edits];
+    return;
+  }
 }
 
 export async function undoLast(c: CommandContext, project: Project): Promise<EditResult> {
   const stack = undoStacks.get(project.id) ?? [];
   const step = stack.at(-1);
-  if (!step) throw new UserError("not_found", "Nothing to undo in this project. A delete is put back from the Trash in Finder.");
+  if (!step) throw new UserError("not_found", "Nothing to undo in this project.");
+  if (step.trashed) return undoDelete(c, project, step);
   for (const { from, to } of step.moves) {
-    if (!(await exists(to))) throw new UserError("invalid", `Can't undo ${step.label}: ${to} is not there any more.`);
+    if (!(await exists(to))) dropTop(c, project, undoStacks, step, `Can't undo ${step.label}: ${to} is not there any more, so nothing was undone.`);
     if ((await exists(from)) && !(await sameInode(from, to))) throw new UserError("invalid", `Can't undo ${step.label}: ${from} is taken again.`);
   }
   // Text or files that came since would go with it, so then nothing is undone.
   for (const { path, print } of step.made) {
     if ((await exists(path)) && (await printOf(path)) !== print) {
       // It can't be undone any more, and must not stand in the way of the steps before it.
-      stack.pop();
-      c.windows.forProject(project.id)?.send({ type: "files-edited", result: { changes: [], ...labels(project.id) } });
-      throw new UserError("invalid", `Can't undo ${step.label}: ${path} was changed since, so it stays. To remove it, delete it. The next undo takes back the change before it.`);
+      dropTop(c, project, undoStacks, step, `Can't undo ${step.label}: ${path} was changed since, so it stays. To remove it, delete it.`);
     }
+  }
+  if (!step.moves.length && step.made.length && !(await Promise.all(step.made.map((m) => exists(m.path)))).some(Boolean)) {
+    dropTop(c, project, undoStacks, step, `Can't undo ${step.label}: ${step.made.map((m) => m.path).join(", ")} is not there any more, so nothing was undone.`);
   }
   stack.pop();
   const changes: EntryChange[] = [];
@@ -549,12 +699,14 @@ export async function undoLast(c: CommandContext, project: Project): Promise<Edi
   if (failure) {
     // The part not taken back stays the next step to undo.
     const gone = new Set(held.map((h) => h.path));
-    push(undoStacks, project.id, { label: step.label, moves: step.moves.filter((m) => !back.includes(m)), made: step.made.filter((m) => !gone.has(m.path)) });
+    push(undoStacks, project.id, { label: step.label, moves: step.moves.filter((m) => !back.includes(m)), made: step.made.filter((m) => !gone.has(m.path)), links: step.links });
   }
-  if (!failure || changes.length) push(redoStacks, project.id, { label: step.label, moves: back, made: [], held });
+  // The links go back only with the whole move.
+  const links = !failure && step.links ? await swapLinks(c, step.links, afterMoves(step.moves.map((m) => ({ from: m.to, to: m.from })).reverse()), true) : null;
+  if (!failure || changes.length) push(redoStacks, project.id, { label: step.label, moves: back, made: [], held, ...(links && { links: links.next }) });
   const result = await finish(c, project, changes, null);
   if (failure) throw stopped(failure, changes.length, step.moves.length + step.made.length, "undone");
-  return result;
+  return links ? { ...result, links: links.update } : result;
 }
 
 /** Does again what the last undo took back. */
@@ -562,11 +714,13 @@ export async function redoLast(c: CommandContext, project: Project): Promise<Edi
   const stack = redoStacks.get(project.id) ?? [];
   const step = stack.at(-1);
   if (!step) throw new UserError("not_found", "Nothing to redo in this project.");
+  if (step.again) return redoDelete(c, project, step);
   for (const { path } of step.held ?? []) if (await exists(path)) throw new UserError("invalid", `Can't redo ${step.label}: ${path} is taken again.`);
   for (const { from, to } of step.moves) {
-    if (!(await exists(from))) throw new UserError("invalid", `Can't redo ${step.label}: ${from} is not there any more.`);
+    if (!(await exists(from))) dropTop(c, project, redoStacks, step, `Can't redo ${step.label}: ${from} is not there any more, so nothing was done again.`);
     if ((await exists(to)) && !(await sameInode(from, to))) throw new UserError("invalid", `Can't redo ${step.label}: ${to} is taken again.`);
   }
+  for (const { at, path } of step.held ?? []) if (!(await exists(at))) dropTop(c, project, redoStacks, step, `Can't redo ${step.label}: ${path} can't come back any more.`);
   stack.pop();
   const changes: EntryChange[] = [];
   const again: UndoStep["moves"] = [];
@@ -583,10 +737,11 @@ export async function redoLast(c: CommandContext, project: Project): Promise<Edi
       again.push(move);
     }));
   if (failure) push(redoStacks, project.id, { ...step, moves: step.moves.filter((m) => !again.includes(m)), held: step.held?.filter((h) => !back.includes(h.path)) });
-  if (!failure || changes.length) push(undoStacks, project.id, { label: step.label, moves: again, made: await madeNow(back) });
+  const links = !failure && step.links ? await swapLinks(c, step.links, afterMoves(step.moves), false) : null;
+  if (!failure || changes.length) push(undoStacks, project.id, { label: step.label, moves: again, made: await madeNow(back), ...(links && { links: links.next }) });
   const result = await finish(c, project, changes, null);
   if (failure) throw stopped(failure, changes.length, step.moves.length + (step.held?.length ?? 0), "done again");
-  return result;
+  return links ? { ...result, links: links.update } : result;
 }
 
 async function moveBetween(c: CommandContext, from: string, to: string): Promise<EntryChange> {
@@ -677,7 +832,8 @@ async function wrote(c: CommandContext, place: Place, was: string | null, text: 
   if (!writer) noteOwnWrite(place.path, size, mtimeMs);
   for (const { project, address } of addressesOf(c, place.path)) {
     savedHere(c, project, address, was, text, size, mtimeMs);
-    if (writer === "outside") continue;
+    // Not read: the window did not show it being written.
+    if (writer === "outside" || writer === "command") continue;
     const shelf = c.state.shelf(project.id);
     const read = shelf.value[READ_KEY];
     const state = isReadState(read) ? read : { since: Date.now(), read: {} };

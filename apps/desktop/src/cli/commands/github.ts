@@ -7,7 +7,7 @@ import type { CommandSpec } from "../spec";
 import { NO_PROJECT } from "./core";
 
 const PROJECT = { name: "PROJECT", summary: "A name, an id, or a path inside the project. Left out: every project.", optional: true } as const;
-const FIELDS = "{folderId, project, repo, ref, refKind (branch, tag or commit), dir, url, path, commit, updatedAt, account, problem, edits, busy}";
+const FIELDS = "{folderId, project, repo, ref, refKind (branch, tag or commit), dir, url, path, commit, updatedAt, account, problem, edits, changed, busy}";
 const ACCOUNTS_JSON = "{hosts: [{host, accounts: [{name, ok}]}], chosen: {owner: account}, remembered: {owner: account}, problem}";
 
 const whenText = (at: number | null): string => (at ? new Date(at).toLocaleString() : "never");
@@ -18,6 +18,7 @@ function folderText(f: GithubFolderInfo): string {
     `    ${short(f.path)}`,
     `    Updated ${whenText(f.updatedAt)}${f.account ? `, with ${f.account}` : ""}${f.busy ? "; updating now" : ""}`,
   ];
+  if (f.changed) lines.push(`    ${f.changed === 1 ? "1 file differs" : `${f.changed} files differ`} from GitHub: changed here. An update never writes over them.`);
   if (f.problem) lines.push(...f.problem.split("\n").map((l) => `    ${l}`));
   return lines.join("\n");
 }
@@ -51,7 +52,7 @@ export const githubCommands: CommandSpec[] = [
     summary: "List the folders that come from GitHub, with their branch and last update",
     args: [PROJECT],
     details: ["To add one: filemark folder add LINK, or filemark project add LINK"],
-    output: `Repository, branch, place on disk, last update and what is wrong with it. --json: [${FIELDS}]. problem says why the last update did not happen; edits is the number of files you changed, when that is why.`,
+    output: `Repository, branch, place on disk, last update and what is wrong with it. --json: [${FIELDS}]. problem says why the last update did not happen; edits is the number of files you changed, when that is why; changed is how many files differ from GitHub's version now (changed, added or deleted here), null when git can't tell.`,
     errors: [NO_PROJECT],
     examples: ["filemark github list", "filemark github list site --json"],
     request: (typed) => ({ cmd: "github.list", ...(typed.args[0] !== undefined && { project: toProject(typed.args[0]) }) }),
@@ -67,7 +68,7 @@ export const githubCommands: CommandSpec[] = [
       "Files you changed are never overwritten: a copy with changes of yours is not updated, and it says which files. A failed update leaves the files as they were.",
       "Projects also update by themselves when they open, at most every ten minutes. To turn that off: filemark settings set github.auto-update off",
     ],
-    output: `One sentence per folder. --json: [{state, message, …}] with the fields of github list. state: updated, current (nothing new), edited (left alone, you changed files), fixed (shown at one commit) or failed. The exit code is 0 in every case, so read state.`,
+    output: `One sentence per folder. --json: [{state, message, …}] with the fields of github list. state: updated, current (nothing new from GitHub; the message and changed say when files here differ from it), edited (left alone, you changed files), fixed (shown at one commit) or failed. The exit code is 0 in every case, so read state.`,
     errors: [NO_PROJECT, "The project has no such folder, or it is not from GitHub."],
     examples: ["filemark github update", "filemark github update site --json", "filemark github update site --folder https://github.com/acme/site/tree/main/docs"],
     request(typed) {

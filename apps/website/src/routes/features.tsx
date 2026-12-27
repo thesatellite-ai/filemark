@@ -87,6 +87,7 @@ const FORMAT_FEATURES: Feature[] = [
       "Full GFM, syntax-highlighted code via shiki, KaTeX math, Mermaid diagrams, and a library of inline components — callouts, tabs, ADRs, kanban boards, charts — all from plain text.",
     bullets: [
       "Tables · task lists · footnotes · autolinks · strikethrough",
+      "GitHub alerts — > [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION] show as callouts",
       "KaTeX math (inline $x$ and block $$…$$)",
       "Mermaid — flowchart, sequence, class, state, ER, gantt, journey, mindmap, timeline, sankey, Wardley, architecture, treemap",
       "Export any diagram or chart as PNG or SVG, or every image of the document at once",
@@ -191,7 +192,8 @@ const FORMAT_FEATURES: Feature[] = [
       "Group by status, priority, owner, due-bucket — your choice",
       "Drag tasks across columns; sigil rewrites in source",
       "Cross-file task panel — every task in every file, one dashboard",
-      "Filter DSL — status:doing & !p:p0 & ~:overdue",
+      "Filter DSL — status:doing & !p:p0 & ~:overdue, not in (…), text:\"two words\", due<=+3d, estimate>2h",
+      "Every task state — in progress [/], blocked [!], question [?], cancelled [-]",
       "Checkbox state persists per file across reloads",
     ],
     image: "/screenshots/tasks-kanban.png",
@@ -303,6 +305,7 @@ const CATEGORIES: {
           "Per-folder scoped ⌘K search (magnifier icon on hover)",
           "'Reveal active file in sidebar' — expand every parent + scroll to row + flash highlight",
           "Expand-all / collapse-all toolbar icons",
+          "Coloured file icons by type in the sidebar, tabs and quick open",
         ],
       },
       {
@@ -472,6 +475,7 @@ const CATEGORIES: {
           "Source at github.com/thesatellite-ai/filemark — audit the manifest, the renderer, the request graph",
           "Every permission declared with a written justification on the listing",
           "Issues + PRs welcome",
+          "Also in the repo: Filemark Desktop, a Mac app you build from source for now — see the desktop app guides",
         ],
       },
     ],

@@ -1,7 +1,7 @@
 import { testHome } from "./headlessHome";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,6 +10,7 @@ import type { CommandContext } from "../src/main/commands/handlers";
 import { contentHandlers } from "../src/main/commands/content";
 import { openFile } from "../src/main/commands/core";
 import { editHandlers } from "../src/main/commands/edit";
+import { editCommands } from "../src/cli/commands/edit";
 import { clearUndone } from "../src/main/edit/actions";
 import { editCall } from "../src/main/edit/calls";
 import { createFile, moveEntry } from "../src/main/edit/disk";
@@ -637,4 +638,69 @@ test("moves and copies across disks, between two project folders", { skip: !othe
   assert.equal(readFileSync(at("docs/sub/c.md"), "utf8"), "c");
   await cli({ cmd: "file.delete", paths: [join(far, "a.md")], recursive: false });
   assert.ok(!existsSync(join(far, "a.md")));
+});
+
+test("a delete is its own undo step: undo brings it back from the Trash, and the undo field says so", async () => {
+  const { cli, at } = setUp();
+  type Answer = { changes: { op: string; to?: string }[]; undo: string | null; redo: string | null };
+  await cli({ cmd: "file.duplicate", paths: [at("a.md")] });
+  const deleted = await cli<Answer>({ cmd: "file.delete", paths: [at("a copy.md")], recursive: false });
+  assert.equal(deleted.undo, "Undo Delete");
+  const undone = await cli<Answer>({ cmd: "file.undo", project: "Site" });
+  assert.deepEqual(undone.changes.map((ch) => [ch.op, ch.to]), [["created", at("a copy.md")]]);
+  assert.equal(readFileSync(at("a copy.md"), "utf8"), "# A\n");
+  assert.deepEqual([undone.undo, undone.redo], ["Undo Duplicate", "Redo Delete"]);
+  const redone = await cli<Answer>({ cmd: "file.redo", project: "Site" });
+  assert.ok(!existsSync(at("a copy.md")));
+  assert.equal(redone.undo, "Undo Delete");
+  await cli({ cmd: "file.undo", project: "Site" });
+  await cli({ cmd: "file.undo", project: "Site" });
+  assert.ok(!existsSync(at("a copy.md")), "then the duplicate is taken back");
+});
+
+test("an undo that can do nothing says so, is not ok, and leaves the steps before it usable", async () => {
+  const { cli, at } = setUp();
+  type Answer = { changes: { to?: string }[]; undo: string | null };
+  await cli({ cmd: "file.new", path: at("first.md") });
+  // A delete whose file left the Trash: undo says so and goes on with the step before.
+  const gone = await cli<Answer>({ cmd: "file.delete", paths: [at("docs/b.md")], recursive: false });
+  rmSync(gone.changes[0]!.to!);
+  await assert.rejects(cli({ cmd: "file.undo", project: "Site" }), /not in the Trash any more/);
+  // Its name taken again: the answer says where the deleted one is.
+  const taken = await cli<Answer>({ cmd: "file.delete", paths: [at("a.md")], recursive: false });
+  writeFileSync(at("a.md"), "new\n");
+  await assert.rejects(cli({ cmd: "file.undo", project: "Site" }), (e: Error) => e.message.includes("is taken again") && e.message.includes(taken.changes[0]!.to!));
+  // A new file deleted by another program: nothing to take back, so not ok.
+  await cli({ cmd: "file.new", path: at("second.md") });
+  rmSync(at("second.md"));
+  await assert.rejects(cli({ cmd: "file.undo", project: "Site" }), /not there any more/);
+  const last = await cli<Answer>({ cmd: "file.undo", project: "Site" });
+  assert.ok(!existsSync(at("first.md")), "the step before still works");
+  assert.equal(last.changes.length, 1);
+  await assert.rejects(cli({ cmd: "file.undo", project: "Site" }), /Nothing to undo/);
+});
+
+test("undo of a rename with --update-links puts the links back; a file changed since keeps its links and is named", async () => {
+  const { cli, at } = setUp();
+  type Answer = { links?: { files: { path: string; skipped: string | null; fixes: { line: number; from: string; to: string }[] }[] } };
+  writeFileSync(at("docs/one.md"), "See [b](./b.md).\n");
+  writeFileSync(at("two.md"), "See [b](docs/b.md).\n");
+  await cli({ cmd: "file.rename", path: at("docs/b.md"), name: "c.md", updateLinks: true });
+  assert.equal(readFileSync(at("two.md"), "utf8"), "See [b](docs/c.md).\n");
+  const undone = await cli<Answer>({ cmd: "file.undo", project: "Site" });
+  assert.ok(existsSync(at("docs/b.md")));
+  assert.equal(readFileSync(at("docs/one.md"), "utf8"), "See [b](./b.md).\n");
+  assert.equal(readFileSync(at("two.md"), "utf8"), "See [b](docs/b.md).\n");
+  assert.deepEqual(undone.links!.files.map((f) => [f.path, f.skipped, f.fixes[0]!.to]).sort(), [[at("docs/one.md"), null, "./b.md"], [at("two.md"), null, "docs/b.md"]]);
+  // Redo changes them again; then one file is edited, and undo leaves its links and says which.
+  await cli({ cmd: "file.redo", project: "Site" });
+  assert.equal(readFileSync(at("two.md"), "utf8"), "See [b](docs/c.md).\n");
+  writeFileSync(at("two.md"), "See [b](docs/c.md).\nMore.\n");
+  const again = await cli<Answer>({ cmd: "file.undo", project: "Site" });
+  assert.equal(readFileSync(at("docs/one.md"), "utf8"), "See [b](./b.md).\n");
+  assert.equal(readFileSync(at("two.md"), "utf8"), "See [b](docs/c.md).\nMore.\n");
+  const stays = again.links!.files.find((f) => f.skipped)!;
+  assert.deepEqual([stays.path, stays.fixes], [at("two.md"), [{ line: 1, from: "docs/c.md", to: "docs/b.md" }]]);
+  const text = editCommands.find((s) => s.name === "file undo")!.render(again as never);
+  assert.match(text, /1 link stays as it is.*\n.*two\.md:1\s+docs\/c\.md/);
 });

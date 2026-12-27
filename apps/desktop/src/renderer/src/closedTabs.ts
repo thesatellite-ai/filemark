@@ -1,7 +1,11 @@
 import { useLibrary } from "@/app/store";
-import { appViewOfId } from "../../shared/pages";
+import type { PaneSide } from "../../shared/contract";
+import { appViewOfId, pathOfId } from "../../shared/pages";
 import { moveId, type AddressMove } from "../../shared/rekey";
 import { useGroups } from "./groupState";
+import { diskStateOf } from "./library";
+import { activeSide, focusSide, otherSideOf, otherTabIds, useSplit } from "./split";
+import { useWindow } from "./windowState";
 
 /** Tabs that were closed in this window, for "Reopen closed tab". They survive
  *  a reload of the window, not closing it. Each group has its own: reopening
@@ -12,6 +16,8 @@ interface ClosedTab {
   index: number;
   /** Left out by versions before groups, which only had Default. */
   group?: string;
+  /** Closed on the side that was not active: it reopens there, while that side is open. */
+  side?: PaneSide;
 }
 
 const KEY = "closedTabs";
@@ -48,28 +54,50 @@ export function rememberClosedTabs(): void {
   });
 }
 
+/** Tabs the window closed on the side that is not active (their file was
+ *  deleted), so "Reopen closed tab" brings them back there too. */
+export function rememberOtherSide(tabs: readonly { id: string; index: number }[]): void {
+  const side = otherSideOf(activeSide());
+  const { current } = useGroups.getState();
+  closed.push(...tabs.map((t) => ({ ...t, group: current, side })));
+  keep();
+}
+
 /** Closed tabs of files Filemark renamed or moved reopen under the new name. */
 export function followClosedTabs(moves: AddressMove[]): void {
   for (const tab of closed) tab.id = moveId(tab.id, moves);
   keep();
 }
 
-/** The last tab closed in this group that can still be opened. */
+/** The last tab closed in this group that is not open again. */
 function last(): ClosedTab | undefined {
-  const { files, openTabs } = useLibrary.getState();
+  const open = new Set([...useLibrary.getState().openTabs, ...otherTabIds()]);
   const { current } = useGroups.getState();
-  return closed.filter(({ id, group = "default" }) => group === current && (files[id] || appViewOfId(id)) && !openTabs.includes(id)).at(-1);
+  return closed.filter(({ id, group = "default" }) => group === current && !open.has(id)).at(-1);
 }
 
 export const canReopenTab = (): boolean => last() !== undefined;
 
-export async function reopenTab(): Promise<void> {
+/**
+ * Opens the last closed tab again. A file deleted since is not opened: it is
+ * taken off the list, and the answer says why. Null when it opened.
+ */
+export async function reopenTab(): Promise<string | null> {
   const tab = last();
-  if (!tab) return;
+  if (!tab) return null;
   closed.splice(closed.lastIndexOf(tab), 1);
   keep();
+  const file = useLibrary.getState().files[tab.id];
+  if (!appViewOfId(tab.id) && (!file || file.missing || diskStateOf(tab.id) === "gone")) {
+    const problem = `${pathOfId(tab.id)} is not on disk any more, so its tab can't be reopened.`;
+    useWindow.getState().notify(problem);
+    return problem;
+  }
+  // On the side it was closed on, or the only side left.
+  if (tab.side && useSplit.getState().split && tab.side !== activeSide()) focusSide(tab.side);
   await useLibrary.getState().setActive(tab.id);
   const { openTabs, reorderTabs } = useLibrary.getState();
   const next = openTabs[tab.index];
   if (next && next !== tab.id) reorderTabs(tab.id, next, "before");
+  return null;
 }

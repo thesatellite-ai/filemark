@@ -1,4 +1,4 @@
-import { FILTER_WORDS, SORT_KEYS } from "@filemark/tasks/pure";
+import { FILTER_WORDS, SORT_KEYS, taskLabelLines } from "@filemark/tasks/pure";
 import type { RevisionInfo } from "../../main/revisions";
 import type { SettingInfo } from "../../main/settings";
 import type { FoundTask } from "../../main/tasks";
@@ -7,7 +7,7 @@ import { SCROLL_WORDS, VIEW_VALUES, type FoldInfo, type NoteInfo, type ScrollTo,
 import { menuClashText } from "../../shared/menuCommands";
 import { fixedKeyText } from "../../shared/features/keys";
 import { didYouMean } from "../../shared/nearest";
-import { flag, option, toPath, toProject, UsageError, wholeNumber } from "../args";
+import { flag, option, splitLine, toPath, toProject, UsageError, wholeNumber } from "../args";
 import { columns, plural, short } from "../render";
 import type { ArgSpec, CommandSpec, OptionSpec, Typed } from "../spec";
 import { settingsFileCommands } from "./settingsFile";
@@ -58,7 +58,7 @@ const NO_SECTION = "There is no section with that number or heading.";
 const SECTION_ARG: ArgSpec = { name: "SECTION", summary: "Its number in fold list, or its heading. Left out: every section.", optional: true, many: true };
 
 const OWN_NAMES = "theme.text-size, theme.width and theme.github-width";
-const PROJECT_OWN = `A project can keep its own ${OWN_NAMES}: settings set NAME VALUE --project PROJECT. Every other setting is the same for all projects.`;
+const PROJECT_OWN = `A project can keep its own ${OWN_NAMES}: settings set NAME VALUE --project PROJECT. That value is not in settings.jsonc: it is kept with the project's other state, in storage/PROJECT-ID.json in Filemark's data folder (filemark app data-folder), and settings get shows it as "(this project's own)". settings reset NAME --project PROJECT takes it away. Every other setting is the same for all projects.`;
 const SETTINGS_PROJECT: OptionSpec = { value: "PROJECT", summary: "As this project shows them, with its own values." };
 
 /** --project of the settings commands. Left out: the shared settings, not the project you are in. */
@@ -139,8 +139,9 @@ function foldText(list: FoldInfo[]): string {
 const STATUS_MARK: Record<string, string> = { todo: "[ ]", wip: "[/]", done: "[x]", blocked: "[!]", question: "[?]", cancelled: "[-]" };
 
 function taskText(t: FoundTask): string {
-  const extra = [t.priority && `!${t.priority}`, t.due && `due ${t.due}`, ...t.owners.map((o) => `@${o}`)].filter(Boolean).join(" ");
-  return `${short(t.path)}:${t.line}  ${STATUS_MARK[t.status] ?? `[${t.status}]`} ${t.text}${extra ? `  (${extra})` : ""}`;
+  const extra = [t.priority && `!${t.priority}`, t.due && `due ${t.due}`, ...t.owners.map((o) => `@${o}`), t.estimate && `&${t.estimate}`].filter(Boolean).join(" ");
+  const row = `${short(t.path)}:${t.line}  ${STATUS_MARK[t.status] ?? `[${t.status}]`} ${t.text}${extra ? `  (${extra})` : ""}`;
+  return [row, ...t.problems.map((p) => `    ⚠ ${p}`)].join("\n");
 }
 
 /** NAME and VALUE of `view set`, checked before the app is asked. */
@@ -308,16 +309,22 @@ export const contentCommands: CommandSpec[] = [
     name: "note add",
     runs: "window",
     summary: "Add a note to the text at a line",
-    args: [FILE_ARG, { name: "TEXT", summary: "The note.", many: true }],
+    args: [{ name: "FILE[:LINE]", summary: "The file, with the line after a colon as open takes it (docs/PLAN.md:12), or give --line." }, { name: "TEXT", summary: "The note.", many: true }],
     options: { line: { value: "N", summary: "The line it is about. The note is put on the paragraph (or list item, table row) that holds the line, quotes it, and shows its first line." } },
-    details: [NOTES_KEPT, "The window must show the file, in the rendered view."],
+    details: [NOTES_KEPT, "The window must show the file, in the rendered view.", "FILE:LINE and --line mean the same; give one of them."],
     output: "The new note. --json: {number, line, lineEnd, heading, quote, text}.",
     errors: [NO_FILE, NOT_OPEN, SHOWN_FILE, "The line has no text (empty, or front matter)."],
-    examples: ['filemark note add docs/PLAN.md --line 12 "Say who owns this step"', "filemark note add notes.md --line 3 Shorter please --json"],
+    examples: ['filemark note add docs/PLAN.md:12 "Say who owns this step"', "filemark note add notes.md --line 3 Shorter please --json"],
     request(typed) {
-      const line = option(typed, "line");
-      if (line === undefined) throw new UsageError("Say which line: --line N");
-      return { cmd: "note.add", path: toPath(typed.args[0]!), line: wholeNumber(line, "--line"), text: noteWords(typed.args.slice(1)) };
+      const given = option(typed, "line");
+      const { path, line } = splitLine(typed.args[0]!);
+      if (line !== undefined && given !== undefined) throw new UsageError(`The line is given twice: as ${typed.args[0]} and with --line ${given}. Give it once.`);
+      if (line === undefined && given === undefined) {
+        // "note add FILE 5 text": the number was meant as the line.
+        const guess = /^\d+$/.test(typed.args[1] ?? "") ? ` Did you mean: filemark note add ${typed.args[0]}:${typed.args[1]} ...` : "";
+        throw new UsageError(`Say which line: ${typed.args[0]}:N or --line N.${guess}`);
+      }
+      return { cmd: "note.add", path, line: line ?? wholeNumber(given!, "--line"), text: noteWords(typed.args.slice(1)) };
     },
     render: (n: NoteInfo) => `Added note ${n.number}:\n${noteText(n)}`,
   },
@@ -538,13 +545,14 @@ export const contentCommands: CommandSpec[] = [
       sort: { value: "S", summary: `Keys with :asc or :desc, such as due:asc,priority:asc. Default: priority, then due date, then text, as in the panel. Keys: ${SORT_KEYS.join(", ")}.` },
     },
     details: [
-      "Works with the window closed. Reads Markdown files (md, mdx, markdown) the Settings page has on, up to 5 MB, as the panel does.",
+      "Works with the window closed. Reads Markdown files (md, mdx, markdown) the Settings page has on, up to 5 MB, as the panel does. A larger file is named in a note (on stderr, and as notes in --json) and the exit code stays 0; with --file it is an error, not_supported, with exit code 1.",
       "To finish a task, change [ ] to [x] in the file, at the path and line printed here; there is no command for it, any editor will do. Other marks: [/] in progress, [!] blocked, [?] question, [-] cancelled. Clicking the box in the window is only a mark Filemark keeps for the user: the file and this list stay as they are.",
+      `Labels go at the end of a task line, after the last plain word: - [ ] Write the intro @alice !p1 ~2026-12-20 &2h. Reading starts at the end and stops at the first word that is no label, so a label before such a word stays in the text. A word Filemark does not know, such as est:3h, stays in the text too, and labels written the way of other tools, such as due:2026-12-20, are listed under problems with the right way. Every label, how to write it, and a filter that finds it: ${taskLabelLines().join(". ")}.`,
       "Priorities run from p0, the highest, to p3, the lowest. In a file !high is p0, !med is p1 and !low is p2; !p0 to !p3 work too. A filter takes p0 to p3 only: priority<=p1 is everything marked !high or !med.",
       `Filter words: is:${FILTER_WORDS.is.join(", ")}. has: and missing: with ${FILTER_WORDS.has.join(", ")}. Fields, with = != < <= > >=, in (a, b) or not in (a, b): ${FILTER_WORDS.fields.join(", ")}. status is ${FILTER_WORDS.status.join(", ")}. A date is 2026-05-01, today, tomorrow, eow, eom, or days from now: due<=+3d. A task with several owners or tags fits owner=alice when alice is one of them, and owner!=alice when alice is not. Words with spaces go in quotes: text:\"two words\". Also contains:WORD, mentions:NAME, linked:pr and after:TASK-ID.`,
       "The panel's tabs as filters: open is:open, today is:today, week \"is:today OR is:tomorrow OR is:upcoming\", overdue is:overdue, blocked is:blocked.",
     ],
-    output: "path:line  [ ] text  (priority, due, owners). --json: [{path, line, status, text, priority, due, owners, tags, project, id}].",
+    output: "path:line  [ ] text  (priority, due, owners, estimate), then a line for each problem. --json: [{path, line, status, text, priority, due, owners, tags, project, id, estimate, start, percent, cost, area, goal, recurrence, created, completed, after, related, problems}]; problems are labels written a way Filemark does not read, each with the right way.",
     errors: [NO_PROJECT, NO_FILE, "The filter or sort can't be read, or has a word that is not known: it lists the ones that are."],
     examples: ["filemark tasks", "filemark tasks site --filter is:overdue", "filemark tasks --file docs/PLAN.md --json", 'filemark tasks --filter "owner=alice AND is:open" --sort due:asc'],
     request(typed) {

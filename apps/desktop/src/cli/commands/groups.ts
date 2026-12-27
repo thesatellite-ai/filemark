@@ -11,6 +11,7 @@ interface GroupInfo {
   locked: boolean;
   shown: boolean;
   tabs: number;
+  sides: { left: number; right: number } | null;
 }
 interface GroupsData {
   project: string;
@@ -25,12 +26,12 @@ interface TabInfo {
   active: boolean;
   pinned: boolean;
   preview: boolean;
+  side: "left" | "right" | null;
 }
 interface ListedTab extends Omit<TabInfo, "path"> {
   path: string | null;
   page: string | null;
   group: string;
-  side: "left" | "right" | null;
 }
 interface TabsData {
   project: string;
@@ -45,8 +46,8 @@ const NO_GROUP = "No group matches GROUP: it lists the groups.";
 const NOT_A_TAB = "The file is not open in the shown group.";
 const DEFAULT_FIXED = "Default can't be renamed, deleted, moved or locked.";
 
-const GROUPS_JSON = "--json: {project, projectId, shown (id), groups: [{id, name, number, locked, shown, tabs (count)}]";
-const TABS_JSON = "--json: {project, projectId, group: {id, name, number, locked, shown, tabs}, tabs: [{path, active, pinned, preview}], unsaved (true when a locked group shows tabs it does not keep)}";
+const GROUPS_JSON = "--json: {project, projectId, shown (id), groups: [{id, name, number, locked, shown, tabs (count, both sides), sides ({left, right} counts during side by side, else null)}]";
+const TABS_JSON = "--json: {project, projectId, group: {id, name, number, locked, shown, tabs, sides}, tabs: [{path, active, pinned, preview, side (left or right during side by side, else null)}], unsaved (true when a locked group shows tabs it does not keep)}; during side by side both sides are listed, the active one first";
 /** What happens to a tab put in or taken out of a locked group. */
 const LOCKED_TABS = "A locked group changes only while the window shows it, and the change is not saved until filemark group save. Otherwise the command is refused and says what to run first.";
 const LOCKED_REFUSED = "The group is locked and the window does not show it: it lists the commands to run first.";
@@ -54,7 +55,8 @@ const LOCKED_REFUSED = "The group is locked and the window does not show it: it 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function groupLine(g: GroupInfo): string {
-  return `${g.shown ? "▸" : " "} ${g.number}  ${g.name}  ${plural(g.tabs, "tab")}${g.locked ? ", locked" : ""}`;
+  const sides = g.sides ? ` (left ${g.sides.left}, right ${g.sides.right})` : "";
+  return `${g.shown ? "▸" : " "} ${g.number}  ${g.name}  ${plural(g.tabs, "tab")}${sides}${g.locked ? ", locked" : ""}`;
 }
 
 const groupList = (d: GroupsData): string => [`Groups of ${d.project}:`, ...d.groups.map(groupLine)].join("\n");
@@ -66,10 +68,22 @@ const listedLine = (t: ListedTab): string =>
 /** "▸ path", with "(pinned)" or "(preview)" after it when it is one. */
 const tabLine = (t: TabInfo): string => `${t.active ? "▸" : " "} ${t.path}${t.pinned ? "  (pinned)" : t.preview ? "  (preview)" : ""}`;
 
+/** Tabs one side after the other, each side under its name during side by side. */
+function bySide<T extends { side: "left" | "right" | null }>(tabs: T[], line: (t: T) => string): string[] {
+  const out: string[] = [];
+  let side: T["side"] | undefined;
+  for (const t of tabs) {
+    if (t.side !== null && t.side !== side) out.push(`${t.side === "left" ? "Left" : "Right"} side:`);
+    side = t.side;
+    out.push(t.side !== null ? `  ${line(t)}` : line(t));
+  }
+  return out;
+}
+
 function tabLines(d: TabsData): string {
   const head = `${d.group.name}${d.group.locked ? " (locked)" : ""}${d.group.shown ? ", shown" : ""}:`;
   const unsaved = d.unsaved ? [`Not saved: ${d.group.name} is locked and gets its saved tabs back when it is opened again. To keep these tabs: filemark group save`] : [];
-  return [head, ...(d.tabs.length ? d.tabs.map(tabLine) : ["  No tabs."]), ...unsaved].join("\n");
+  return [head, ...(d.tabs.length ? bySide(d.tabs, tabLine) : ["  No tabs."]), ...unsaved].join("\n");
 }
 
 /** "First line" + the groups after the change. */
@@ -267,11 +281,11 @@ export const groupsCommands: CommandSpec[] = [
     args: [PROJECT_ARG],
     options: { group: { ...GROUP_OPTION, summary: "Tabs of this group. Default: the shown group." } },
     details: [
-      "During side by side, the tabs of the group's active side: side show lists both.",
+      "During side by side, the tabs of both sides, left side first; each says its side.",
       "Help, Settings, Keyboard shortcuts, settings.jsonc and compare tabs (\"a.md ↔ b.md\") are tabs too, listed as pages: they are no files of the project.",
     ],
     output:
-      "The group (and side), then one tab per line, ▸ before the one that is shown, (pinned), (preview) or (page) after it. --json: [{path, page, active, pinned, preview, group (name), side (left, right, or null with one side)}]; page is the tab's name for Help, Settings, Keyboard shortcuts, settings.jsonc and compare tabs (path null, or settings.jsonc's own path), null for a file.",
+      "The group, then one tab per line (during side by side under Left side: and Right side:), ▸ before the one each side shows, (pinned), (preview) or (page) after it. --json: [{path, page, active, pinned, preview, group (name), side (left, right, or null with one side)}]; page is the tab's name for Help, Settings, Keyboard shortcuts, settings.jsonc and compare tabs (path null, or settings.jsonc's own path), null for a file.",
     errors: [NO_PROJECT, NO_GROUP],
     examples: ["filemark tab list", "filemark tab list site --group Research --json"],
     request: (typed) => {
@@ -280,8 +294,7 @@ export const groupsCommands: CommandSpec[] = [
     },
     render: (tabs: ListedTab[]) => {
       if (!tabs.length) return "No open tabs.";
-      const head = `${tabs[0]!.group}${tabs[0]!.side ? `, ${tabs[0]!.side} side` : ""}:`;
-      return [head, ...tabs.map(listedLine)].join("\n");
+      return [`${tabs[0]!.group}:`, ...bySide(tabs, listedLine)].join("\n");
     },
   },
   {

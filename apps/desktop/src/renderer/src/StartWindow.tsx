@@ -10,6 +10,7 @@ import { PaletteButton } from "./ProjectSwitcher";
 import { RenameInput } from "./RenameInput";
 import { NeedsButton } from "./review/NeedsPage";
 import { useWindow } from "./windowState";
+import { foldName } from "../../shared/sameText";
 
 /** Above this many projects the list gets a filter field. */
 const FILTER_FROM = 8;
@@ -24,8 +25,8 @@ export function StartWindow() {
   const projectsRev = useWindow((s) => s.projectsRev);
   useEffect(() => void recentProjects().then(setProjects), [projectsRev]);
 
-  const q = query.trim().toLowerCase();
-  const shown = (projects ?? []).filter((p) => `${p.name} ${folderPaths(p)}`.toLowerCase().includes(q));
+  const q = foldName(query.trim());
+  const shown = (projects ?? []).filter((p) => foldName(`${p.name} ${folderPaths(p)}`).includes(q));
 
   return (
     <div className="bg-background text-foreground flex h-full flex-col">

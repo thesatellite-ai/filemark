@@ -1,8 +1,9 @@
 import { useMemo, useRef, useEffect, useState, type ComponentType } from "react";
-import { FileText, Pin, X } from "lucide-react";
+import { Pin, X } from "lucide-react";
 import { useLibrary, type LibraryFile } from "../store";
 import { getHost, type TabSource } from "../host";
 import { cn } from "@/lib/utils";
+import { FileIcon } from "./fileIcons";
 import { endTabDrag, startTabDrag, useTabDrag } from "./tabDrag";
 
 const BAR = "bg-muted/40 h-8 shrink-0 border-b";
@@ -16,7 +17,7 @@ const noUnsaved = () => NOTHING_UNSAVED;
 const NO_MARKS = { pinned: [] as readonly string[], preview: null };
 
 /** A tab: a file, or a page of the host such as Settings. */
-type TabItem = Pick<LibraryFile, "id" | "name" | "ext" | "path" | "folderId"> & {
+type TabItem = Pick<LibraryFile, "id" | "name" | "ext" | "path" | "folderId" | "missing"> & {
   Icon?: ComponentType<{ className?: string }>;
 };
 
@@ -242,7 +243,7 @@ export function TabStrip({ pane }: { pane?: TabSource } = {}) {
                 closeTab(f.id);
               }
             }}
-            title={`${f.path}${pinned ? " (pinned)" : preview ? " (preview: the next file you open with one click takes its place; double-click to keep it)" : ""}`}
+            title={`${f.path}${f.missing ? " (deleted on disk)" : ""}${pinned ? " (pinned)" : preview ? " (preview: the next file you open with one click takes its place; double-click to keep it)" : ""}`}
             data-pinned={pinned || undefined}
             data-preview={preview || undefined}
           >
@@ -257,18 +258,9 @@ export function TabStrip({ pane }: { pane?: TabSource } = {}) {
             {f.Icon ? (
               <f.Icon className="text-muted-foreground size-3.5 shrink-0" />
             ) : (
-              <FileText
-                className={cn(
-                  "size-3.5 shrink-0",
-                  f.ext === "md" || f.ext === "mdx"
-                    ? "text-blue-400"
-                    : f.ext === "json" || f.ext === "jsonc"
-                      ? "text-amber-400"
-                      : "text-muted-foreground"
-                )}
-              />
+              <FileIcon name={f.name} className="size-3.5" />
             )}
-            <span className={cn("truncate", !pinned && "max-w-[160px] sm:max-w-[220px]", preview && "italic")}>{pinned ? pinnedName(f.name) : f.name}</span>
+            <span className={cn("truncate", !pinned && "max-w-[160px] sm:max-w-[220px]", preview && "italic", f.missing && "line-through")} data-deleted={f.missing || undefined}>{pinned ? pinnedName(f.name) : f.name}</span>
             {!pinned && shared.has(f.name) && whereOf(f) && (
               <span className="text-muted-foreground max-w-[120px] truncate text-[11px]">{whereOf(f)}</span>
             )}

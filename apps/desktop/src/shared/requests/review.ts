@@ -153,6 +153,8 @@ export interface CheckAnswer {
   diagrams: number;
   problemCount: number;
   problems: CheckProblem[];
+  /** Documents not read, each with why (over 5 MB). */
+  skipped: { path: string; reason: string }[];
 }
 
 export interface NeedRow {

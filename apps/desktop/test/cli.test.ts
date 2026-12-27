@@ -60,6 +60,11 @@ test("search has a limit that must make sense", () => {
 test("wrong usage says what is wrong", () => {
   wrong(/Unknown command "frob"/, "frob");
   wrong(/Unknown command "constructor"/, "constructor");
+  // Help for a word that is no command is wrong usage too, with the nearest command.
+  wrong(/No help for "nosuch": there is no such command/, "help", "nosuch");
+  wrong(/No help for "serch".*Did you mean "search"/, "help", "serch");
+  wrong(/No help for "serch".*Did you mean "search"/, "help", "serch", "--json");
+  wrong(/No help for "project nosuch": "project" has list, add/, "help", "project", "nosuch");
   wrong(/needs one of: list, add, open, close, rename, remove/, "project");
   wrong(/Something is missing/, "project", "remove");
   wrong(/Did not expect "b"/, "tab", "close", "a", "b");
@@ -72,7 +77,7 @@ test("wrong usage says what is wrong", () => {
 test("help is there for every command, and its examples work", () => {
   assert.match(text(), /Usage: filemark COMMAND/);
   assert.match(text("help", "project", "add"), /^Usage: filemark project add/);
-  assert.equal(text("constructor", "--help"), text(), "not a command, though every object has one");
+  wrong(/No help for "constructor": there is no such command/, "constructor", "--help");
   assert.match(text("folder", "--help"), /folder add[^]*folder remove/);
   assert.equal(text("--version"), __VERSION__);
   for (const { name, examples } of allCommands) {
@@ -119,4 +124,26 @@ test("a wrong word suggests the nearest right one", () => {
   wrong(/Did you mean "search"/, "serch", "x");
   wrong(/Did you mean "list"/, "project", "lst");
   wrong(/Did you mean "--limit"/, "search", "x", "--limt", "3");
+});
+
+test("note add takes FILE:LINE as open does, and suggests it for a bare number", () => {
+  const plan = join(here, "docs/PLAN.md");
+  const note = { cmd: "note.add", path: plan, line: 5, text: "Say who" };
+  assert.deepEqual(request("note", "add", "docs/PLAN.md:5", "Say", "who"), note);
+  assert.deepEqual(request("note", "add", "docs/PLAN.md", "--line", "5", "Say", "who"), note);
+  wrong(/Did you mean: filemark note add docs\/PLAN\.md:5/, "note", "add", "docs/PLAN.md", "5", "Say who");
+  wrong(/given twice/, "note", "add", "docs/PLAN.md:5", "--line", "6", "x");
+});
+
+test("one rule for exit 1 with ok:true: the help says it, and every command that does it says when", async () => {
+  const { EXIT_CODES } = await import("../src/cli/help");
+  assert.match(text(), /Exit 1 with ok:true in --json means the command worked and the answer is no, or something was found/);
+  assert.ok(text().includes(EXIT_CODES));
+  const { allCommands } = await import("../src/cli/commands");
+  const saying = allCommands.filter((s) => s.exitCode);
+  assert.deepEqual(saying.map((s) => s.name).sort(), ["changes accept", "changes reject", "check", "links check", "review wait"]);
+  for (const spec of saying) assert.ok(spec.details?.some((d) => /exits with 1/i.test(d)), spec.name);
+  const links = allCommands.find((s) => s.name === "links check")!;
+  assert.equal(links.exitCode!({ brokenCount: 2 } as never), 1);
+  assert.equal(links.exitCode!({ brokenCount: 0 } as never), 0);
 });

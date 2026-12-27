@@ -8,7 +8,6 @@ import {
   Eye,
   FileCode2,
   FilePlus,
-  FileText,
   FolderOpen,
   FolderPlus,
   Globe,
@@ -50,6 +49,7 @@ import { FolderTree, visibleLines, type TreeLine } from "./sidebarTree";
 import { cn } from "@/lib/utils";
 import type { TreeFiles, TreePlace } from "../host/treeFiles";
 import { NameField } from "./tree/NameField";
+import { FileIcon } from "./fileIcons";
 import { TreeMenu } from "./tree/TreeMenu";
 import { keyOf, placeOf, rowsFor, targetOf } from "./tree/targets";
 import { TREE_DRAG, chordOf, closeMenu, folderKey, openMenu, selectRow, startNaming, takenDrops, useTree } from "./tree/treeState";
@@ -1480,14 +1480,7 @@ function FileRow({
         onDoubleClick={onDoubleClick}
         title={fullTitle}
       >
-        <FileText
-          className={cn(
-            "size-3.5 shrink-0",
-            file.ext === "md" || file.ext === "mdx"
-              ? "text-blue-400"
-              : "text-muted-foreground"
-          )}
-        />
+        <FileIcon name={file.name} className="size-3.5" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate" title={fullTitle}>
             {file.name}

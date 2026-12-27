@@ -98,6 +98,15 @@ export function parseCommandLine(argv: string[]): Parsed {
   if (version && !command) return text(__VERSION__);
   const group = COMMANDS.filter((s) => s.name.startsWith(`${command} `));
   if (help && !spec) {
+    // Help for a word that is no command is wrong usage, like the word on its own.
+    if (command && !group.length) {
+      const names = [...new Set(COMMANDS.map((s) => s.name.split(" ")[0]!))];
+      throw new UsageError(`No help for "${words.join(" ")}": there is no such command.${didYouMean(command, names)} All commands: filemark help`);
+    }
+    if (words[1] !== undefined) {
+      const subs = group.map((g) => g.name.split(" ")[1]!);
+      throw new UsageError(`No help for "${words.join(" ")}": "${command}" has ${subs.join(", ")}.${didYouMean(words[1], subs)}`);
+    }
     if (json) return { kind: "data", command: "help", data: (command && group.length ? group : COMMANDS).map(commandData) };
     return text(command && group.length ? group.map(commandHelp).join("\n\n") : overview(COMMANDS));
   }
@@ -116,6 +125,8 @@ export function parseCommandLine(argv: string[]): Parsed {
     const typed: Typed = { args: words.slice(spec.name.split(" ").length), options: {} };
     for (const [name, value] of Object.entries({ ...options, ...(version && { version }) })) {
       const own = spec.options?.[name];
+      // Every command takes it: one that has no option of its own never brings a window to the front anyway.
+      if (!own && name === "background") continue;
       if (!own) throw new UsageError(`"${spec.name}" has no option --${name}.${didYouMean(`--${name}`, ["json", "help", ...Object.keys(spec.options ?? {})].map((o) => `--${o}`))}`);
       // Given twice, an option that takes one value keeps the last.
       typed.options[name] = Array.isArray(value) && !own.many ? value.at(-1) : (value as Typed["options"][string]);
@@ -126,7 +137,8 @@ export function parseCommandLine(argv: string[]): Parsed {
     if (data !== undefined) return { kind: "data", command: spec.name, data };
     if (!spec.request) throw new UsageError(`"${spec.name}" does nothing on its own.`);
     // An option such as --show or --clear makes a reading command show or change something.
-    const runs = spec.startsWith?.some((name) => typed.options[name] !== undefined && typed.options[name] !== false) ? "starts" : spec.runs;
+    const given = (names?: string[]): boolean => !!names?.some((name) => typed.options[name] !== undefined && typed.options[name] !== false);
+    const runs = given(spec.startsWith) ? "starts" : given(spec.readsWith) ? "reads" : spec.runs;
     return { kind: "request", command: spec.name, request: spec.request(typed), runs };
   } catch (err) {
     if (err instanceof UsageError) err.command = spec.name;

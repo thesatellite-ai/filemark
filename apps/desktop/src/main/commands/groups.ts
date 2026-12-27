@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { fileId, type FileAddress, type Project, type ProjectSession, type TabGroup } from "../../shared/contract";
 import type { GroupRequest } from "../../shared/requests/groups";
 import { READ_KEY } from "../../shared/shelfKeys";
-import { sameAddress, type TabOp } from "../../shared/tabOps";
+import { sameAddress, type TabOp, type Tabs } from "../../shared/tabOps";
 import { allRead, isReadState, isUnread, type ReadState } from "../../shared/unread";
 import { UserError } from "../errors";
 import { foldersContaining } from "../match";
@@ -38,7 +38,10 @@ export interface GroupInfo {
   number: number;
   locked: boolean;
   shown: boolean;
+  /** Both sides together during side by side. */
   tabs: number;
+  /** During side by side: how many on each side; null with one side. */
+  sides: { left: number; right: number } | null;
 }
 
 export interface GroupsData {
@@ -53,6 +56,8 @@ export interface TabInfo {
   active: boolean;
   pinned: boolean;
   preview: boolean;
+  /** During side by side, the side it is on; null with one side. */
+  side: "left" | "right" | null;
 }
 
 /**
@@ -64,8 +69,6 @@ export interface ListedTab extends Omit<TabInfo, "path"> {
   path: string | null;
   page: string | null;
   group: string;
-  /** The side these tabs are on; null while the group shows one side. */
-  side: "left" | "right" | null;
 }
 
 export interface TabsData {
@@ -79,10 +82,21 @@ export interface TabsData {
 
 const sessionOf = (ctx: CommandContext, project: Project): ProjectSession => ctx.state.session(project.id).value;
 
-// Counts the files, the tabs "group show" lists; Settings, Help and settings.jsonc are not project files.
+/** A group's panes, each with its side: during side by side the left one first, then the right one. */
+function panesOf(s: ProjectSession, g: TabGroup): { side: "left" | "right" | null; pane: Tabs }[] {
+  const split = (g.id === s.group ? s : g).split;
+  const active = { side: split?.side ?? null, pane: tabsOf(s, g) };
+  if (!split) return [active];
+  const other = { side: split.side === "left" ? ("right" as const) : ("left" as const), pane: split.other };
+  return split.side === "left" ? [active, other] : [other, active];
+}
+
+// Counts the files, the tabs "group show" lists, on both sides; Settings, Help and settings.jsonc are not project files.
 function info(s: ProjectSession, g: TabGroup): GroupInfo {
-  const files = tabsOf(s, g).tabs.filter((t) => !isAppTab(t));
-  return { id: g.id, name: g.name, number: s.groups.indexOf(g) + 1, locked: g.locked, shown: g.id === s.group, tabs: files.length };
+  const panes = panesOf(s, g).map(({ side, pane }) => ({ side, files: pane.tabs.filter((t) => !isAppTab(t)).length }));
+  const count = (side: "left" | "right") => panes.find((p) => p.side === side)?.files ?? 0;
+  const sides = panes.length > 1 ? { left: count("left"), right: count("right") } : null;
+  return { id: g.id, name: g.name, number: s.groups.indexOf(g) + 1, locked: g.locked, shown: g.id === s.group, tabs: panes.reduce((n, p) => n + p.files, 0), sides };
 }
 
 export function groupsData(ctx: CommandContext, project: Project): GroupsData {
@@ -92,15 +106,16 @@ export function groupsData(ctx: CommandContext, project: Project): GroupsData {
 
 function tabsData(ctx: CommandContext, project: Project, g: TabGroup): TabsData {
   const s = sessionOf(ctx, project);
-  const { tabs, active, pinned, preview } = tabsOf(s, g);
   return {
     project: project.name,
     projectId: project.id,
     group: info(s, g),
-    tabs: tabs.flatMap((t) => {
-      const path = ctx.pathOf(project, t);
-      return path ? [{ path, active: sameAddress(t, active), pinned: pinned.some((p) => sameAddress(p, t)), preview: sameAddress(preview, t) }] : [];
-    }),
+    tabs: panesOf(s, g).flatMap(({ side, pane: { tabs, active, pinned, preview } }) =>
+      tabs.flatMap((t) => {
+        const path = ctx.pathOf(project, t);
+        return path ? [{ path, active: sameAddress(t, active), pinned: pinned.some((p) => sameAddress(p, t)), preview: sameAddress(preview, t), side }] : [];
+      }),
+    ),
     unsaved: hasUnsavedTabs(s, g),
   };
 }
@@ -290,16 +305,16 @@ export const groupsHandlers: Handlers<GroupRequest> = {
     const project = ctx.find(r.project);
     const s = sessionOf(ctx, project);
     const g = r.group === undefined ? shownGroup(s) : findGroup(s, r.group);
-    // The tabs of a group are those of its active side.
-    const side = (g.id === s.group ? s.split : g.split)?.side ?? null;
-    const { tabs, active, pinned, preview } = tabsOf(s, g);
-    return tabs.flatMap((t): ListedTab[] => {
-      const page = appViewName(fileId(t));
-      const named = page ? { path: null, page } : isSettingsFile(t) ? { path: settingsPath(ctx.state.home), page: SETTINGS_FILE } : { path: ctx.pathOf(project, t), page: null };
-      // A file of a folder that left the project has no path any more, as in tabsData.
-      if (named.path === null && named.page === null) return [];
-      return [{ ...named, active: sameAddress(t, active), pinned: pinned.some((p) => sameAddress(p, t)), preview: sameAddress(preview, t), group: g.name, side }];
-    });
+    // Both sides during side by side, left first; each tab says its side.
+    return panesOf(s, g).flatMap(({ side, pane: { tabs, active, pinned, preview } }) =>
+      tabs.flatMap((t): ListedTab[] => {
+        const page = appViewName(fileId(t));
+        const named = page ? { path: null, page } : isSettingsFile(t) ? { path: settingsPath(ctx.state.home), page: SETTINGS_FILE } : { path: ctx.pathOf(project, t), page: null };
+        // A file of a folder that left the project has no path any more, as in tabsData.
+        if (named.path === null && named.page === null) return [];
+        return [{ ...named, active: sameAddress(t, active), pinned: pinned.some((p) => sameAddress(p, t)), preview: sameAddress(preview, t), group: g.name, side }];
+      }),
+    );
   },
 
   async "tab.show"(r, ctx) {

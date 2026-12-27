@@ -5,14 +5,14 @@ import { folderOf } from "./core";
 import type { CommandContext, Handlers } from "./handlers";
 
 export const githubHandlers: Handlers<GithubRequest> = {
-  "github.list": (r, c) => projectsOf(c, r.project).flatMap((p) => c.github.folders(p)),
+  "github.list": (r, c) => c.github.withChanged(projectsOf(c, r.project).flatMap((p) => c.github.folders(p))),
   async "github.update"(r, c, signal) {
     const done = [];
     for (const project of projectsOf(c, r.project)) {
       const folders = r.folder === undefined ? fromGithub(project) : [asGithub(project, folderOf(c, project, r.folder))];
       done.push(...(await c.github.update(project, folders, signal)));
     }
-    return done;
+    return c.github.withChanged(done);
   },
   "github.jobs": (r, c) => c.github.jobList(projectsOf(c, r.project)),
   "github.job"(r, c) {

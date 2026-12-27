@@ -12,6 +12,30 @@ A task is a line that starts with `- [ ]`. Words at its end give it an owner, a 
 
 `!p0` is the most urgent and `!p3` the least. `!high`, `!med` and `!low` are other names of `!p0`, `!p1` and `!p2`.
 
+Every label, how to write it, and a filter that finds it:
+
+| Label | Write | Also | Filter |
+|---|---|---|---|
+| owner | `@alice` | `@alice @bob` | `owner=alice` |
+| priority | `!p1` | `!p0`, `!p3`, `!high`, `!med`, `!low` | `priority<=p1` |
+| due | `~2026-12-20` | `~today`, `~eow`, `~+3d` | `due<=2026-12-31` |
+| start | `^2026-04-23` | `^monday` | `start>=2026-04-01` |
+| estimate | `&2h` | `&30m`, `&3d`, `&1w` | `estimate>1h` |
+| percent | `%60` |  | `percent>=50` |
+| cost | `$1200` | `$500usd` | `has:cost` |
+| tag | `#backend` | `#area/work` | `tag=backend` |
+| project | `(launch)` |  | `project=launch` |
+| area | `.work` | `.work/home` | `area=work` |
+| goal | `*q3-goal` |  | `goal=q3-goal` |
+| recurrence | `every:weekly` | `every:daily`, `every:mon,wed,fri`, `every:2weeks` | `is:recurring` |
+| id | `^task-ship` |  | `after:task-ship` |
+| after | `after:task-ship` | `after:task-a,task-b` | `is:blocked` |
+| related | `related:task-ship` |  | `has:dep` |
+| created | `+2026-04-01` |  | `created>=2026-04-01` |
+| completed | `=2026-04-19` |  | `completed>=2026-04-01` |
+
+Labels are read from the end of the line back, and reading stops at the first plain word. So in `- [ ] Call @alice about the plan !p1`, `@alice` is part of the text and `!p1` is the priority. A word Filemark does not know, such as `est:3h`, stays in the text, in the page, the Tasks panel and `filemark tasks` alike. When a label is quite surely written the way of another tool, such as `due:2026-12-20` or `~3h`, the task shows a ⚠ that says the right way when you point at it, and `filemark check` and `filemark tasks` say it too.
+
 Press `⌘T` for the Tasks panel: all tasks of the project, with filters such as Open, This week and Overdue. Click one to go to its line.
 
 ```bash

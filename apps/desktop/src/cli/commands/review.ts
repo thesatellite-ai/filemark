@@ -69,6 +69,7 @@ const decideCommand = (action: "accept" | "reject"): CommandSpec => {
             "A new file goes to the Trash, a deleted one is made again. A file with unsaved text in a window is left alone.",
           ]),
       "Take it back with: changes undo.",
+      "Exits with 1 when a file was left alone (listed under failed), 0 when every one was done.",
     ],
     output: `What was ${past.toLowerCase()} and what is left. --json: {project, files: [{path, action, done, missing, left, id}], failed: [{path, why}]}; id is for changes undo.`,
     errors: [NO_FILE, "The piece is not in the file any more: it changed again since.", ...(action === "reject" ? ["No earlier text is kept (a large or binary file).", "The window has unsaved text for the file."] : [])],
@@ -215,7 +216,7 @@ export const reviewCommands: CommandSpec[] = [
     options: { rejected: { summary: "What was rejected instead, with the text that was put back." } },
     details: [
       FREE,
-      "Any edit outside Filemark counts, also one by filemark file write; text saved in a Filemark window does not. Keeping track starts when a project is first opened, or first asked about here with Filemark running.",
+      "Any edit outside Filemark counts; text saved in a Filemark window and files made or changed with filemark file commands do not, except while a review is open in the project (filemark review request): then an edit by filemark file write, new, copy or delete counts too, so it can be reviewed. Keeping track starts when a project is first opened, or first asked about here with Filemark running.",
       "More than 50 files at once, as after a git checkout, are one group.",
     ],
     output: "Kind, age and path, newest first. --json: {project, files: [{path, file, project, kind (changed, added, removed), at, together}]}. With --rejected: {project, rejected: [{id, action, path, at, undone, canUndo, pieces: [{line, before, after}]}]}.",
@@ -263,11 +264,11 @@ export const reviewCommands: CommandSpec[] = [
     args: [{ name: "PATH", summary: "A file or a folder of a project. Left out: the whole project.", optional: true }],
     options: { project: PROJECT_OPTION },
     details: [
-      "Finds: links and pictures that lead to nothing, headings that are not there, mermaid diagrams that can't be drawn, unknown components, tags that are not closed or lack an empty line, tables that are not drawn, code blocks and front matter that never end, and task ids used twice or missing.",
-      "Exits with 1 when it finds something, 0 when all is well. Shows no window and works the same with Filemark closed. Web links are not tried.",
+      "Finds: links and pictures that lead to nothing, headings that are not there, mermaid diagrams that can't be drawn, unknown components, tags that are not closed (also HTML's own, such as <details>, but not those HTML lets you leave open, such as <li>, <p> or <br>) or lack an empty line, tables that are not drawn, code blocks and front matter that never end, task ids used twice or missing, and task labels written a way Filemark does not read, such as due:2026-12-20 for ~2026-12-20, with the right way.",
+      "Exits with 1 when it finds something or skips a document, 0 when all is well. A document over 5 MB is not read: it is listed as skipped. Shows no window and works the same with Filemark closed. Web links are not tried.",
       "Diagrams are read by mermaid without drawing them. A diagram that reads well but fails while it is laid out is not found.",
     ],
-    output: "path:line, rule and reason; then a count. --json: {project, documents, diagrams, problemCount, problems: [{path, file, line, rule (link, heading, picture, diagram, block, code, table, frontmatter, task), message}]}.",
+    output: "path:line, rule and reason; then the skipped documents and a count. --json: {project, documents, diagrams, problemCount, problems: [{path, file, line, rule (link, heading, picture, diagram, block, code, table, frontmatter, task), message}], skipped: [{path, reason}]}.",
     errors: [NO_FILE, NO_PROJECT, "The file is no markdown document."],
     examples: ["filemark check docs/plan.md", "filemark check docs --json", "filemark check --project site"],
     request(typed) {
@@ -275,10 +276,11 @@ export const reviewCommands: CommandSpec[] = [
       const project = option(typed, "project");
       return { cmd: "check.run", path: path === undefined ? null : toPath(path), project: path !== undefined && project === undefined ? null : toProject(project) };
     },
-    exitCode: (r: CheckAnswer) => (r.problemCount ? 1 : 0),
+    exitCode: (r: CheckAnswer) => (r.problemCount || r.skipped.length ? 1 : 0),
     render(r: CheckAnswer) {
       const total = `${r.problemCount ? plural(r.problemCount, "problem") : "No problems"} in ${plural(r.documents, "document")} (${plural(r.diagrams, "diagram")} read).`;
-      return r.problems.length ? `${columns(r.problems.map((p) => [`${short(p.path)}:${p.line}`, p.rule, p.message]))}\n${total}` : total;
+      const skipped = r.skipped.map((s) => `Not checked: ${short(s.path)}, ${s.reason}.`);
+      return [...(r.problems.length ? [columns(r.problems.map((p) => [`${short(p.path)}:${p.line}`, p.rule, p.message]))] : []), ...skipped, total].join("\n");
     },
   },
   {

@@ -29,6 +29,14 @@ const KNOWN = new Map(COMPONENTS.map((name) => [name.toLowerCase(), name]));
 const HTML = new Set(
   "a abbr address area article aside audio b base bdi bdo blockquote body br button canvas caption center cite code col colgroup data datalist dd del details dfn dialog div dl dt em embed fieldset figcaption figure font footer form h1 h2 h3 h4 h5 h6 head header hr html i iframe img input ins kbd label legend li link main map mark math menu meta meter nav noscript object ol optgroup option output p param picture pre progress q rp rt ruby s samp script search section select slot small source span strike strong style sub summary sup svg g path rect circle ellipse line polygon polyline text tspan defs use symbol table tbody td template textarea tfoot th thead time title tr track tt u ul var video wbr".split(" "),
 );
+/** HTML's own tags that HTML lets you leave open: those with no end and those
+ *  whose end may be left out. Inside an <svg>, its shapes. */
+const MAY_STAY_OPEN = new Set(
+  "area base br col embed hr img input link meta param source track wbr li p dt dd option optgroup tr td th thead tbody tfoot colgroup caption rb rt rtc rp html head body g path rect circle ellipse line polygon polyline text tspan defs use symbol".split(" "),
+);
+/** Plain boxes: left open, they change what a reader sees only with something
+ *  on them, such as align, style or class. */
+const BOXES = new Set("div span section article aside header footer main nav figure figcaption label".split(" "));
 /** Tags whose `src` is read from the project. */
 const WITH_SRC = new Set(["img", "chart", "kanban", "datagrid", "heatmap", "treemap", "annotatedimage", "lightbox"]);
 /** Components whose content is data or other components, never markdown text. */
@@ -174,6 +182,19 @@ function tagFaults(raw: readonly string[], lines: readonly string[], tags: reado
     open.push(tag);
   }
   open.forEach(notClosed);
+  // HTML's own tags, each name on its own: an open one that no end tag closes
+  // takes in the rest of the page (a <details> folds it away, an <a> makes it a link).
+  const html = new Map<string, Tag[]>();
+  for (const tag of tags) {
+    const name = tag.name.toLowerCase();
+    if (tag.known || tag.self || !HTML.has(name) || MAY_STAY_OPEN.has(name)) continue;
+    const stack = html.get(name) ?? [];
+    if (tag.close) stack.pop();
+    else stack.push(tag);
+    html.set(name, stack);
+  }
+  for (const [name, stack] of html) for (const tag of stack) if (!BOXES.has(name) || tag.attrs.trim()) notClosed(tag);
+  out.sort((a, b) => a.line - b.line);
   return out;
 
   function notClosed(tag: Tag): void {

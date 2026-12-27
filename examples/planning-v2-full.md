@@ -136,7 +136,7 @@ This is page renders any inbound links to it from other docs in the library. Whe
 
 <Backlinks title="Linked from" empty="No inbound links — open this doc inside the Filemark extension to see references."></Backlinks>
 
-A reference to [[TASKS_PLAN]] elsewhere in the library would surface here on that doc's page.
+A reference such as `[[TASKS_PLAN]]` elsewhere in the library would surface here on that doc's page.
 
 ---
 

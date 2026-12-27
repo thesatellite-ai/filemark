@@ -1,3 +1,5 @@
+import { foldName } from "../../../shared/sameText";
+
 // The parts of the breadcrumbs and the lists they open, from the library's
 // files alone: no drawing, so it is easy to test.
 
@@ -118,9 +120,9 @@ export function hiddenDirs(dirCount: number, count: number): number[] {
   return Array.from({ length: n }, (_, i) => start + i);
 }
 
-/** Entries whose name holds what was typed, capitals aside, in order. */
+/** Entries whose name holds what was typed, capitals and Unicode form aside, in order. */
 export function filterEntries<T extends { label: string }>(entries: T[], typed: string): T[] {
-  const q = typed.trim().toLowerCase();
+  const q = foldName(typed.trim());
   if (!q) return entries;
-  return entries.filter((e) => e.label.toLowerCase().includes(q));
+  return entries.filter((e) => foldName(e.label).includes(q));
 }

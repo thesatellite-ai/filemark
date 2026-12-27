@@ -538,6 +538,9 @@ function Footer(): React.ReactElement {
           <Link to="/docs" className="hover:text-foreground">
             Docs
           </Link>
+          <Link to="/docs/guides" className="hover:text-foreground">
+            Guides
+          </Link>
           <Link to="/ai" className="hover:text-foreground">
             AI Skill
           </Link>

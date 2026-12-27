@@ -35,5 +35,5 @@ export async function answerOffline(request: CliCall, home: string): Promise<Cli
   setLogConsole(false);
   const commands = new Commands(new AppState(home, true), noWindows());
   const answer = await answerRequest(request, commands);
-  return stateNotes.length ? { ...answer, notes: [...stateNotes] } : answer;
+  return stateNotes.length ? { ...answer, notes: [...(answer.notes ?? []), ...stateNotes] } : answer;
 }

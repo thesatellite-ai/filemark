@@ -76,7 +76,9 @@ filemark file delete docs/old.md
 filemark file delete docs/drafts --recursive
 ```
 
-The command does not ask, and `file undo` does not bring a deleted file back: use the Trash.
+The command does not ask. `file undo` brings the file back from the Trash while it is there unchanged and its name is free; otherwise it says where the file is.
+
+A deleted file's tabs close; one with unsaved text stays, struck through, and saving writes the file again. See [When a file is deleted](./tabs-groups-and-sides.md#when-a-file-is-deleted).
 
 ## See every file
 

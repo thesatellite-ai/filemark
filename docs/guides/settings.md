@@ -49,6 +49,8 @@ filemark window settings editor
 
 `filemark settings reset` without a name puts every setting back.
 
+`sidebar.close-deleted-tabs` (on at first) closes the tabs of a file deleted on disk, like `workbench.editor.closeOnFileDelete` in VS Code. Off: the tab stays and says the file is gone.
+
 ## Keys
 
 `filemark shortcuts`, or Help › **Shortcuts**, lists every key. The ones with a setting can be changed:
@@ -67,5 +69,5 @@ When the new key is already in use, Settings and the command say by what. Mac me
 
 ## Good to know
 
-- Only the text size and width can differ between projects. All other settings are shared.
+- Only the text size and width can differ between projects. All other settings are shared. A project's own value (`settings set NAME VALUE --project PROJECT`) is not in settings.jsonc: it is kept with the project in Filemark's data folder. `settings get` marks it "(this project's own)", and `settings reset NAME --project PROJECT` removes it.
 - Filemark keeps settings, projects, tabs, notes and old versions in one folder. See it with `filemark app data-folder`.
