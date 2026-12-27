@@ -35,7 +35,7 @@ test("each setting reads back the value it writes, and its default is allowed", 
     const info = describe(stored, spec);
     assert.deepEqual(parseValue(spec, String(info.default === true ? "on" : info.default === false ? "off" : info.default)), info.default, spec.name);
     const other =
-      info.type === "choice" ? info.choices!.find((c) => c !== info.default)! : info.type === "number" ? info.max! : info.type === "on-off" ? !info.default : "Mod+Shift+KeyQ";
+      info.type === "choice" ? info.choices!.find((c) => c !== info.default)! : info.type === "number" ? info.max! : info.type === "on-off" ? !info.default : info.type === "key" ? "Mod+Shift+KeyQ" : info.type === "hosts" ? "git.example.com" : "acme=work";
     spec.write(stored, other);
     assert.deepEqual(spec.read(stored), other, spec.name);
   }

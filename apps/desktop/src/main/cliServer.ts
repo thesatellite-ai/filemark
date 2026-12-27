@@ -1,19 +1,21 @@
 import { chmodSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
-import type { CliRequest, CliResponse } from "../shared/contract";
+import type { CliCall, CliResponse } from "../shared/contract";
 import type { Commands } from "./commands";
 import { UserError } from "./errors";
 import { log } from "./log";
+import { withNamedPaths } from "./namedPaths";
 import { stateNotes } from "./stateFile";
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
 
-/** Answers the `filemark` command: one JSON request per line, one JSON answer. */
-export function startCliServer(socketPath: string, commands: Commands): Promise<Server> {
+/** Answers the `filemark` command: one JSON request per line, one JSON answer.
+ *  `before` sees each request first. */
+export function startCliServer(socketPath: string, commands: Commands, before: (request: CliCall) => void = () => {}): Promise<Server> {
   // Only one copy of the app runs per state folder, so a socket that is
   // already here was left behind by a crash.
   rmSync(socketPath, { force: true });
-  const server = createServer((socket) => serve(socket, commands));
+  const server = createServer((socket) => serve(socket, commands, before));
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     const oldMask = process.umask(0o177);
@@ -27,9 +29,12 @@ export function startCliServer(socketPath: string, commands: Commands): Promise<
   });
 }
 
-function serve(socket: Socket, commands: Commands): void {
+function serve(socket: Socket, commands: Commands, before: (request: CliCall) => void): void {
   let buffer = "";
   let work = Promise.resolve();
+  // The command was stopped (Ctrl+C), or has its answer and left.
+  const gone = new AbortController();
+  socket.on("close", () => gone.abort());
   socket.setEncoding("utf8");
   socket.on("error", () => socket.destroy());
   socket.on("data", (chunk: string) => {
@@ -40,7 +45,7 @@ function serve(socket: Socket, commands: Commands): void {
       buffer = buffer.slice(end + 1);
       if (line.trim()) {
         work = work.then(async () => {
-          const answer = await respond(line, commands);
+          const answer = await respond(line, commands, gone.signal, before);
           if (!socket.destroyed) socket.write(`${JSON.stringify(answer)}\n`);
         });
       }
@@ -53,27 +58,28 @@ function serve(socket: Socket, commands: Commands): void {
 let notesShown = 0;
 
 /** Each note about the state files goes out once, with the next answer. */
-async function respond(line: string, commands: Commands): Promise<CliResponse> {
-  const answer = await answerOf(line, commands);
+async function respond(line: string, commands: Commands, signal: AbortSignal, before: (request: CliCall) => void): Promise<CliResponse> {
+  const answer = await answerOf(line, commands, signal, before);
   const notes = stateNotes.slice(notesShown);
   notesShown = stateNotes.length;
   return notes.length ? { ...answer, notes } : answer;
 }
 
-async function answerOf(line: string, commands: Commands): Promise<CliResponse> {
-  let request: CliRequest;
+async function answerOf(line: string, commands: Commands, signal: AbortSignal, before: (request: CliCall) => void): Promise<CliResponse> {
+  let request: CliCall;
   try {
-    request = JSON.parse(line) as CliRequest;
+    request = JSON.parse(line) as CliCall;
   } catch {
     return { ok: false, error: { code: "invalid", message: "The request is not valid JSON." } };
   }
-  return answerRequest(request, commands);
+  before(request);
+  return answerRequest(request, commands, signal);
 }
 
 /** The answer to one request, as the app and the command with the app closed give it. */
-export async function answerRequest(request: CliRequest, commands: Commands): Promise<CliResponse> {
+export async function answerRequest({ typedIn, ...request }: CliCall, commands: Commands, signal?: AbortSignal): Promise<CliResponse> {
   try {
-    return { ok: true, data: await commands.run(request) };
+    return { ok: true, data: await commands.run(typedIn === undefined ? request : withNamedPaths(commands, request, typedIn), signal) };
   } catch (err) {
     if (err instanceof UserError) return { ok: false, error: { code: err.code, message: err.message } };
     log("error", "Command failed", err);

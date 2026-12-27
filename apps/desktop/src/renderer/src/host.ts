@@ -9,6 +9,11 @@ import { GROUP_ROWS, groupRowNote } from "./groupKeys";
 import { attempt, bridge } from "./bridge";
 import { EmptyProject } from "./EmptyProject";
 import { groupTabBar } from "./GroupBar";
+import { AddFromGithubButton } from "./github/AddButton";
+import { GithubNote } from "./github/GithubNote";
+import { GithubSettingsSection } from "./github/GithubSettings";
+import { takeLink } from "./github/links";
+import { githubFolder } from "./github/state";
 import { openFile } from "./tabActions";
 import { markRead, useUnread } from "./unread";
 import { buttonTitle } from "./helpTips";
@@ -30,6 +35,9 @@ import { editorParts } from "./editor";
 import { EditButton } from "./editor/EditButton";
 import { createElement, Fragment } from "react";
 import { pageParts } from "./pages";
+import { NeedsButton } from "./review/NeedsPage";
+import { ReviewBar } from "./review/ReviewBar";
+import { notesStore } from "./review/state";
 import { fileTree } from "./tree/fileTree";
 
 /** The desktop's words for each shortcut, with why a row of group keys does
@@ -121,9 +129,11 @@ export function createHost(version: string, inProject: boolean): Host {
       return null; // the main process adds it and reports back
     },
     onDrop: dropFiles,
-    removeFolder(folderId) {
-      const { project } = useWindow.getState();
-      if (project) void attempt(bridge.removeFolder(project.id, folderId));
+    onDropLink: (link) => takeLink(link, true),
+    async removeFolder(folderId) {
+      const { project, notify } = useWindow.getState();
+      const kept = project && (await attempt(bridge.removeFolder(project.id, folderId)));
+      if (kept) notify(kept);
     },
     fileActions: {
       // Rejects on failure, so the menu doesn't say "Copied".
@@ -141,6 +151,9 @@ export function createHost(version: string, inProject: boolean): Host {
         if (useWindow.getState().overlay?.kind === "new-project") return "Drop to add to the new project";
         return inProject ? "Drop to add to this project" : "Drop to open as a project";
       },
+      dropLink: "Drop to add this link from GitHub",
+      folderRemoval: (folderId) =>
+        `${githubFolder(folderId) ? "Filemark's copy from GitHub is deleted from this Mac, unless you changed something in it or another project uses it." : "The files on disk are not touched."} Your notes on these files are removed from this project.`,
       library: "project",
       formats: "Which kinds of files show up in your projects. The files themselves are not touched.",
       noTasks: "No tasks in this project yet. Any markdown line like “- [ ] Write the notes” is one.",
@@ -150,8 +163,9 @@ export function createHost(version: string, inProject: boolean): Host {
       shortcuts: shortcutText(),
     },
     // A narrow window hides the title bar buttons marked to fold; each one
-    // is still in the command palette.
-    topBarClassName: `[-webkit-app-region:drag] [&_button]:[-webkit-app-region:no-drag] max-[900px]:[&_[data-fold=wide]]:hidden max-sm:[&_[data-fold=narrow]]:hidden ${insetTitleBar ? "pl-20" : ""}`,
+    // is still in the command palette. "Needs you" takes room of its own, so
+    // they fold a little earlier while something waits.
+    topBarClassName: `[-webkit-app-region:drag] [&_button]:[-webkit-app-region:no-drag] max-[900px]:[&_[data-fold=wide]]:hidden max-[700px]:[&_[data-fold=narrow]]:hidden max-[980px]:has-[[data-needs-button]]:[&_[data-fold=wide]]:hidden max-[780px]:has-[[data-needs-button]]:[&_[data-fold=narrow]]:hidden max-[700px]:has-[[data-needs-button]]:[&_[data-fold=tight]]:hidden ${insetTitleBar ? "pl-20" : ""}`,
     TopBarStart: inProject ? StartWithHistory : ProjectSwitcher,
     toggleSidebar,
     TopBarActions: inProject ? ProjectTopBarActions : PaletteButton,
@@ -159,15 +173,21 @@ export function createHost(version: string, inProject: boolean): Host {
     ViewerOverlay: FindBar,
     SidePanel: SearchPanel,
     sidePanelPart: { name: "The search panel", close: closePanel },
-    DocumentBar: Breadcrumbs,
+    DocumentBar: DocumentBars,
     SettingsFile: SettingsFileButton,
-    ...(inProject && { tabBar: groupTabBar, sidebar: projectSidebar, split: splitParts, pages: pageParts, editor: editorParts }),
+    github: { Settings: GithubSettingsSection, ...(inProject && { AddButton: AddFromGithubButton }) },
+    ...(inProject && { tabBar: groupTabBar, sidebar: projectSidebar, split: splitParts, pages: pageParts, editor: editorParts, notes: notesStore }),
   };
 }
 
-/** Edit (⌘E) next to the palette button. */
+/** What needs the user, Edit (⌘E) and the palette button. */
 function ProjectTopBarActions() {
-  return createElement(Fragment, null, createElement(EditButton), createElement(PaletteButton));
+  return createElement(Fragment, null, createElement(NeedsButton), createElement(EditButton), createElement(PaletteButton));
+}
+
+/** Above the document: where it is, then what an agent asks or changed. */
+function DocumentBars(props: { fileId: string | null; box?: HTMLElement | null }) {
+  return createElement(Fragment, null, createElement(Breadcrumbs, props), createElement(ReviewBar, { fileId: props.fileId }));
 }
 
 /** The tree's keys, preview tabs and unread dots in a project window. */
@@ -177,4 +197,5 @@ const projectSidebar: NonNullable<Host["sidebar"]> = {
   markAllRead: () => void markRead(null),
   searchFolder: openFolderSearch,
   files: fileTree,
+  FolderNote: GithubNote,
 };

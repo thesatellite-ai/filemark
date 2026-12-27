@@ -1,3 +1,7 @@
+import { useRef } from "react";
+import { visualProps } from "@filemark/core";
+import { HoverSave } from "./HoverSave";
+
 /**
  * Gauge — single-value dial 0–100 with optional target line + threshold
  * colours.
@@ -9,6 +13,7 @@
  * thresholds="40,70" means [0..40)=danger, [40..70)=warn, [70..]=success.
  */
 export function Gauge(props: Record<string, unknown>) {
+  const box = useRef<HTMLElement>(null);
   const value = num(props.value, 0);
   const min = num(props.min, 0);
   const max = num(props.max, 100);
@@ -49,7 +54,12 @@ export function Gauge(props: Record<string, unknown>) {
   }
 
   return (
-    <figure className="fv-gauge bg-card my-6 inline-flex flex-col items-center rounded-lg border p-4 shadow-sm">
+    <figure
+      ref={box}
+      {...visualProps({ kind: "chart", state: "ready", title: label, name: "gauge" })}
+      className="group/visual relative fv-gauge bg-card my-6 inline-flex flex-col items-center rounded-lg border p-4 shadow-sm"
+    >
+      <HoverSave of={box} />
       <svg width={w} height={h} className="block">
         <path
           d={bgPath}

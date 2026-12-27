@@ -4,6 +4,7 @@ import type { Feature } from "./types";
 export const findFeatures: Feature[] = [
   {
     id: "find-in-page",
+    guide: "find-and-search#find-in-the-page-you-read",
     area: "Finding",
     title: "Find in page",
     text: "Find text in the file you are reading: rendered, raw or GitHub view, tables, JSON and code. It shows \"3 of 17\", marks every match, and opens folded parts that hold one. Small marks on the scroll bar show where the matches are.",
@@ -24,6 +25,7 @@ export const findFeatures: Feature[] = [
   },
   {
     id: "search-panel",
+    guide: "find-and-search#search-all-files",
     area: "Finding",
     title: "Search panel",
     text: "Find text in every file of the project and see each matching line, grouped by file. Results come in while it searches and follow changes on disk. Limit it to some folders or file types, or leave folders out. Choose All projects to search every project, open or closed, grouped by project; the choice is remembered. Open projects follow changes on disk; a closed one is read fresh by each new search.",
@@ -45,6 +47,7 @@ export const findFeatures: Feature[] = [
   },
   {
     id: "search-in-folder",
+    guide: "find-and-search#search-in-one-folder",
     area: "Finding",
     title: "Search in a folder",
     text: "Limit the search panel to one folder, a project folder or any folder inside it. The panel shows \"Folder: docs/plans\"; the x next to it searches the whole project again. Files to include and leave out still work inside the folder. Each project remembers its folder, and the panel says so when the folder was removed or renamed.",
@@ -58,6 +61,7 @@ export const findFeatures: Feature[] = [
   },
   {
     id: "breadcrumbs",
+    guide: "read-documents#move-through-a-long-file",
     area: "Reading",
     title: "Breadcrumbs",
     text: "A line above the document shows where you are: the project folder, its directories, the file and the heading you are reading. Each part opens a list of its neighbours, so you can go to another file or heading from there.",
@@ -77,6 +81,7 @@ export const findFeatures: Feature[] = [
   },
   {
     id: "sidebar-files",
+    guide: "edit-files#make-rename-move-and-copy-files",
     area: "Projects",
     title: "Change files in the sidebar",
     text: "Make, rename, move, copy, duplicate and delete files and folders right in the sidebar, as in VS Code. A name is checked while you type it, and \"plans/2026/notes.md\" makes the folders on the way. Nothing is ever overwritten: a copy gets \" copy\" in its name. Delete moves to the Trash and asks first. Undo takes back the last new, rename, move or copy, and Redo does it again. Show all files lists every file, not only documents, and any of them opens: a file Filemark has no page for opens as text in the editor.",

@@ -26,16 +26,16 @@ async function handle(msg: ToWorker): Promise<void> {
     await Promise.all(msg.langs.map((l) => ensureLang(l)));
     return;
   }
-  let tokenize: (code: string) => string;
+  let ready: Awaited<ReturnType<typeof prepare>>;
   try {
-    tokenize = await prepare(msg.lang, msg.theme);
+    ready = await prepare(msg.lang, msg.theme);
   } catch {
     ctx.postMessage({ type: "error", id: msg.id });
     return;
   }
-  ctx.postMessage({ type: "start", id: msg.id });
+  ctx.postMessage({ type: "start", id: msg.id, firstUseMs: ready.firstUseMs });
   try {
-    ctx.postMessage({ type: "done", id: msg.id, html: tokenize(msg.code) });
+    ctx.postMessage({ type: "done", id: msg.id, html: ready.tokenize(msg.code) });
   } catch {
     ctx.postMessage({ type: "error", id: msg.id });
   }

@@ -4,6 +4,7 @@ import type { Feature } from "./types";
 export const editorFeatures: Feature[] = [
   {
     id: "edit-files",
+    guide: "edit-files#edit-a-file",
     area: "Editing",
     title: "Edit a file",
     text: "Switch between reading and editing at the same place. The editor works as in VS Code: find and replace, several cursors, moving lines, folding, go to line, and F1 for all its commands. Code and text files open straight in the editor.",
@@ -25,6 +26,7 @@ export const editorFeatures: Feature[] = [
   },
   {
     id: "edit-with-preview",
+    guide: "edit-files#edit-a-file",
     area: "Editing",
     title: "Edit with preview",
     text: "The text on one side and its page on the other. The page follows as you type, and the two scroll together.",
@@ -35,6 +37,7 @@ export const editorFeatures: Feature[] = [
   },
   {
     id: "save-files",
+    guide: "edit-files#edit-a-file",
     area: "Editing",
     title: "Save, save all and revert",
     text: "A dot on the tab, in the sidebar and in the window's close button shows text that is not saved yet. Saving checks the disk first and keeps line endings, the file's end and its permissions. Closing a tab, a side, a group, the window or Filemark asks Save, Don't Save or Cancel.",
@@ -51,6 +54,7 @@ export const editorFeatures: Feature[] = [
   },
   {
     id: "unsaved-text-kept",
+    guide: "edit-files#unsaved-text-is-kept",
     area: "Editing",
     title: "Unsaved text is never lost",
     text: "Text you have not saved is kept as you type. After a quit, a crash or an update it is back, with its dot, when the project opens again.",
@@ -61,6 +65,7 @@ export const editorFeatures: Feature[] = [
   },
   {
     id: "changed-on-disk",
+    guide: "edit-files#when-a-file-changes-while-you-edit-it",
     area: "Editing",
     title: "A file changed while you edit it",
     text: "When another app changes or deletes a file you are editing, a bar above the text says so. Compare, use the disk's text, or keep yours. A file without unsaved text just follows the disk. A file that is not UTF-8 text, or too large, opens read only with the reason.",
@@ -69,6 +74,7 @@ export const editorFeatures: Feature[] = [
   },
   {
     id: "compare-files",
+    guide: "edit-files#compare",
     area: "Editing",
     title: "Compare",
     text: "Compare two files side by side with their differences marked, or the text you have not saved with the file on disk. It opens in a tab of its own, like in VS Code: switch away and back, pin it, close it with ⌘W, or reopen it. The same pair goes back to its tab. Typing on a file's side changes that file, and ⌘S saves the side you typed in.",
@@ -80,6 +86,7 @@ export const editorFeatures: Feature[] = [
   },
   {
     id: "markdown-helpers",
+    guide: "edit-files#edit-a-file",
     area: "Editing",
     title: "Writing markdown",
     text: "Keys for bold, italic, link, list and task. Lists go on when you press Enter, and an empty item ends them. In a link, file names and headings after # are offered. A web address pasted over words makes them a link, and a pasted image is saved in an assets folder next to the document.",
@@ -96,6 +103,7 @@ export const editorFeatures: Feature[] = [
   },
   {
     id: "editor-settings",
+    guide: "settings#in-the-app",
     area: "Editing",
     title: "Editor settings",
     text: "Text size, wrapping long lines, the minimap, showing spaces and tabs, tab size and auto save. The editor's colours follow the theme: light, dark or sepia.",

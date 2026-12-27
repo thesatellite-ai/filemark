@@ -792,7 +792,7 @@ function toISODate(d: Date): string {
 /**
  * `&2h`, `&30m`, `&3d`, `&1w` → Duration in seconds.
  */
-function parseDuration(s: string): Duration | null {
+export function parseDuration(s: string): Duration | null {
   const m = /^(\d+(?:\.\d+)?)([mhdw])$/.exec(s);
   if (!m) return null;
   const n = Number(m[1]);

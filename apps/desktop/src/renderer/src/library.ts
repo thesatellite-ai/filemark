@@ -374,6 +374,17 @@ function moveCollapsed(moves: AddressMove[]): void {
     next[move.to.relPath + dir.slice(move.from.relPath.length)] = shut;
     changed = true;
   }
+  // Out of an entry of its own and into a folder that shows it: what was in sight there stays in sight.
+  for (const { from, to, folder } of moves) {
+    if (from.folderId === to.folderId || sidebarSections[`folder:${from.folderId}`] === false) continue;
+    for (let at = to.relPath.indexOf("/"); at !== -1; at = to.relPath.indexOf("/", at + 1)) next[to.relPath.slice(0, at)] = false;
+    if (folder) {
+      for (const [dir, shut] of Object.entries(sidebarTreeCollapsed)) {
+        if (dir === from.relPath || dir.startsWith(`${from.relPath}/`)) next[to.relPath + dir.slice(from.relPath.length)] = shut;
+      }
+    }
+    changed = true;
+  }
   if (changed) setSidebarCollapseState(sidebarSections, next);
 }
 

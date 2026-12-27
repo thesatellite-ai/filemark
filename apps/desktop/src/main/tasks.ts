@@ -1,4 +1,4 @@
-import { extractTasks, filterTasks, parseFilter, parseSortSpec, sortTasks, type Task } from "@filemark/tasks/pure";
+import { extractTasks, filterProblems, filterTasks, parseSortSpec, SORT_KEYS, sortTasks, type Task } from "@filemark/tasks/pure";
 import { extractFrontmatter, frontmatterLineOffset } from "../../../../packages/mdx-viewer/src/frontmatterParse";
 import { TASK_SORT } from "../../../chrome-ext/src/app/taskViews";
 import { UserError } from "./errors";
@@ -37,17 +37,22 @@ export interface FileTasks {
   tasks: { task: Task; line: number }[];
 }
 
-/** The words `--sort` knows (see sortTasks). */
-export const SORT_KEYS = ["status", "priority", "due", "start", "created", "completed", "estimate", "percent", "text", "owner", "project", "file", "line"];
+/** Shown after a filter that can't be read. */
+const FILTER_EXAMPLES = "Examples: is:open, is:overdue, owner=alice, priority<=p1, tag=area/work, joined with AND, OR, NOT. Every word: filemark tasks --help";
 
-/** A wrong word is an error, not an empty or unsorted list. */
+/** A wrong word is an error that names the right ones, not an empty or unsorted list. */
 export function checkTaskQuery(filter: string | undefined, sort: string | undefined): void {
-  if (filter !== undefined && filter.trim() && !parseFilter(filter)) {
-    throw new UserError("invalid", `The filter "${filter}" can't be read. Examples: is:open, is:overdue, owner=alice, priority<=p1, tag=area/work`);
-  }
-  for (const { key } of sort === undefined ? [] : parseSortSpec(sort)) {
-    if (!SORT_KEYS.includes(key)) throw new UserError("invalid", `Can't sort by "${key}". Use: ${SORT_KEYS.join(", ")}, each with :asc or :desc.`);
-  }
+  const problems = filterProblems(filter ?? "");
+  if (problems.length) throw new UserError("invalid", [...problems, ...(problems.some((p) => p.includes("can't be read")) ? [FILTER_EXAMPLES] : [])].join("\n"));
+  if (sort === undefined) return;
+  const parts = sort.split(",").map((part) => part.trim()).filter(Boolean);
+  const how = `Use: ${SORT_KEYS.join(", ")}, each with :asc or :desc, such as due:asc,priority:asc.`;
+  if (parts.length === 0) throw new UserError("invalid", `The sort is empty. ${how}`);
+  parseSortSpec(sort).forEach(({ key }, i) => {
+    if (!(SORT_KEYS as readonly string[]).includes(key)) throw new UserError("invalid", `Can't sort by "${key}". ${how}`);
+    const direction = parts[i]!.slice(parts[i]!.indexOf(":") + 1).trim();
+    if (parts[i]!.includes(":") && direction !== "asc" && direction !== "desc") throw new UserError("invalid", `Can't sort ${key} by "${direction}". ${how}`);
+  });
 }
 
 /** Tasks of one document, with lines counted in the whole file. As in the

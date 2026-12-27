@@ -2,6 +2,7 @@ import type { TreeFiles } from "./treeFiles";
 import type { ComponentType } from "react";
 import type { AssetResolver, FileLinks, StorageAdapter, ThemeSettings } from "@filemark/core";
 import type { LibraryFile, LibraryState } from "../store";
+import type { NotesStore } from "../notes";
 import type { Settings, ShortcutId } from "../settings";
 import type { pickFolder } from "../fs";
 import type { RevisionStorageAdapter } from "../revision";
@@ -74,6 +75,9 @@ export interface Host {
   pickFolder(): ReturnType<typeof pickFolder>;
   /** Takes over a drop on the window. Called inside the drop event. */
   onDrop?(files: File[]): void;
+  /** Takes a link dropped on the window from another app. Without it only
+   *  files can be dropped. */
+  onDropLink?(link: string): void;
   /** Takes over removing a folder. */
   removeFolder?(folderId: string): void;
 
@@ -92,6 +96,11 @@ export interface Host {
   text: {
     openFolder: string;
     drop: string;
+    /** Shown while a link is dragged over the window, with `onDropLink`. */
+    dropLink?: string;
+    /** What removing this folder means for the files on disk. Without it:
+     *  they are not touched. */
+    folderRemoval?: (folderId: string) => string | undefined;
     /** What the sidebar belongs to: "library" or "project". */
     library: string;
     formats: string;
@@ -130,8 +139,17 @@ export interface Host {
   sidebar?: SidebarParts;
   /** Two documents side by side. Without it there is one. */
   split?: SplitParts;
+  /** Keeps review notes. Without it they last as long as the file is shown. */
+  notes?: NotesStore;
   /** Editing files. Without it the shell only reads. */
   editor?: EditorParts;
+  /** Folders that come from GitHub. Without it folders are on this computer. */
+  github?: {
+    /** Its own section of the Settings page. */
+    Settings: ComponentType;
+    /** Next to the button that adds a folder. */
+    AddButton?: ComponentType;
+  };
   /** On the Settings page, under its title: the host keeps every setting in a
    *  file the user can open and edit. Without it the page is all there is. */
   SettingsFile?: ComponentType;
@@ -248,6 +266,8 @@ export interface SidebarParts {
    *  tree (`dir` "" for the folder itself). Without it the folder's search
    *  button opens quick search on the folder. */
   searchFolder?(folderId: string, dir: string): void;
+  /** A line under a folder's name, such as where it comes from. */
+  FolderNote?: ComponentType<{ folderId: string }>;
   /** New, rename, move, copy, delete and the rest in the tree. Without it
    *  the tree only reads. */
   files?: TreeFiles;

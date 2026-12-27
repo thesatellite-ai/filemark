@@ -66,6 +66,15 @@ export function defaultDeadlineMs(code: string): number {
   return Math.min(750 + lines, 5000);
 }
 
+/**
+ * Extra time for a grammar's first block, as a multiple of what one word took.
+ * Compiling the rest of the rules takes 2 to 3 times that. A fixed deadline is
+ * wall time, so on a busy machine this compiling alone could use it up, and an
+ * ordinary block stayed plain. Every later block has the plain deadline.
+ */
+const FIRST_USE_FACTOR = 5;
+const FIRST_USE_MAX_MS = 5000;
+
 export class HighlightPool {
   private slots: Slot[];
   private nextId = 1;
@@ -154,7 +163,8 @@ export class HighlightPool {
     const job = slot.jobs.get(msg.id);
     if (!job) return;
     if (msg.type === "start") {
-      this.arm(job, this.opts.deadlineMs(job.code), slot);
+      const firstUse = Math.min((msg.firstUseMs ?? 0) * FIRST_USE_FACTOR, FIRST_USE_MAX_MS);
+      this.arm(job, this.opts.deadlineMs(job.code) + firstUse, slot);
       return;
     }
     this.settle(slot, job, msg.type === "done" ? msg.html : null);

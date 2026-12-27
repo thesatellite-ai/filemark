@@ -3,6 +3,7 @@ import { registerChartType } from "../core/registry";
 import { transformCategorical } from "./shared/transforms";
 import { validateCategorical } from "./shared/validators";
 import { CustomTooltip } from "./shared/CustomTooltip";
+import { xAxisTitle } from "./shared/xAxisTitle";
 import { renderAnnotations } from "./shared/Annotations";
 
 type CategoricalRows = Record<string, unknown>[];
@@ -16,7 +17,7 @@ export const barRenderer: ChartRenderer<CategoricalRows> = {
     showXAxis: true,
     showYAxis: true,
   },
-  render: ({ data, options, recharts, palette, formatter }) => {
+  render: ({ data, options, recharts, palette, formatter, animate }) => {
     const R = recharts;
     const xKey = options.x ?? (data.data[0] ? Object.keys(data.data[0])[0] : "");
     const rows = data.data;
@@ -26,17 +27,7 @@ export const barRenderer: ChartRenderer<CategoricalRows> = {
     // bare object literal (with a widened `position: string` + presentation
     // attrs) no longer type-checks. The shape is valid at runtime — recharts
     // forwards it to <Label> — so cast to the prop's type.
-    type XLabel = React.ComponentProps<typeof R.XAxis>["label"];
     type YLabel = React.ComponentProps<typeof R.YAxis>["label"];
-    const xAxisLabel = data.xLabel
-      ? ({
-          value: data.xLabel,
-          position: "insideBottom",
-          offset: -4,
-          fill: "currentColor",
-          fontSize: 11,
-        } as XLabel)
-      : undefined;
     const yAxisLabel = data.yLabel
       ? ({
           value: data.yLabel,
@@ -58,7 +49,7 @@ export const barRenderer: ChartRenderer<CategoricalRows> = {
             ? undefined
             : (v) => formatter.format(v, { kind: "auto" })
         }
-        label={options.horizontal ? undefined : xAxisLabel}
+        {...xAxisTitle(options.horizontal ? undefined : data.xLabel)}
       />
     );
     const valueAxis = (
@@ -119,6 +110,7 @@ export const barRenderer: ChartRenderer<CategoricalRows> = {
               fill={s.color ?? palette.series(i)}
               stackId={options.stacked ? "stack" : undefined}
               radius={options.stacked ? 0 : [3, 3, 0, 0]}
+              isAnimationActive={animate ? "auto" : false}
             />
           ))}
         </R.BarChart>

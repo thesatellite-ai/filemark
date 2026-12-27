@@ -11,7 +11,7 @@ import { useWindow } from "../../src/renderer/src/windowState";
 import { FEATURE_AREAS, FEATURES, NEXT_VERSION } from "../../src/shared/features";
 import { matcher } from "../../src/shared/features/search";
 import { featuresSince } from "../../src/renderer/src/whatsNew";
-import { rankedCommands, rankedFeatures, rankedShortcuts, shortcutRows, TOPICS } from "../../src/renderer/src/helpSearch";
+import { rankedCommands, rankedFeatures, rankedShortcuts, SEARCH_TOPICS, shortcutRows, TOPICS } from "../../src/renderer/src/helpSearch";
 import { commandData } from "../../src/cli/help";
 import type { CommandRow } from "../../src/shared/features/keys";
 
@@ -26,7 +26,7 @@ const TABLE = join(process.cwd(), "src/shared/features/commandTable.json");
 
 /** The window's commands as the command line reads them without the app. */
 function commandTable(): CommandRow[] {
-  return allCommands().map((c) => ({ id: c.id, title: titleOf(c), group: c.group, keys: keysOf(c), ...(c.shortcut && { shortcut: c.shortcut }) }));
+  return allCommands().map((c) => ({ id: c.id, title: titleOf(c), group: c.group, keys: keysOf(c), ...(c.shortcut && { shortcut: c.shortcut }), ...(c.keywords?.length && { words: c.keywords }) }));
 }
 
 const listing = (ids: Iterable<string>): string[] => [...new Set(ids)].sort();
@@ -111,8 +111,9 @@ describe("searching the help", () => {
 describe("what is new", () => {
   it("lists what came after the version seen, up to the one running", () => {
     const since = (version: string) => FEATURES.filter((f) => f.since === version).map((f) => f.id);
-    expect(featuresSince("0.1.1", NEXT_VERSION).map((f) => f.id)).toEqual(since(NEXT_VERSION));
+    expect(featuresSince("0.1.2", NEXT_VERSION).map((f) => f.id)).toEqual(since(NEXT_VERSION));
     expect(featuresSince(NEXT_VERSION, NEXT_VERSION)).toEqual([]);
+    expect(featuresSince("0.1.1", "0.1.2").map((f) => f.id)).toEqual(since("0.1.2"));
     expect(featuresSince("0.0.1", "0.1.0").map((f) => f.id)).toEqual(since("0.1.0"));
   });
 });
@@ -124,12 +125,14 @@ describe("the order of what the help finds", () => {
     const features = rankedFeatures(matches, query).map((f) => f.id);
     const keys = rankedShortcuts(matches).map((r) => r.title);
     const commands = rankedCommands(cliCommands.map(commandData), matches, query).map((c) => c.name);
-    const sections = TOPICS.map((t) => t.id).filter((id) => ({ features, shortcuts: keys, cli: commands })[id as "features"]?.length);
+    const sections = SEARCH_TOPICS.map((t) => t.id).filter((id) => ({ features, shortcuts: keys, cli: commands })[id as "features"]?.length);
     return { sections, features, keys, commands };
   }
 
-  it("shows features first, then keys, then the terminal", () => {
-    expect(TOPICS.slice(0, 3).map((t) => t.id)).toEqual(["features", "shortcuts", "cli"]);
+  it("shows the guides on top of the full page; a search shows features first, then guides, keys and the terminal", () => {
+    expect(TOPICS.slice(0, 4).map((t) => t.id)).toEqual(["guides", "features", "shortcuts", "cli"]);
+    expect(SEARCH_TOPICS.slice(0, 4).map((t) => t.id)).toEqual(["features", "guides", "shortcuts", "cli"]);
+    expect(new Set(SEARCH_TOPICS)).toEqual(new Set(TOPICS));
   });
 
   it("puts the feature named by the words first", () => {

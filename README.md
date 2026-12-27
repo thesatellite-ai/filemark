@@ -65,6 +65,7 @@ Every file can also be viewed in a syntax-highlighted raw source mode (toggle wi
 - **Real GitHub-flavored markdown** — tables, task lists, strikethrough, autolinks, footnotes, and everything else you'd expect on GitHub.com
 - **Math** — both inline (`$E=mc^2$`) and block (`$$…$$`), with a typesetter that's as good as academic papers
 - **Mermaid diagrams** — flowcharts, sequences, state machines, class diagrams, gantt charts, pies, mindmaps. With pan, zoom, and fullscreen
+- **Export as images** — save any diagram or chart as a sharp PNG or a standalone SVG, copy it as a PNG, or save every diagram, chart and picture of a document at once from the **File actions** menu
 - **Interactive database schema diagrams** — drop a SQL or Prisma file, get a zoomable ER diagram you can actually read
 - **Syntax-highlighted code blocks** — thirty-plus languages with a theme that matches the rest of the UI
 - **Custom components** — Callouts (five variants), Tabs, Collapsible details — all usable in your markdown with simple HTML-like syntax
@@ -156,6 +157,7 @@ Filemark also runs as a Mac app, built from the same viewer as the extension. A 
 - **Live files.** When a file changes on disk, the page updates by itself. New and deleted files show up in the sidebar.
 - **A command for everything.** Press `⇧⌘P` and type what you want to do.
 - **A `filemark` command** for the terminal, for scripts and for coding agents.
+- **Made to work with agents.** An agent can ask you to review a file, and gets your notes with their line and quoted text. Its edits never wait for you: Filemark shows what changed since you last looked, and you can put any piece back. [More below](#review-with-an-agent).
 - **Reading first, editing when you want.** A file always opens for reading. Press `⌘E` to edit it in the same tab, with the editor from VS Code. The sidebar makes, renames, moves, copies and deletes files like the one in VS Code. Nothing is overwritten by surprise, a deleted file goes to the Trash, and everything stays on your Mac.
 
 ### Build and install it
@@ -177,7 +179,11 @@ Without Task, run `pnpm -r --filter "./packages/*" build`, then `pnpm package` i
 
 Press `⌘N`, give the project a name and drop your folders in. Folders are optional: you can add them later. Dropping a folder on the first window makes a project from it. You can also drop single files on a project from anywhere: they join it without the rest of their folder.
 
+To read docs that are on GitHub, copy the link of a repository, a folder or a file and press `⌘V` in a project. Filemark gets only what the link points to, keeps it up to date when the project opens, and never overwrites a file you changed. Private repositories work with the accounts you are signed in with in `gh`, several at once, or with your git login. Filemark stores no token.
+
 Right-click a file or folder in the sidebar to make, rename, move, copy or delete files, as in VS Code. Drag rows onto a folder to move them, with `⌥` to copy. When other documents link to a file you renamed or moved, Filemark lists those links and asks before it updates them.
+
+Every diagram and chart has an **Export** button: save it as PNG or SVG, or copy it as a PNG. **File › Export all images as PNG…** saves every diagram, chart and picture of the document in a folder you choose.
 
 ![The command palette of the desktop app, listing project commands with their shortcuts](./docs/screenshots/desktop-commands.png)
 
@@ -187,7 +193,8 @@ Right-click a file or folder in the sidebar to make, rename, move, copy or delet
 | Search in this project | `⌘K` |
 | New project | `⌘N` |
 | Open a folder as a project | `⌘O` |
-| Switch project | `⌘P` |
+| Go to a file | `⌘P` |
+| Switch project | `⌃R` |
 | Show all projects | `⇧⌘O` |
 | Close tab / reopen it | `⌘W` / `⇧⌘T` |
 | Edit the file / read it again | `⌘E` |
@@ -198,6 +205,26 @@ Right-click a file or folder in the sidebar to make, rename, move, copy or delet
 | Settings | `⌘,` |
 | Help, with every shortcut | `⌘/` |
 
+Every feature has a short guide: the steps with the mouse, the command, an example and the limits. Read them [here on GitHub](./docs/guides/README.md), in the app under **Help › Guides**, or with `filemark guide list`.
+
+### Review with an agent
+
+- **A review is a request, not a stop sign.** The agent asks with one command and goes on working. The file shows up in **Needs you**, with its message. Select text to add notes, then press **Done** above the document. The agent reads the notes with their file, heading, line and quoted text, can answer them and mark them resolved.
+- **Edits are never held back.** What an agent, or any other program, writes is on disk at once. Filemark keeps the text from before and shows each change since you last looked. **Accept** marks it as seen; **Reject** puts the old lines back, and never over newer text. Both can be undone. What you save in Filemark yourself does not count.
+- **Needs you** is one list for all projects: reviews, and files changed since you read them. Only a small number shows; no window comes to the front.
+- **Check documents** finds broken links, headings and pictures, diagrams that can't be drawn, and blocks that are written wrong.
+
+```bash
+filemark review request docs/plan.md --message "Is the order right?"
+filemark review status r-4c1f0a --json   # the notes, at any time
+filemark changes list                    # what changed since it was accepted
+filemark changes list --rejected --json  # what was put back
+filemark check docs                      # ends with 1 when something is broken
+filemark needs list
+```
+
+The old text and the notes stay on your Mac, in Filemark's own folder. Old text is kept for 30 days at most, and files that are very large or binary are listed without it.
+
 ### The `filemark` command
 
 ```bash
@@ -207,10 +234,27 @@ filemark open docs/plan.md --heading "Still to do" # or at a heading
 filemark search "last frost" --project "Garden planner"
 filemark folder add ~/photos/garden --project "Garden planner"
 filemark folder add ~/Downloads/seeds.md --project "Garden planner"  # one file, not its folder
+filemark folder add https://github.com/acme/guides/tree/main/docs --project "Garden planner"
+filemark github update                             # bring folders from GitHub up to date
 filemark project list
+filemark export images docs/plan.md --out pictures # each diagram, chart and picture as a file
 ```
 
 Reading commands never start the app: with it closed they read the stored files. Commands that show, open or change something start it when it isn't running. Add `--background` to leave your current window in front, and `--json` to get output a program can read. It ends with `0` when it worked, `1` when it failed and `2` when the command was typed wrong. `filemark --help` lists everything, and `filemark open --help` explains one command.
+
+### Use the window from the command line
+
+`filemark ui` does in the app what a person does with mouse and keys. A snapshot lists the window as text, with a short name for every control, and the other commands use those names:
+
+```bash
+filemark ui snapshot --project "Garden planner"   # what the window shows, as text
+filemark ui click kd12 --right                    # click, double click, right click, drag, hover
+filemark ui type kd15 "seeds.md" --submit         # fields and the text editor
+filemark ui press cmd+s
+filemark ui screenshot --out garden.png
+```
+
+It works while the window is covered, hidden or minimised. Nothing comes forward, and your mouse, keyboard and clipboard stay yours. Each answer says what was hit and what changed. When the app asks before it deletes something, the answer is Cancel unless you add `--yes`. It uses the same private connection as the other commands: no debugging port, and nothing on the network.
 
 ### Guides for agents
 
@@ -221,6 +265,7 @@ filemark skills list               # the guides, and when to use each
 filemark skills get core           # start here: words, rules, which command for which job
 filemark skills get cli            # every command, from the same text as --help
 filemark skills get show-a-document
+filemark skills get ask-for-review   # reviews, notes, changes and the check
 ```
 
 They come from the installed app, so they always match its version. The same guides are inside the app as a plain skill folder, `Filemark.app/Contents/Resources/skills/filemark-desktop`, which you can link into your agent's skills folder. It is a different skill from the [document-writing skill](#ai-skill--teach-your-coding-agent-filemark-syntax) below: that one teaches how to write documents, this one how to drive the app.

@@ -76,12 +76,21 @@ if (child) {
     return { op, dir, journal: join(root, "home/journal"), ...(other && { other }) };
   }
 
+  /** Whether a.md and A.md are one name here, as on a Mac. Elsewhere such a rename is a plain move, with nothing between. */
+  const oneCase = ((): boolean => {
+    const dir = mkdtempSync(join(tmpdir(), "filemark-case-"));
+    writeFileSync(join(dir, "a"), "");
+    return existsSync(join(dir, "A"));
+  })();
+  const skipped = (op: Op, step: string): string | false =>
+    op === "across" && !otherDisk ? "no second disk given" : step === "case:between" && !oneCase ? "this disk tells a.md and A.md apart" : false;
+
   const hidden = (dir: string) => readdirSync(dir).filter((n) => n.includes(".filemark-"));
   const folderWhole = (path: string) => readFileSync(join(path, "sub/c.md"), "utf8") === OLD && readFileSync(join(path, "d.md"), "utf8") === "d";
 
   for (const op of Object.keys(STEPS) as Op[]) {
     for (const step of STEPS[op]) {
-      test(`${op} cut off at ${step}: whole old or whole new, nothing half`, { skip: op === "across" && !otherDisk && "no second disk given" }, async () => {
+      test(`${op} cut off at ${step}: whole old or whole new, nothing half`, { skip: skipped(op, step) }, async () => {
         const job = setUp(op);
         const run = spawnSync(process.execPath, [__filename], { env: { ...process.env, FILEMARK_CUT_JOB: JSON.stringify(job), FILEMARK_TEST_CUT: step }, encoding: "utf8" });
         assert.equal(run.signal, "SIGKILL", `the child stopped at ${step}: ${run.stderr}`);

@@ -60,6 +60,14 @@ const cliElectron = {
   },
 };
 
+// The diagram check has no page, so mermaid gets a stand-in for its page cleaner.
+const diagramCheck = {
+  name: "diagram-check",
+  setup(b) {
+    b.onResolve({ filter: /^dompurify$/ }, () => ({ path: join(root, "scripts/domStandIn.mjs") }));
+  },
+};
+
 const shared = {
   absWorkingDir: root,
   bundle: true,
@@ -71,6 +79,8 @@ const shared = {
   plugins: [stubExtensionPackages, rawText],
   logLevel: "warning",
 };
+
+const buildDiagramCheck = (outfile) => build({ ...shared, entryPoints: ["src/main/check/diagramCheck.ts"], outfile, minify: true, plugins: [...shared.plugins, diagramCheck] });
 
 if (process.argv.includes("--test")) {
   const tests = readdirSync(join(root, "test")).filter((f) => f.endsWith(".test.ts"));
@@ -86,6 +96,7 @@ if (process.argv.includes("--test")) {
     }),
     // The project search runs in this worker, next to the code that starts it.
     build({ ...shared, entryPoints: ["src/main/searchWorker.ts"], outfile: "out/test/searchWorker.cjs" }),
+    buildDiagramCheck("out/test/diagramCheck.cjs"),
     // The command line as it ships, for the test that runs it as its own process.
     build({ ...shared, entryPoints: ["src/cli/index.ts"], outfile: "out/test/filemark-cli.cjs", plugins: [...shared.plugins, cliElectron] }),
   ]);
@@ -97,5 +108,7 @@ if (process.argv.includes("--test")) {
     build({ ...shared, entryPoints: ["src/main/searchWorker.ts"], outfile: "out/main/searchWorker.cjs" }),
     // The command searches by itself while the app is closed.
     build({ ...shared, entryPoints: ["src/main/searchWorker.ts"], outfile: "out/cli/searchWorker.cjs" }),
+    buildDiagramCheck("out/main/diagramCheck.cjs"),
+    buildDiagramCheck("out/cli/diagramCheck.cjs"),
   ]);
 }

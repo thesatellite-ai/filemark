@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
+import { visualProps } from "@filemark/core";
 import { Mermaid } from "./Mermaid";
 import { withTypeDetails } from "./schemaTypes";
+
+const ER_NAME = "er-diagram";
 
 /**
  * Inline schema block inside markdown / MDX. Triggered by fences:
@@ -73,11 +76,11 @@ export function SchemaBlock({
   }, [source, lang]);
 
   if (state.phase === "loading") {
-    return <div className="fv-mermaid-loading">Parsing schema…</div>;
+    return <div className="fv-mermaid-loading" {...visualProps({ kind: "diagram", state: "loading", name: ER_NAME })}>Parsing schema…</div>;
   }
   if (state.phase === "error") {
     return (
-      <div className="fv-mermaid-error">
+      <div className="fv-mermaid-error" {...visualProps({ kind: "diagram", state: "error", name: ER_NAME })}>
         <div className="fv-mermaid-error-title">
           Couldn't parse the {lang} block
         </div>
@@ -89,5 +92,5 @@ export function SchemaBlock({
       </div>
     );
   }
-  return <Mermaid source={state.mermaid} />;
+  return <Mermaid source={state.mermaid} name={ER_NAME} />;
 }

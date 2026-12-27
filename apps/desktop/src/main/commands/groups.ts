@@ -28,6 +28,7 @@ import type { CommandContext, Handlers } from "./handlers";
 import { appTabAddress, appViewName, appViewOfId, isAppTab } from "../../shared/pages";
 import { isSettingsFile } from "../../shared/settingsAddress";
 import { SETTINGS_FILE, settingsPath } from "../settingsFile";
+import { changed as readChanged } from "../review/events";
 
 /** One line per group, as the command line and the window list them. */
 export interface GroupInfo {
@@ -426,6 +427,7 @@ export const groupsHandlers: Handlers<GroupRequest> = {
       else for (const { entry } of marked) state.read[fileId(entry)] = entry.mtimeMs;
       shelf.value[READ_KEY] = state;
       shelf.save();
+      readChanged(project.id);
     }
     return { project: project.name, files: marked.map(({ path }) => path), all: r.paths.length === 0 };
   },

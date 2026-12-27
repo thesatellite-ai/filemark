@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { ViewerProps } from "@filemark/core";
+import { visualProps, type ViewerProps } from "@filemark/core";
 import { Mermaid, CodeBlock, withTypeDetails } from "@filemark/mdx";
 
 /**
@@ -79,7 +79,7 @@ export function SchemaViewer({ content, file }: ViewerProps) {
   }, [state, file.ext]);
 
   if (state.phase === "loading") {
-    return <div className="fv-schema-loading">Parsing schema…</div>;
+    return <div className="fv-schema-loading" {...visualProps({ kind: "diagram", state: "loading", name: "er-diagram" })}>Parsing schema…</div>;
   }
   if (state.phase === "fallback") {
     const lang = extToLang(file.ext);
@@ -97,7 +97,7 @@ export function SchemaViewer({ content, file }: ViewerProps) {
   return (
     <div className="fv-schema-root">
       {header}
-      <Mermaid source={state.mermaid} />
+      <Mermaid source={state.mermaid} name={`${file.name.replace(/\.[^.]+$/, "")}-er-diagram`} />
     </div>
   );
 }

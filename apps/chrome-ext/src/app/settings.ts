@@ -150,6 +150,18 @@ export interface Settings {
 
   /** The text editor. Only where the host has one (the desktop app). */
   editor: EditorSettings;
+
+  /** Folders from GitHub. Only where the host can get them (the desktop app). */
+  github: GithubSettings;
+}
+
+export interface GithubSettings {
+  /** Brings a project's folders from GitHub up to date when it opens. */
+  autoUpdate: boolean;
+  /** Which account reads an owner's repositories: "acme=work, garden=home". */
+  accounts: string;
+  /** Hosts allowed next to github.com: "git.example.com, code.example.org". */
+  hosts: string;
 }
 
 /** When the editor saves by itself: never, after a pause in typing, or on leaving the file. */
@@ -217,6 +229,7 @@ export const DEFAULT_SETTINGS: Settings = {
   siteRules: [],
   jsonThemeMoved: true,
   editor: { fontSize: 13, wordWrap: true, minimap: false, whitespace: "selection", tabSize: 2, autoSave: "off", autoSaveMs: 1000 },
+  github: { autoUpdate: true, accounts: "", hosts: "" },
 };
 
 interface SettingsStore {
@@ -250,6 +263,7 @@ export function mergeSettings(stored: Partial<Settings> | null | undefined): Set
     siteRules: Array.isArray(s.siteRules) ? s.siteRules : [],
     jsonThemeMoved: true,
     editor: { ...DEFAULT_SETTINGS.editor, ...(s.editor ?? {}) },
+    github: { ...DEFAULT_SETTINGS.github, ...(s.github ?? {}) },
   };
 }
 

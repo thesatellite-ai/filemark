@@ -1,10 +1,11 @@
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unwatchFile, watch, watchFile, writeFileSync, type FSWatcher } from "node:fs";
 import { basename, dirname, join } from "node:path";
 // The ES module build: the bundler can follow its imports, not those of the UMD one.
-import { applyEdits, modify, parseTree, printParseErrorCode, type FormattingOptions, type Node, type ParseError } from "jsonc-parser/lib/esm/main.js";
-import { defaults, KEY_NAMES, parseValue, readStored, SETTINGS, type SettingSpec, type SettingValue, type Stored } from "./settings";
+import { applyEdits, getNodeValue, modify, parseTree, printParseErrorCode, type FormattingOptions, type Node, type ParseError } from "jsonc-parser/lib/esm/main.js";
+import { ACCOUNTS_SHAPE, defaults, HOSTS_SHAPE, KEY_NAMES, parseValue, readStored, SETTINGS, type SettingSpec, type SettingValue, type Stored } from "./settings";
 import type { SettingsFileCheck, SettingsFileProblem } from "../shared/contract";
 import { UserError } from "./errors";
+import { readNames, readPairs } from "../shared/githubLink";
 
 /*
  * Every setting in one text file, settings.jsonc, in the data folder: JSON
@@ -30,7 +31,7 @@ export type SettingsProblem = SettingsFileProblem;
 export type SettingsCheck = SettingsFileCheck;
 
 /** A value as the file holds it. */
-type FileValue = string | number | boolean;
+type FileValue = string | number | boolean | string[] | Record<string, string>;
 
 const MODIFIERS: Record<string, string> = { Mod: "Cmd", Alt: "Option", Shift: "Shift", Ctrl: "Ctrl" };
 const KEY_SIGNS = Object.fromEntries(Object.entries(KEY_NAMES).map(([sign, code]) => [code, sign]));
@@ -46,7 +47,16 @@ export function readableKey(code: string): string {
 
 /** A setting's value as the file writes it. */
 export function fileValue(spec: SettingSpec, value: SettingValue): FileValue {
-  return spec.kind.type === "key" ? readableKey(String(value)) : value;
+  switch (spec.kind.type) {
+    case "key":
+      return readableKey(String(value));
+    case "accounts":
+      return { ...readPairs(String(value)) };
+    case "hosts":
+      return readNames(String(value));
+    default:
+      return value;
+  }
 }
 
 /** The value a setting has in the file, or the reason it can't be used. */
@@ -58,8 +68,31 @@ function valueFrom(spec: SettingSpec, raw: unknown): SettingValue {
   if (kind.type === "on-off") return typeof raw === "boolean" ? raw : wrong("true or false");
   if (kind.type === "number" && typeof raw !== "number") return wrong(`a number from ${kind.min} to ${kind.max}`);
   if (kind.type === "key" && typeof raw !== "string") return wrong('a key such as "Cmd+Shift+F", or "off"');
+  if (kind.type === "accounts" || kind.type === "hosts") {
+    const accounts = kind.type === "accounts";
+    const text = accounts ? pairsText(raw) : listText(raw);
+    if (text === null) return wrong(accounts ? 'owners and their accounts, as { "acme": "work" }' : 'a list of host names, as ["git.example.com"]');
+    try {
+      return text === "" ? "" : parseValue(spec, text);
+    } catch {
+      return wrong(accounts ? ACCOUNTS_SHAPE : HOSTS_SHAPE);
+    }
+  }
   if (typeof raw !== "string" && typeof raw !== "number") return wrong(kind.type === "choice" ? kind.choices.join(", ") : "a value");
   return parseValue(spec, String(raw));
+}
+
+/** As `filemark settings set` takes them; a person may write that text in the file too. */
+function pairsText(raw: unknown): string | null {
+  if (typeof raw === "string") return raw;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const pairs = Object.entries(raw);
+  return pairs.every(([owner, account]) => typeof account === "string" && !/[,=]/.test(owner + account)) ? pairs.map((p) => p.join("=")).join(", ") : null;
+}
+
+function listText(raw: unknown): string | null {
+  if (typeof raw === "string") return raw;
+  return Array.isArray(raw) && raw.every((h) => typeof h === "string" && !h.includes(",")) ? raw.join(", ") : null;
 }
 
 /** Line and column (from 1) of an offset in the text. */
@@ -116,8 +149,7 @@ export function readSettingsText(text: string, lastGood: Stored): ReadResult {
 }
 
 function nodeValue(node: Node): unknown {
-  if (node.type === "object" || node.type === "array") return node.type === "object" ? {} : [];
-  return node.value;
+  return getNodeValue(node);
 }
 
 function nearName(name: string): string {
@@ -268,6 +300,14 @@ export function settingsSchema(): object {
         lines.push(`A key with its modifiers, such as "Cmd+Shift+F", "Option+Cmd+J", "Ctrl+Tab" or "]"; "off" for none.`);
         break;
       }
+      case "accounts":
+        shape = { type: "object", additionalProperties: { type: "string" }, examples: [{ acme: "work-login" }] };
+        lines.push('Owner to account: { "acme": "work-login" }. On another host: { "git.example.com/acme": "work-login" }.');
+        break;
+      case "hosts":
+        shape = { type: "array", items: { type: "string" }, examples: [["git.example.com"]] };
+        lines.push('A list of host names: ["git.example.com"].');
+        break;
     }
     lines.push(`Default: ${JSON.stringify(def)}.`);
     properties[spec.name] = { ...shape, default: def, description: lines.join(" ") };

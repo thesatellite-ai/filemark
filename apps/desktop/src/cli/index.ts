@@ -4,7 +4,7 @@ import type { CliResponse } from "../shared/contract";
 import { appFiles, send } from "./connection";
 import { answerOffline } from "./offline";
 import { usageOf } from "./help";
-import { CommandFailed } from "./args";
+import { CommandFailed, cwd } from "./args";
 import { parseCommandLine, specOf, UsageError } from "./parse";
 
 /** Waits for the text to leave, so a long answer into a pipe is not cut off. */
@@ -55,17 +55,19 @@ async function main(argv: string[]): Promise<number> {
     }
     const { command, runs } = parsed;
     const input = specOf(command)?.input;
-    const request = input ? input(parsed.request, await readInput(command)) : parsed.request;
+    const request = { ...(input ? input(parsed.request, await readInput(command)) : parsed.request), typedIn: cwd() };
+    const waiting = json ? undefined : specOf(command)?.waiting?.(request);
+    if (waiting) await print(process.stderr, waiting);
     // Only a command that shows or changes something starts the app; one that
     // reads is answered from disk, and one that needs a window says so.
     const notRunning = specOf(command)?.notRunning;
     const response: CliResponse =
-      (await send(request, runs === "starts")) ??
+      (await send(request, runs === "starts", !specOf(command)?.withoutWindows)) ??
       (notRunning ? { ok: true, data: notRunning() } : runs === "reads" ? await answerOffline(request, appFiles.path) : notRunningError(command));
     if (response.notes && !json) await print(process.stderr, response.notes.map((n) => `Note: ${n}`).join("\n"));
     if (!response.ok) return failWith(response.error.code, response.error.message, 1);
     await print(process.stdout, json ? JSON.stringify(response) : render(command, response.data));
-    return 0;
+    return specOf(command)?.exitCode?.(response.data as never) ?? 0;
   } catch (err) {
     if (err instanceof UsageError) {
       const spec = specOf(err.command);

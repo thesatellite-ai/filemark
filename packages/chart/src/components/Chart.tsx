@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDrawAll } from "@filemark/core";
 import type { Column, Row } from "@filemark/datagrid";
 import type { ChartOptions } from "../types";
 import { getChartRenderer } from "../core/registry";
@@ -40,6 +41,7 @@ function ChartInner({ columns, rows, options }: ChartProps) {
   const recharts = useRecharts();
   const renderer = getChartRenderer(options.type);
   const [fullscreen, setFullscreen] = useState(false);
+  const exporting = useDrawAll();
 
   // Escape to exit fullscreen.
   useEffect(() => {
@@ -55,6 +57,7 @@ function ChartInner({ columns, rows, options }: ChartProps) {
     return (
       <ChartContainer
         options={options}
+        state="error"
         fullscreen={fullscreen}
         onToggleFullscreen={() => setFullscreen((v) => !v)}
       >
@@ -93,6 +96,7 @@ function ChartInner({ columns, rows, options }: ChartProps) {
     return (
       <ChartContainer
         options={merged}
+        state="error"
         fullscreen={fullscreen}
         onToggleFullscreen={() => setFullscreen((v) => !v)}
       >
@@ -107,6 +111,7 @@ function ChartInner({ columns, rows, options }: ChartProps) {
     return (
       <ChartContainer
         options={merged}
+        state="loading"
         fullscreen={fullscreen}
         onToggleFullscreen={() => setFullscreen((v) => !v)}
       >
@@ -133,6 +138,7 @@ function ChartInner({ columns, rows, options }: ChartProps) {
         data,
         options: merged,
         height: chartHeight,
+        animate: !exporting,
         recharts,
         palette,
         formatter: DEFAULT_FORMATTER,

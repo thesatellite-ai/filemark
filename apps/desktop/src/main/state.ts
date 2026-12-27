@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { holds } from "../shared/onlyFiles";
-import type { FileAddress, Project, ProjectFolder, ProjectSession } from "../shared/contract";
+import type { FileAddress, GithubSource, Project, ProjectFolder, ProjectSession } from "../shared/contract";
+import { emptyGithub, type GithubFile, readGithubFile } from "./github/stored";
 import { realPath } from "./match";
 import { SettingsFile } from "./settingsFile";
+import { emptyReview, forgetFolder, readReview, type ReviewData, Texts } from "./review/store";
 import { StateFile } from "./stateFile";
 import { dropFolder, emptySession, readSession, writeSession } from "./tabGroups";
 
@@ -56,6 +58,7 @@ export class AppState {
   private readonly projectsFile: StateFile<ProjectsFile>;
   private readonly sessions = new Map<string, StateFile<ProjectSession>>();
   private readonly shelves = new Map<string, StateFile<Shelf>>();
+  private readonly reviews = new Map<string, StateFile<ReviewData>>();
 
   /** Called when projects or their folders are added, renamed or removed. */
   onProjectsChanged: () => void = () => {};
@@ -71,7 +74,7 @@ export class AppState {
    *  stored files and never writes one (see StateFile). */
   constructor(
     readonly home: string,
-    private readonly readOnly = false,
+    readonly readOnly = false,
   ) {
     if (!readOnly) mkdirSync(home, { recursive: true, mode: 0o700 });
     this.isNew = !existsSync(join(home, "projects.json"));
@@ -132,6 +135,18 @@ export class AppState {
     return folder;
   }
 
+  /** A folder of a copy from GitHub, or one file of it. The same one again stays as it is. */
+  addGithubFolder(project: Project, from: { path: string; label: string; source: GithubSource }): ProjectFolder {
+    const { file } = from.source;
+    const existing = project.folders.find((f) => realPath(f.path) === realPath(from.path));
+    if (existing) return existing;
+    const folder: ProjectFolder = { ...newFolder(from.path), label: from.label, source: from.source, ...(file !== undefined && { only: [file] }) };
+    project.folders.push(folder);
+    this.projectsFile.saveNow();
+    this.onProjectsChanged();
+    return folder;
+  }
+
   /** One file, without the rest of its folder. */
   addFile(project: Project, path: string): FileAddress {
     const dir = dirname(path);
@@ -153,6 +168,8 @@ export class AppState {
     const file = this.session(project.id);
     dropFolder(file.value, folder.id, (rel) => !holds(folder, rel));
     file.save();
+    forgetFolder(this.review(project.id).value, folder.id, (rel) => !holds(folder, rel));
+    this.review(project.id).save();
     this.onProjectsChanged();
   }
 
@@ -168,6 +185,9 @@ export class AppState {
     const file = this.session(project.id);
     dropFolder(file.value, folderId);
     file.save();
+    forgetFolder(this.review(project.id).value, folderId);
+    delete this.review(project.id).value.folders[folderId];
+    this.review(project.id).save();
     this.onProjectsChanged();
   }
 
@@ -179,6 +199,9 @@ export class AppState {
     this.shelf(id).remove();
     this.sessions.delete(id);
     this.shelves.delete(id);
+    this.review(id).remove();
+    this.reviewTexts(id).remove();
+    this.reviews.delete(id);
     this.onProjectsChanged();
   }
 
@@ -208,13 +231,35 @@ export class AppState {
     return file;
   }
 
+  /** The copies from GitHub: which there are and how each was reached. */
+  get github(): StateFile<GithubFile> {
+    this.githubFile ??= new StateFile(join(this.home, "github.json"), emptyGithub(), readGithubFile, undefined, this.readOnly);
+    return this.githubFile;
+  }
+  private githubFile: StateFile<GithubFile> | null = null;
+
+  /** Notes, review requests and changes from outside. */
+  review(projectId: string): StateFile<ReviewData> {
+    let file = this.reviews.get(projectId);
+    if (!file) {
+      file = new StateFile(join(this.home, "review", `${projectId}.json`), emptyReview(), readReview, undefined, this.readOnly);
+      this.reviews.set(projectId, file);
+    }
+    return file;
+  }
+
+  /** The earlier texts of a project's files. */
+  reviewTexts(projectId: string): Texts {
+    return new Texts(join(this.home, "review", projectId), this.readOnly);
+  }
+
   /** Stops watching settings.jsonc, when the app quits. */
   close(): void {
     this.settingsFile?.close();
   }
 
   flush(): void {
-    for (const file of [...this.sessions.values(), ...this.shelves.values()]) file.flush();
+    for (const file of [...this.sessions.values(), ...this.shelves.values(), ...this.reviews.values()]) file.flush();
   }
 }
 

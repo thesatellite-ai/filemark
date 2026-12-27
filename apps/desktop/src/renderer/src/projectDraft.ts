@@ -1,9 +1,13 @@
 import { create } from "zustand";
 import type { Project } from "../../shared/contract";
+import { readGithubLink } from "../../shared/githubLink";
 import { bridge } from "./bridge";
+import { githubHosts } from "./github/state";
 
 interface Draft {
   folders: { path: string; name: string }[];
+  /** Links to GitHub, fetched once the project is there. */
+  links: { link: string; title: string; repo: string }[];
   /** Null = not typed yet, so it follows the first folder. */
   name: string | null;
   /** The project that already has these folders. */
@@ -11,7 +15,7 @@ interface Draft {
   problem: string | null;
 }
 
-const EMPTY: Draft = { folders: [], name: null, existing: null, problem: null };
+const EMPTY: Draft = { folders: [], links: [], name: null, existing: null, problem: null };
 
 /** The new project being put together. */
 export const useDraft = create<Draft>(() => EMPTY);
@@ -34,5 +38,21 @@ async function setFolders(paths: string[]): Promise<void> {
 const paths = (): string[] => useDraft.getState().folders.map((f) => f.path);
 
 export const addToDraft = (added: string[]): Promise<void> => setFolders([...paths(), ...added]);
+
+/** False when it is not a link that can be added; `problem` then says why. */
+export function addLinkToDraft(text: string): boolean {
+  const link = text.trim();
+  const read = readGithubLink(link, githubHosts());
+  if (!read.ok) {
+    useDraft.setState({ problem: read.problem });
+    return false;
+  }
+  const { owner, repo, rest } = read.link;
+  const entry = { link, title: [`${owner}/${repo}`, ...rest].join("/"), repo };
+  useDraft.setState((s) => ({ problem: null, links: [...s.links.filter((l) => l.link !== link), entry] }));
+  return true;
+}
+
+export const removeLinkFromDraft = (link: string): void => useDraft.setState((s) => ({ links: s.links.filter((l) => l.link !== link) }));
 
 export const removeFromDraft = (path: string): Promise<void> => setFolders(paths().filter((p) => p !== path));

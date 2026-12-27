@@ -3,6 +3,9 @@ import type { WindowRequest } from "./requests";
 import type { GroupRequest } from "./requests/groups";
 import type { SearchBatch, SearchCall } from "./requests/find";
 import type { LinkCall, LinkCallAnswer } from "./requests/links";
+import type { GithubCall, GithubCallAnswer, GithubWindowEvent } from "./requests/github";
+import type { ReviewCall, ReviewCallAnswer } from "./requests/review";
+import type { ImageBytes } from "./requests/images";
 import type { EditCall, EditCallAnswer, EditWindowEvent } from "./requests/edit";
 
 /**
@@ -20,9 +23,25 @@ import type { EditCall, EditCallAnswer, EditWindowEvent } from "./requests/edit"
 
 import type { WindowAction } from "./menuCommands";
 
-/** Where a folder lives. Only "local" exists today; the field is stored from
- *  the start so a folder on another machine can be added without a migration. */
-export type FolderSource = { kind: "local" };
+/** Where a folder comes from. Either way its files are on this disk, at `path`. */
+export type FolderSource = { kind: "local" } | GithubSource;
+
+/** A folder Filemark got from GitHub; `path` is inside its copy of the repository. */
+export interface GithubSource {
+  kind: "github";
+  host: string;
+  owner: string;
+  repo: string;
+  /** Branch, tag or full commit. */
+  ref: string;
+  refKind: "branch" | "tag" | "commit";
+  /** The folder of the repository that is shown; "" for all of it. */
+  dir: string;
+  /** Only this file of `dir`, when the link was one of a file. */
+  file?: string;
+  /** The host name of an SSH link, which may be an alias of ~/.ssh/config. */
+  ssh?: string;
+}
 
 export interface ProjectFolder {
   id: string;
@@ -179,8 +198,14 @@ export type WindowEvent =
   | { type: "groups-changed"; session: ProjectSession; switched: boolean }
   /** Part of the results of a search the window's search panel started. */
   | { type: "search-results"; batch: SearchBatch }
+  /** Notes, reviews or changes of this project are different now. */
+  | { type: "review-changed" }
+  /** How many lines "Needs you" has. */
+  | { type: "needs-changed"; count: number }
   /** Files or folders were made, renamed, moved, copied or trashed; tabs follow `moved`. */
-  | EditWindowEvent;
+  | EditWindowEvent
+  /** A folder from GitHub is being got or updated; something to tell the person. */
+  | GithubWindowEvent;
 
 /** Something in settings.jsonc, at a line and column (from 1). */
 export interface SettingsFileProblem {
@@ -245,10 +270,10 @@ export interface DesktopBridge {
   chooseFolders(): Promise<string[]>;
   /** Which of the paths are folders, and the project that has all of them. */
   checkFolders(paths: string[]): Promise<{ folders: { path: string; name: string }[]; existing: Project | null }>;
-  /** Makes a project and opens its window. Needs a folder or a name; without a
-   *  name it is called like the first folder. Folders that already are a
-   *  project open that one instead. */
-  createProject(paths: string[], name?: string): Promise<void>;
+  /** Makes a project and opens its window. Needs a folder, a link to GitHub or a
+   *  name; without a name it is called like the first of them. Folders that
+   *  already are a project open that one instead. The links are got in its window. */
+  createProject(paths: string[], name?: string, links?: string[]): Promise<void>;
   /** Picks folders and opens each as its own project. */
   openFolderAsProject(): Promise<void>;
   /** The window that lists every project. */
@@ -256,8 +281,11 @@ export interface DesktopBridge {
   openProject(projectId: string): Promise<void>;
   renameProject(projectId: string, name: string): Promise<void>;
   /** Forgets the project in Filemark. Never touches its folders. */
-  removeProject(projectId: string): Promise<void>;
-  removeFolder(projectId: string, folderId: string): Promise<void>;
+  removeProject(projectId: string): Promise<string | null>;
+  /** Both say where a copy from GitHub was kept, and why, when one was. */
+  removeFolder(projectId: string, folderId: string): Promise<string | null>;
+  /** Folders from GitHub, for the window's own project. */
+  github<C extends GithubCall>(call: C): Promise<GithubCallAnswer[C["cmd"]]>;
 
   windowAction(action: WindowAction): Promise<void>;
   /** Looks at every folder again. Returns how many files had changed. */
@@ -276,6 +304,8 @@ export interface DesktopBridge {
   links<C extends LinkCall>(call: C): Promise<LinkCallAnswer[C["cmd"]]>;
   /** Changes files on disk, reads text for editing, keeps unsaved text. Absent where the host only reads. */
   edit<C extends EditCall>(call: C): Promise<EditCallAnswer[C["cmd"]]>;
+  /** Notes, reviews, changes made outside Filemark, the document check and "Needs you". */
+  review<C extends ReviewCall>(call: C): Promise<ReviewCallAnswer[C["cmd"]]>;
   /** Starts or stops a search of the search panel; see `search-results`. */
   search(call: SearchCall): Promise<void>;
 
@@ -286,6 +316,17 @@ export interface DesktopBridge {
   copyPath(file: FileAddress): Promise<void>;
   /** Through main, so tests never reach the real clipboard. */
   copyText(text: string): Promise<void>;
+  /** Before images are drawn, which can take longer than the click that asked
+   *  for them: false when `filemark ui` asked, since a Mac box would open or
+   *  the clipboard change under the person. */
+  imagesReady(to: "save" | "copy"): Promise<boolean>;
+  /** Writes images where the user picks: one file, or a folder for several.
+   *  The paths written, or null when cancelled. Never over another file, unless
+   *  the user picked that file. `about` names the document. */
+  saveImages(files: ImageBytes[], about: string): Promise<{ paths: string[]; where: string } | null>;
+  copyImage(png: Uint8Array): Promise<void>;
+  /** A picture on the web that the page may show but not read. */
+  readPicture(url: string): Promise<{ type: string; data: Uint8Array }>;
   revealInFinder(file: FileAddress): Promise<void>;
   openInEditor(file: FileAddress): Promise<void>;
   openExternal(url: string): Promise<void>;
@@ -301,6 +342,12 @@ export interface DesktopBridge {
 }
 
 export type { CliRequest, WindowRequest } from "./requests";
+
+/** A request as the command line sends it. `wakes`: it shows or changes
+ *  something, so an app that was started without windows opens them now.
+ *  `typedIn`: the folder the command ran in, for paths that begin with a
+ *  folder's name in the sidebar. */
+export type CliCall = import("./requests").CliRequest & { wakes?: boolean; typedIn?: string };
 
 export type CliResponse =
   | { ok: true; data: unknown; notes?: string[] }
@@ -325,4 +372,8 @@ export type CliErrorCode =
   /** The disk refused a write: no permission, a read-only disk or folder, or
    *  no room left. The message names the file. */
   | "disk"
+  /** GitHub has no such repository, or no account here may see it. */
+  | "no_access"
+  /** GitHub could not be reached. */
+  | "offline"
   | "internal";

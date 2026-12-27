@@ -1,49 +1,14 @@
 import assert from "node:assert/strict";
 import { posix } from "node:path";
 import { test } from "node:test";
-import { CommandFailed } from "../src/cli/args";
 import { allCommands } from "../src/cli/commands";
 import { skillsCommands } from "../src/cli/commands/skills";
-import { parseCommandLine, UsageError } from "../src/cli/parse";
 import { guides, SKILL_NAME, splitFrontmatter } from "../src/cli/skill";
+import { CommandFailed } from "../src/cli/args";
+import { commandLines, problemWith } from "./commandLines";
 import skillFile from "../src/cli/skill/SKILL.md?raw";
 
 const all = guides(allCommands);
-
-/** Shell words, with quotes taken off. Stops at a pipe or the next command. */
-function shellWords(line: string): string[] {
-  const words: string[] = [];
-  for (const [, double, single, plain] of line.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)) {
-    if (plain !== undefined && ["|", "&&", "||", ";", ">", "2>&1"].includes(plain)) break;
-    words.push(double !== undefined ? double.replace(/\\(.)/g, "$1") : (single ?? plain!));
-  }
-  return words;
-}
-
-/** Every `filemark …` the text tells a reader to type: code block lines and code spans. */
-function commandLines(markdown: string): string[] {
-  const lines: string[] = [];
-  for (const [, body] of markdown.matchAll(/```(?:bash|sh)?\n([^]*?)```/g)) {
-    lines.push(...body!.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("filemark ")));
-  }
-  const prose = markdown.replace(/```[^]*?```/g, "");
-  for (const [, span] of prose.matchAll(/`(filemark [^`]+)`/g)) lines.push(span!);
-  return lines;
-}
-
-/** Why the line does not fit a real command, or null when it does. */
-function problemWith(line: string): string | null {
-  const words = shellWords(line).slice(1);
-  try {
-    const parsed = parseCommandLine(words);
-    // Text answers are help, the version, or a command group's list.
-    const asksHelp = words.includes("help") || words.includes("--help") || words.includes("-h");
-    return parsed.kind === "text" && !asksHelp ? "not a command" : null;
-  } catch (err) {
-    if (err instanceof UsageError || err instanceof CommandFailed) return err.message;
-    throw err;
-  }
-}
 
 test("every command line in the guides parses", () => {
   const problems: string[] = [];
@@ -75,7 +40,7 @@ test("every argument and option is explained, and no example is there twice", ()
 test("the skill lists core, cli and the playbooks", () => {
   assert.deepEqual(
     all.map((g) => g.name),
-    ["core", "cli", "show-a-document", "set-up-a-project", "review-with-notes", "find-and-read", "change-settings"],
+    ["core", "cli", "show-a-document", "set-up-a-project", "review-with-notes", "ask-for-review", "find-and-read", "change-settings", "drive-the-window"],
   );
   for (const guide of all) {
     assert.ok(guide.description.length > 20, `${guide.name} says when to use it`);
@@ -126,14 +91,8 @@ test("skills get answers by name and lists the names when it is wrong", () => {
   assert.match(list.render(list.local!({ args: [], options: {} }) as never), /Playbooks\n {2}show-a-document/);
 });
 
-test("the core guide names exactly the commands that take PROJECT as a plain word", () => {
+test("the core guide says that every command with the word PROJECT takes --project too", () => {
   const row = skillFile.split("\n").find((l) => l.startsWith("| PROJECT |"))!;
-  const part = /A plain word only for (.*?); the others/.exec(row)![1]!;
-  const named = [...part.matchAll(/`([^`]+)`/g)].flatMap(([, n]) => {
-    const [head, list] = n!.split(" ");
-    return list?.includes("/") ? list.split("/").map((w) => `${head} ${w}`) : [n!];
-  });
-  // Window tools for people (reload, devtools) are left out of the guide on purpose.
-  const plain = allCommands.filter((c) => c.args?.some((a) => a.name === "PROJECT") && !c.name.startsWith("window ")).map((c) => c.name);
-  assert.deepEqual([...named].sort(), [...plain].sort());
+  assert.match(row, /takes `--project PROJECT`; where the help shows PROJECT as a word.*both ways work/);
+  for (const c of allCommands.filter((c) => c.args?.some((a) => a.name === "PROJECT"))) assert.ok(c.options?.project, c.name);
 });

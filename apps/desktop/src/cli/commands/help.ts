@@ -5,6 +5,10 @@ import { stateHome } from "../../shared/paths";
 import { FEATURE_AREAS, FEATURES, type Feature } from "../../shared/features";
 import { COMMAND_TABLE, placeKeys, shortcutList, userKeys, type ShortcutListRow } from "../../shared/features/keys";
 import { keyOrText } from "../../shared/features/search";
+import { GUIDE_NAMES, isGuide } from "../../shared/guideNames";
+import { findGuides, guideOf, type AppGuide } from "../../shared/guides";
+import { didYouMean } from "../../shared/nearest";
+import { CommandFailed } from "../args";
 import type { CommandSpec, Typed } from "../spec";
 
 /** The user's settings as settings.jsonc has them; the defaults when there are none. */
@@ -28,6 +32,7 @@ interface FeatureInfo {
   area: string;
   title: string;
   text: string;
+  guide: string;
   mouse: string | null;
   commands: CommandInfo[];
   keys: { keys: string; does: string }[];
@@ -36,6 +41,9 @@ interface FeatureInfo {
   tryIt: string | null;
   since: string | null;
 }
+
+/** "quick open" for Go to file: what the palette knows it by. */
+const wordsOf = (id: string): string[] => COMMAND_TABLE.find((r) => r.id === id)?.words ?? [];
 
 function commandInfo(id: string, settings: Settings): CommandInfo {
   const row = COMMAND_TABLE.find((r) => r.id === id);
@@ -49,6 +57,7 @@ function featureInfo(f: Feature, settings: Settings): FeatureInfo {
     area: f.area,
     title: f.title,
     text: f.text,
+    guide: f.guide,
     mouse: f.mouse ?? null,
     commands: (f.commands ?? []).map((id) => commandInfo(id, settings)),
     keys: (f.keys ?? []).map((k) => ({ keys: placeKeys(k.keys), does: k.does })),
@@ -66,7 +75,7 @@ function findFeatures(typed: Typed): FeatureInfo[] {
   const matches = keyOrText(searchedText(typed), undefined, shortcutList(settings).flatMap((r) => r.keys));
   return FEATURES.map((f) => featureInfo(f, settings)).filter((f) =>
     matches(
-      [f.area, f.title, f.text, f.mouse ?? "", ...(FEATURES.find((x) => x.id === f.id)!.words ?? []), ...f.commands.flatMap((c) => [c.id, c.title]), ...f.keys.map((k) => k.does), ...f.settings, ...f.cli],
+      [f.area, f.title, f.text, f.mouse ?? "", ...(FEATURES.find((x) => x.id === f.id)!.words ?? []), ...f.commands.flatMap((c) => [c.id, c.title, ...wordsOf(c.id)]), ...f.keys.map((k) => k.does), ...f.settings, ...f.cli],
       [...f.commands.flatMap((c) => c.keys), ...f.keys.map((k) => k.keys)],
     ),
   );
@@ -80,7 +89,7 @@ function findShortcuts(typed: Typed): ShortcutListRow[] {
   const list = shortcutList(savedSettings());
   const matches = keyOrText(searchedText(typed), undefined, list.flatMap((r) => r.keys));
   return list
-    .filter((r) => matches([r.area, r.title, r.command ?? "", r.setting ?? ""], r.keys))
+    .filter((r) => matches([r.area, r.title, r.command ?? "", r.setting ?? "", ...r.words], r.keys))
     .sort((a, b) => order(a.area) - order(b.area));
 }
 
@@ -113,14 +122,71 @@ function featureLines(f: FeatureInfo): string[] {
     f.commands.length > 0 && `    Palette: ${f.commands.map((c) => c.id).join(", ")}  (filemark run ID)`,
     f.cli.length > 0 && `    Command line: ${f.cli.map((c) => `filemark ${c}`).join(", ")}`,
     f.settings.length > 0 && `    Settings: ${f.settings.join(", ")}`,
+    `    Guide: filemark guide show ${f.guide}`,
   ];
   return [...lines.filter((l): l is string => typeof l === "string"), ""];
 }
 
 const TEXT_ARG = { name: "TEXT", summary: "Words or keys to look for, such as group, lock or ⌘P. Left out: all.", optional: true, many: true } as const;
 
-/** `features` and `shortcuts`: the Help page's lists, without the app. */
+interface GuideRow {
+  name: string;
+  title: string;
+  summary: string;
+  /** The parts of the guide that fit what was typed; all of them when nothing was. */
+  headings: { heading: string; title: string }[];
+}
+
+const guideRows = (typed: Typed): GuideRow[] =>
+  findGuides(keyOrText(searchedText(typed), undefined, [])).map(({ guide, sections }) => ({
+    name: guide.name,
+    title: guide.title,
+    summary: guide.summary,
+    headings: sections.map((s) => ({ heading: s.slug, title: s.title })),
+  }));
+
+/** A guide, or the part of it under one heading: "github#add-from-a-link". */
+function readGuide(typed: Typed): Pick<AppGuide, "name" | "title" | "body"> & { heading: string | null } {
+  const [name = "", heading] = typed.args[0]!.split("#");
+  if (!isGuide(name)) throw new CommandFailed("not_found", `No guide "${name}".${didYouMean(name, GUIDE_NAMES)} There are: ${GUIDE_NAMES.join(", ")}.`);
+  const guide = guideOf(name);
+  if (!heading) return { name, heading: null, title: guide.title, body: guide.body };
+  const part = guide.sections.find((s) => s.slug === heading);
+  if (!part) {
+    const slugs = guide.sections.map((s) => s.slug);
+    throw new CommandFailed("not_found", `The guide "${name}" has no heading "${heading}".${didYouMean(heading, slugs)} There are: ${slugs.join(", ")}.`);
+  }
+  return { name, heading, title: part.title, body: `## ${part.title}\n\n${part.text}` };
+}
+
+/** The how-to guides, `features` and `shortcuts`: the Help page's lists, without the app. */
 export const helpCommands: CommandSpec[] = [
+  {
+    name: "guide list",
+    runs: "reads",
+    summary: "List the how-to guides, or the ones about something",
+    args: [TEXT_ARG],
+    details: ["The guides of the app's Help page. They are part of this command: the app does not need to run, and no internet is needed.", "Guides written for agents are apart: filemark skills list."],
+    output: "Each guide with its headings; with TEXT, the headings that fit. --json: [{name, title, summary, headings: [{heading, title}]}].",
+    examples: ["filemark guide list", "filemark guide list github", "filemark guide list lock --json"],
+    local: guideRows,
+    render: (list: GuideRow[]) =>
+      list.length === 0
+        ? "No guide fits that. See all: filemark guide list"
+        : [...list.flatMap((g) => [`${g.name}  ${g.title}`, ...g.headings.map((h) => `  #${h.heading}`), ""]), "Read one: filemark guide show NAME   One part: filemark guide show NAME#HEADING"].join("\n"),
+  },
+  {
+    name: "guide show",
+    runs: "reads",
+    summary: "Print a how-to guide, or one part of it",
+    args: [{ name: "NAME", summary: "A guide from filemark guide list, such as github. With #HEADING only that part." }],
+    details: ["To show it in the app: filemark window help NAME."],
+    output: "The guide as markdown. --json: {name, heading, title, body}; heading is null for the whole guide, body is the markdown.",
+    errors: ["No such guide or heading: it lists the ones there are."],
+    examples: ["filemark guide show getting-started", "filemark guide show github#add-from-a-link", "filemark guide show links --json"],
+    local: readGuide,
+    render: (guide: { body: string }) => guide.body,
+  },
   {
     name: "features",
     runs: "reads",
@@ -131,7 +197,7 @@ export const helpCommands: CommandSpec[] = [
       "A word with ⌘ ⌥ ⇧ or ⌃ is a key and must match a key exactly.",
     ],
     output:
-      "The features by area, each with what it is for, the mouse, keys, palette ids, commands and settings. --json: [{id, area, title, text, mouse, commands: [{id, title, keys, changed, off}], keys: [{keys, does}], settings, cli, tryIt, since}].",
+      "The features by area, each with what it is for, the mouse, keys, palette ids, commands and settings. --json: [{id, area, title, text, guide, mouse, commands: [{id, title, keys, changed, off}], keys: [{keys, does}], settings, cli, tryIt, since}].",
     examples: ["filemark features", "filemark features group", "filemark features ⌘P", "filemark features note --json"],
     local: findFeatures,
     render: (list: FeatureInfo[]) => (list.length === 0 ? "No feature fits that. See all: filemark features" : byArea(list, featureLines).trimEnd()),
@@ -147,7 +213,7 @@ export const helpCommands: CommandSpec[] = [
       "Only some keys can be changed: the ones with a setting name in [ ]. Change one: filemark settings set shortcuts.NAME KEY. The others are fixed.",
     ],
     output:
-      "Key and what it does, by area, with [the setting] that changes it. --json: [{area, keys, title, command, feature, changed, off, setting, changeable, place}]; command is the palette id, null for a key of one place; setting is null and changeable false for a fixed key; place is where a key of one place works, else null.",
+      "Key and what it does, by area, with [the setting] that changes it. --json: [{area, keys, title, command, feature, words, changed, off, setting, changeable, place}]; words are other names it is found by; command is the palette id, null for a key of one place; setting is null and changeable false for a fixed key; place is where a key of one place works, else null.",
     examples: ["filemark shortcuts", "filemark shortcuts tab", "filemark shortcuts ⌘W", "filemark shortcuts --json"],
     local: findShortcuts,
     render: (list: ShortcutListRow[]) => (list.length === 0 ? "No shortcut fits that. See all: filemark shortcuts" : shortcutText(list)),

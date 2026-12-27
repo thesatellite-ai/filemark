@@ -1,6 +1,7 @@
 import { DEFAULT_THEME, isDarkTheme, SCROLL_CLAIM_EVENT } from "@filemark/core";
 import { readFileContent } from "@/app/fs";
 import { getHost } from "@/app/host";
+import { exportShownImages } from "@/app/imageExport";
 import { openInPlayground } from "@/app/playground";
 import { SHELL_COMMANDS, type KeyCommand } from "@/app/shellCommands";
 import { useShellUi } from "@/app/shellUi";
@@ -18,11 +19,14 @@ import { FIND_COMMANDS } from "./find/findCommands";
 import { TREE_COMMANDS } from "./tree/treeCommands";
 import { EDITOR_COMMANDS } from "./editor/commands";
 import { BREADCRUMB_COMMANDS } from "./breadcrumbs/commands";
+import { GUIDE_NAMES, GUIDE_TITLES } from "../../shared/guideNames";
+import { githubFolders, updateFromGithub } from "./github/state";
 import { GROUP_COMMANDS } from "./groupCommands";
 import { closeAllTabs, closeOtherTabs } from "./tabActions";
 import { HISTORY_COMMANDS } from "./history";
 import { LINK_PREVIEW_COMMANDS } from "./linkPreview";
 import { READING_COMMANDS } from "./reading/commands";
+import { NEEDS_COMMANDS, REVIEW_COMMANDS } from "./review/commands";
 import { keysOf } from "./keys";
 import type { Choice, ListPage, Page } from "./palette";
 import { projectsPage, removeProject, renameProjectPage } from "./projects";
@@ -324,12 +328,21 @@ const COMMANDS: Command[] = [
   },
   ...inProject([
     { ...MENU.addFolder, group: "Project", run: () => void attempt(bridge.pickFolder()) },
+    { ...MENU.addFromGithub, group: "Project", keywords: ["clone", "repository", "repo", "url", "link", "folder"], run: () => win().show({ kind: "github" }) },
+    {
+      id: "update-from-github",
+      title: "Update folders from GitHub",
+      group: "Project",
+      keywords: ["pull", "fetch", "sync", "refresh"],
+      when: () => githubFolders().length > 0,
+      run: () => updateFromGithub(),
+    },
     {
       id: "remove-folder",
       title: "Remove a folder from this project…",
       group: "Project",
       when: hasFolders,
-      page: () => foldersPage("Remove which folder? It stays on disk.", (f) => ({ run: () => removeFolderAfterAsking(f.id, nameOf(f)) })),
+      page: () => foldersPage("Remove which folder? Your own folders stay on disk.", (f) => ({ run: () => removeFolderAfterAsking(f.id, nameOf(f)) })),
     },
     {
       id: "rename-folder",
@@ -352,7 +365,7 @@ const COMMANDS: Command[] = [
     },
 
     // File
-    { ...MENU.goToFile, group: "File", keywords: ["open", "line", "quick open"], when: () => Object.keys(lib().files).length > 0, page: goToFilePage },
+    { ...MENU.goToFile, group: "File", keywords: ["open", "line", "quick open", "quickly open", "file finder", "find file", "fuzzy", "jump"], when: () => Object.keys(lib().files).length > 0, page: goToFilePage },
     { id: "go-to-heading", title: "Go to heading…", group: "File", keywords: ["section", "contents"], when: () => headings().length > 0, page: headingsPage },
     { ...SHELL_COMMANDS.search, id: "search", title: "Search in all files", group: "File", when: hasFolders, keywords: ["find", "text"] },
     ...FIND_COMMANDS,
@@ -405,13 +418,22 @@ const COMMANDS: Command[] = [
       when: hasFile,
       run: async () => copy(await readFileContent(activeFile()!), "text"),
     },
+    { ...MENU.exportImages, group: "File", keywords: ["save", "diagram", "chart", "picture", "mermaid", "download"], when: hasFile, run: () => exportShownImages("png") },
+    {
+      id: "export-images-svg",
+      title: "Export all images as SVG…",
+      group: "File",
+      keywords: ["save", "diagram", "chart", "picture", "mermaid", "vector", "download"],
+      when: hasFile,
+      run: () => exportShownImages("svg"),
+    },
     { id: "show-in-finder", title: "Show in Finder", group: "File", keywords: ["reveal"], when: hasFile, run: () => getHost().fileActions!.reveal(activeFile()!) },
     { id: "open-in-editor", title: "Open in editor", group: "File", keywords: ["edit"], when: hasFile, run: () => getHost().fileActions!.openInEditor(activeFile()!) },
     {
       id: "show-in-sidebar",
       title: "Show this file in the sidebar",
       group: "File",
-      keywords: ["reveal"],
+      keywords: ["reveal", "explorer", "locate"],
       when: hasFile,
       run() {
         showSidebar();
@@ -514,6 +536,7 @@ const COMMANDS: Command[] = [
     },
     { id: "copy-notes", title: "Copy all notes", group: "Notes and revisions", when: hasNotes, run: () => copy(ui().notes!.buildExport(), "notes") },
     { id: "clear-notes", title: "Delete all notes of this file", group: "Notes and revisions", when: hasNotes, run: () => ui().notes!.clear() },
+    ...REVIEW_COMMANDS,
     {
       id: "revision-mode",
       title: () => (tracked() ? "Turn off revision mode" : "Turn on revision mode"),
@@ -573,9 +596,20 @@ const COMMANDS: Command[] = [
   { ...MENU.zoomReset, title: "Reset zoom", group: "Appearance", keywords: ["actual size", "100%"], whileTyping: true, inDialogs: true, run: windowAction("zoom-reset") },
 
   // App
-  { ...MENU.palette, group: "App", whileTyping: true, listed: false, run: togglePalette },
+  { ...MENU.palette, group: "App", keywords: ["commands", "actions", "run"], whileTyping: true, listed: false, run: togglePalette },
   { ...MENU.close, title: "Close the dialog, else the tab, else the window", group: "Tabs", whileTyping: true, inDialogs: true, listed: false, run: closeTopmost },
   { ...MENU.help, group: "App", keywords: ["guide", "how", "markdown", "command line"], whileTyping: true, run: () => win().show({ kind: "help" }) },
+  { ...MENU.guides, group: "App", keywords: ["how to", "manual", "learn", "help"], run: () => win().show({ kind: "help", topic: "guides" }) },
+  {
+    id: "open-guide",
+    title: "Open a guide…",
+    group: "App",
+    keywords: ["how to", "manual", "learn", "help"],
+    page: () => ({
+      placeholder: "Which guide?",
+      load: () => GUIDE_NAMES.map((name) => ({ id: name, title: GUIDE_TITLES[name], run: () => win().show({ kind: "guide", name }) })),
+    }),
+  },
   { ...MENU.shortcuts, group: "App", keywords: ["keys", "help"], run: () => win().show({ kind: "help", topic: "shortcuts" }) },
   { ...MENU.settings, group: "App", keywords: ["options", "preferences"], whileTyping: true, run: () => win().show({ kind: "settings" }) },
   ...SETTINGS_SECTIONS.filter((s) => !BROWSER_ONLY.includes(s.id)).map<Command>((s) => ({
@@ -585,6 +619,7 @@ const COMMANDS: Command[] = [
     keywords: ["options", ...(s.id === "shortcuts" ? ["change", "keys", "rebind"] : [])],
     run: () => win().show({ kind: "settings", section: s.id }),
   })),
+  ...NEEDS_COMMANDS,
   { id: "settings-file", title: "Open settings file", group: "App", keywords: ["settings.jsonc", "json", "config", "preferences", "edit settings"], run: openSettingsFile },
   { ...MENU.reload, group: "App", keywords: ["refresh", "restart"], whileTyping: true, run: windowAction("reload") },
   { ...MENU.devTools, group: "App", keywords: ["debug", "inspect", "console"], whileTyping: true, inDialogs: true, run: windowAction("dev-tools") },

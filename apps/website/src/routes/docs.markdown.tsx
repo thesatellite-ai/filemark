@@ -93,6 +93,18 @@ function Markdown(): React.ReactElement {
         <code>```mindmap</code> renders an interactive markmap. Math uses KaTeX —{" "}
         block math with <code>$$…$$</code> (and a <code>```math</code> fence).
       </p>
+      <h3 id="export">Save diagrams and charts as images</h3>
+      <p>
+        Every diagram and chart has an <strong>Export</strong> button: save it as
+        PNG or SVG, or copy it as a PNG. The whole drawing is saved, not only the
+        part you see. To save everything at once, open{" "}
+        <strong>File actions</strong> and choose{" "}
+        <strong>Export all images</strong>: each diagram, chart and picture
+        becomes its own file, together in one zip. Pictures keep the format they
+        have. The desktop app saves into a folder you choose, and its command
+        line does the same with{" "}
+        <code>filemark export images plan.md --out pictures</code>.
+      </p>
       <Note tone="info" title="Currency vs. math">
         A lone <code>$</code> is treated as plain text (so “$150k” renders
         normally) — use <code>$$…$$</code> for inline/block math.

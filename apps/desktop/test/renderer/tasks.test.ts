@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterTasks, sortTasks, type Task } from "@filemark/tasks";
+import { FILTER_WORDS, filterProblems, filterTasks, sortTasks, type Task } from "@filemark/tasks";
 import { readTasks } from "@/app/taskIndex";
 import { FILTER_TABS, TASK_SORT } from "@/app/taskViews";
 import { findTasks, tasksIn, type TaskSource } from "../../src/main/tasks";
@@ -80,5 +80,40 @@ describe("filemark tasks and the task panel", () => {
   it("refuses a filter or sort it can't read", () => {
     expect(() => findTasks(read, { filter: "owner=" })).toThrow(/can't be read/);
     expect(() => findTasks(read, { sort: "colour:asc" })).toThrow(/Can't sort by "colour"/);
+  });
+});
+
+describe("a filter or sort with a word that is not known", () => {
+  const wrong: [string, RegExp][] = [
+    ["is:bogusword", /There is no "is:bogusword".*open, done, overdue/],
+    ["is:open AND is:urgent", /There is no "is:urgent"/],
+    ["is:stale", /not built yet/],
+    ["has:nothing", /There is no "has:nothing".*due, start/],
+    ["assignee=alice", /There is no field "assignee"\. Fields: status, priority, owner/],
+    ["status=doing", /There is no status "doing"\. Statuses: todo, wip/],
+    ["priority=high", /!high in a task is p0\. Priorities, highest first: p0, p1, p2, p3/],
+    ["owner=@alice", /Write owner=alice, without the @/],
+    ["due<someday", /"someday" is not a date/],
+    ["estimate>long", /"long" is not an estimate.*30m, 2h, 3d or 1w/],
+    ["is:open AND (", /can't be read/],
+  ];
+  for (const [filter, says] of wrong) it(`refuses "${filter}" on the command line`, () => expect(() => findTasks(read, { filter })).toThrow(says));
+
+  it("refuses a sort it can't do", () => {
+    expect(() => findTasks(read, { sort: "size:asc" })).toThrow(/Can't sort by "size"\. Use: status, priority, due/);
+    expect(() => findTasks(read, { sort: "due:up" })).toThrow(/Can't sort due by "up"/);
+    expect(() => findTasks(read, { sort: "" })).toThrow(/The sort is empty/);
+  });
+
+  it("still draws in the panel and in documents as before", () => {
+    // An unknown word fits nothing, and a filter that can't be read is no filter.
+    const all = panel("");
+    expect(panel("is:bogusword")).toEqual([]);
+    expect(panel("is:open AND (")).toEqual(all);
+  });
+
+  it("knows every word it lists, and what the guides use", () => {
+    const good = [...FILTER_WORDS.is.map((w) => `is:${w}`), ...FILTER_WORDS.has.flatMap((w) => [`has:${w}`, `missing:${w}`]), ...FILTER_WORDS.status.map((w) => `status=${w}`), ...FILTER_WORDS.priority.map((w) => `priority<=${w}`), "NOT status in (done, cancelled)", 'due<="+7d"', "due<eow", "due=2026-05", "x-team=red", "estimate>3600", "", ...FILTER_TABS.map((t) => t.filter)];
+    for (const filter of good) expect(filterProblems(filter), filter).toEqual([]);
   });
 });

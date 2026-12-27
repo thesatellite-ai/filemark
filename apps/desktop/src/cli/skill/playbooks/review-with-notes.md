@@ -2,29 +2,35 @@
 
 **Intent:** "read my notes on the plan and answer them", "what did I comment on PLAN.md", "what changed in the spec since my last read", "compare the revisions".
 
-Notes are comments the user leaves on lines of the file the project's window shows. They live only in that window: they are gone when it closes or shows another file. So never open another file in that window while the user reviews, and never close it.
+Notes are comments the user leaves on lines of the file the project's window shows. They are kept with the project, not in the file, and are still there after the window closes. To ask for a review yourself, see [ask-for-review](ask-for-review.md) (`filemark skills get ask-for-review`).
 
 ## Read and answer the notes
 
-1. **See which file the window shows.**
+1. **See which file the window shows**, when the user did not name it.
 
    ```bash
    filemark view show --project Site --json
    ```
 
-   `data.path` is the file with the notes. If it fails with `not_open`, the window is closed and there are no notes to read: tell the user.
+   `data.path` is the file. When it fails with `not_open`, ask for the file name: notes can be read with the window closed.
 
 2. **Read the notes.**
 
    ```bash
-   filemark note list docs/PLAN.md --json
+   filemark review notes docs/PLAN.md --json
    ```
 
-   Each note has `number`, `line` and `lineEnd` (numbers, or null), `heading` (the section it is in), `quote` (the text it is about) and `text` (what the user wrote). If the window shows another file, the command fails and says so; don't switch files to read them.
+   Each note has `id`, `line` and `lineEnd` (numbers, or null when the text it was about is gone), `heading` (the section it is in), `quote` (the text it is about), `text` (what the user wrote), `resolved` and `replies`. Skip the resolved ones.
 
 3. **Act on them.** A note is the user's comment to you, not a command for Filemark. Change the document yourself, on disk or with `filemark file write FILE`; the window shows the new text on its own.
 
-4. **Answer in the chat**, one short line per note, by its number and line. When the user wants the answer next to the text, add a note of your own:
+4. **Answer at the note**, and in the chat with one short line per note. `--resolve` marks it as dealt with; leave that out when you have a question.
+
+   ```bash
+   filemark review reply n-1a2b3c "Moved to the first step" --resolve
+   ```
+
+   To point at another line, add a note of your own while the window shows the file:
 
    ```bash
    filemark note add docs/PLAN.md --line 42 "Done: the build order now starts with the parser."

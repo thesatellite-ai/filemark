@@ -1,5 +1,8 @@
+import { MIN_PANE_SHARE } from "../../../shared/contract";
 import { didYouMean } from "../../../shared/nearest";
 import type { CoreWindowRequest, EntryChoices, PaletteEntry, RunResult, SideAnswer } from "../../../shared/requests/core";
+import { GUIDE_NAMES, guidePlace } from "../../../shared/guideNames";
+import { guideOf } from "../../../shared/guides";
 import { watchAttempts, type AttemptWatch } from "../bridge";
 import { allCommands, commandById, titleOf, type Command } from "../commands";
 import { keysOf } from "../keys";
@@ -7,7 +10,7 @@ import type { Choice, Page } from "../palette";
 import { useLibrary } from "@/app/store";
 import { SETTINGS_SECTIONS } from "@/options/OptionsApp";
 import { fileId, saveSession } from "../library";
-import { closeOtherSide, focusSide, hiddenSide, moveToOtherSide, openBeside, setTogether, useSplit, viewOf } from "../split";
+import { closeOtherSide, focusSide, hiddenSide, moveToOtherSide, openBeside, setRatio, setTogether, useSplit, viewOf } from "../split";
 import { BROWSER_ONLY } from "../settingsSections";
 import { HELP_TOPICS, useWindow } from "../windowState";
 import { RequestError, type Handlers } from "./handlers";
@@ -68,6 +71,13 @@ export const coreRequests: Handlers<CoreWindowRequest> = {
         if (!split) throw new RequestError("invalid", noSplit);
         setTogether(action.on);
         break;
+      case "share":
+        if (!split) throw new RequestError("invalid", noSplit);
+        if (action.percent < MIN_PANE_SHARE * 100 || action.percent > 100 - MIN_PANE_SHARE * 100) {
+          throw new RequestError("invalid", `The left side can take ${MIN_PANE_SHARE * 100} to ${100 - MIN_PANE_SHARE * 100} percent, not ${action.percent}.`);
+        }
+        setRatio(action.percent / 100, false);
+        break;
       case "show":
         return sideAnswer();
     }
@@ -77,7 +87,14 @@ export const coreRequests: Handlers<CoreWindowRequest> = {
   show({ page, part }) {
     const { show } = useWindow.getState();
     if (page === "help") {
-      if (part !== undefined && !isOneOf(part, HELP_TOPICS)) throw new RequestError("not_found", `No help topic "${part}". Topics: ${HELP_TOPICS.join(", ")}.`);
+      // A guide by its name, or a heading in one: "github#add-from-a-link".
+      const guide = part === undefined || isOneOf(part, HELP_TOPICS) ? null : guidePlace(part);
+      if (guide) {
+        const headings = guideOf(guide.name).sections.map((s) => s.slug);
+        if (guide.heading && !headings.includes(guide.heading)) throw new RequestError("not_found", `The guide "${guide.name}" has no heading "${guide.heading}". Headings: ${headings.join(", ")}.`);
+        return show({ kind: "guide", ...guide });
+      }
+      if (part !== undefined && !isOneOf(part, HELP_TOPICS)) throw new RequestError("not_found", `No help topic or guide "${part}".${didYouMean(part, [...HELP_TOPICS, ...GUIDE_NAMES])} Topics: ${HELP_TOPICS.join(", ")}. Guides: ${GUIDE_NAMES.join(", ")}.`);
       return show({ kind: "help", ...(part !== undefined && { topic: part }) });
     }
     const sections = SETTINGS_SECTIONS.filter((s) => !BROWSER_ONLY.includes(s.id)).map((s) => s.id);
@@ -91,6 +108,21 @@ export const coreRequests: Handlers<CoreWindowRequest> = {
     if (Boolean(shown.starred) !== starred) await useLibrary.getState().toggleStar(id);
   },
   "recent.clear": () => useLibrary.getState().clearRecent(),
+  "folder.expand"({ folderId, dir, open }) {
+    const s = useLibrary.getState();
+    const sections = { ...s.sidebarSections };
+    const tree = { ...s.sidebarTreeCollapsed };
+    if (dir === "") sections[`folder:${folderId}`] = open;
+    else {
+      // Opened, so it can be seen: the folders around it too.
+      if (open) {
+        sections[`folder:${folderId}`] = true;
+        for (let at = dir.indexOf("/"); at !== -1; at = dir.indexOf("/", at + 1)) tree[dir.slice(0, at)] = false;
+      }
+      tree[dir] = !open;
+    }
+    s.setSidebarCollapseState(sections, tree);
+  },
   "folder.label": ({ folderId, label }) => useLibrary.getState().setFolderLabel(folderId, label),
 };
 

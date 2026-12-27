@@ -9,7 +9,7 @@ import { fileId, type FileAddress } from "../../../shared/contract";
 import { prettyKey, usLabel } from "../../../shared/features/keys";
 import type { EditCall, EditResult, EntryRef } from "../../../shared/requests/edit";
 import { attempt, bridge } from "../bridge";
-import { commandById } from "../commands";
+import { commandById, runCommand } from "../commands";
 import { compareWithSelected, editFile, selectForCompare } from "../editor/commands";
 import { openFolderSearch } from "../find/panel";
 import { keyLabel } from "../keys";
@@ -275,6 +275,10 @@ const allFiles = (on: TreeTarget[]) => on.length > 0 && on.every((t) => t.kind =
 const oneFolderOrNone = (on: TreeTarget[]) => on.length === 0 || (one(on) && on[0]!.kind === "folder");
 const anyInside = (on: TreeTarget[]) => on.length > 0 && on.every((t) => t.path !== "");
 const has = (id: string) => commandById(id) !== undefined;
+const runById = (id: string): void => {
+  const command = commandById(id);
+  if (command) runCommand(command);
+};
 
 /** The groups of the menu, in order, with a line between them. Each item at most once. */
 const GROUPS: Action[][] = [
@@ -306,6 +310,12 @@ const GROUPS: Action[][] = [
   ],
   [
     { id: "reveal", label: "Reveal in Finder", code: "Alt+Mod+KeyR", shows: () => true, run: (on, at) => void attempt(bridge.edit({ cmd: "reveal", entries: on.length ? on.map(refOf) : [refOfPlace(at)] })) },
+    {
+      id: "reveal-in-tree",
+      label: "Reveal in Explorer View",
+      shows: (on, _at, where) => where !== "tree" && allFiles(on) && one(on),
+      run: (on) => void useLibrary.getState().setActive(idOf(on[0]!)).then(() => runById("show-in-sidebar")),
+    },
     { id: "terminal", label: "Open in Terminal", shows: (on) => on.length <= 1, run: (on, at) => void attempt(bridge.edit({ cmd: "terminal", entry: on[0] ? refOf(on[0]) : refOfPlace(at) })) },
     { id: "share", label: "Share…", shows: (on) => allFiles(on), run: (on) => void attempt(bridge.edit({ cmd: "share", entries: on.map(refOf) })) },
   ],
@@ -416,7 +426,8 @@ function key(code: string, on: TreeTarget[], at: TreePlace): boolean {
     const anyRows = KEY_ONLY.includes(action) || action.id === "paste";
     if (!anyRows && on.length === 0) return false;
     if (!anyRows && !action.shows(on, at, "tree")) return true;
-    if (action.off?.(on, at)) return true;
+    // With no row to paste, ⌘V is the window's: it may hold a link to GitHub.
+    if (action.off?.(on, at)) return action.id !== "paste";
     action.run(on, at);
     return true;
   }

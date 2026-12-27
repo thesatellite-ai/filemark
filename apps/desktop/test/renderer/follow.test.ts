@@ -194,3 +194,30 @@ describe("files that are really gone", () => {
     expect(useLibrary.getState().files[id("dir/A.md")]?.missing).toBe(true);
   });
 });
+
+describe("a single file taken in by a whole folder added later", () => {
+  it("keeps its tab, pin, scroll and star, and stays in sight in the sidebar", () => {
+    const alone: FolderSnapshot = { ...snapshot([]), folder: { id: "one", path: "/notes/f1/dir/sub", label: "sub", source: { kind: "local" }, only: ["C.md"] }, files: [entry(f("C.md", "one"))] };
+    applySnapshots([snapshot(BEFORE), alone], { all: true });
+    useLibrary.setState((s) => ({
+      openTabs: [id("C.md", "one"), id("Doc.md")],
+      activeFileId: id("C.md", "one"),
+      files: { ...s.files, [id("C.md", "one")]: { ...s.files[id("C.md", "one")]!, starred: true } },
+      sidebarTreeCollapsed: { dir: true, "dir/sub": true },
+    }));
+    useGroups.setState({ pinned: [id("C.md", "one")], preview: null });
+    savedScroll.save(id("C.md", "one"), 77);
+    gone = [];
+    const to = place("dir/sub/C.md");
+    filesEdited({ changes: [{ op: "moved", from: { ...to, folderId: "one", relPath: "C.md" }, to }], undo: null, redo: null });
+    applySnapshots([snapshot(BEFORE)], { all: true });
+    const s = useLibrary.getState();
+    expect(s.openTabs).toEqual([id("dir/sub/C.md"), id("Doc.md")]);
+    expect(s.activeFileId).toBe(id("dir/sub/C.md"));
+    expect(s.files[id("dir/sub/C.md")]).toMatchObject({ starred: true });
+    expect(useGroups.getState().pinned).toEqual([id("dir/sub/C.md")]);
+    expect(savedScroll.load(id("dir/sub/C.md"))).toBe(77);
+    expect(s.sidebarTreeCollapsed).toMatchObject({ dir: false, "dir/sub": false });
+    expect(gone).toEqual([]);
+  });
+});

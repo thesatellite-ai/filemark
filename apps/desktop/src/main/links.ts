@@ -134,7 +134,7 @@ function notShown(answer: PathAnswer): string {
 }
 
 /** The project's documents and how links in them resolve, for the command line. */
-class ProjectReader {
+export class ProjectReader {
   private readonly answers = new Map<string, PathAnswer>();
   /** Heading ids of documents a link points into; null when not a document. */
   private readonly headings = new Map<string, Promise<Set<string> | null>>();

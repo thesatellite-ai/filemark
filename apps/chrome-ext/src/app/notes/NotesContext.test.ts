@@ -11,10 +11,10 @@
 import { createElement as h } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { NotesProvider, useNotes } from "./NotesContext";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { noteFileMoved, NotesProvider, useNotes } from "./NotesContext";
 import { HIGHLIGHT_NAME, BODY_SELECTOR } from "./constants";
-import type { NotesApi } from "./types";
+import type { Note, NotesApi, NotesStore } from "./types";
 
 // React 19 requires this flag for act() outside a test renderer.
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -114,5 +114,85 @@ describe("NotesContext — highlight clears when notes empty", () => {
     act(() => api.remove(first));
     // Still one note left → highlight stays.
     expect(highlights().has(HIGHLIGHT_NAME)).toBe(true);
+  });
+});
+
+/** What a host keeps, by file; replies and resolved marks are the store's own. */
+function fakeStore(start: Record<string, Note[]>) {
+  const files = new Map(Object.entries(start));
+  const listeners = new Set<() => void>();
+  let ids = 0;
+  const store: NotesStore = {
+    load: vi.fn(async (id: string) => structuredClone(files.get(id) ?? [])),
+    save: vi.fn(async (id: string, notes: readonly Note[]) => {
+      const old = files.get(id) ?? [];
+      files.set(id, notes.map((n) => ({ ...n, replies: old.find((o) => o.id === n.id)?.replies ?? [], resolved: old.find((o) => o.id === n.id)?.resolved ?? false })));
+    }),
+    resolve: vi.fn(async (id: string, on: boolean) => {
+      for (const list of files.values()) for (const n of list) if (n.id === id) n.resolved = on;
+    }),
+    subscribe: (l) => (listeners.add(l), () => listeners.delete(l)),
+    newId: () => `n-${++ids}`,
+  };
+  return { store, files, changed: () => listeners.forEach((l) => l()) };
+}
+const kept = (id: string, quote: string, more: Partial<Note> = {}): Note => ({ id, quote, heading: "Plan", line: "3", anchorIndex: 0, text: `about ${quote}`, replies: [], resolved: false, ...more });
+const show = (fileId: string, store: NotesStore) => act(async () => root.render(h(NotesProvider, { fileId, fileName: fileId, store, children: h(Capture) })));
+
+describe("NotesContext with a store", () => {
+  it("shows each file's kept notes, and keeps every change", async () => {
+    const { store, files } = fakeStore({ a: [kept("n-a", "alpha")], b: [kept("n-b", "beta")] });
+    await show("a", store);
+    expect(api.kept).toBe(true);
+    expect(api.notes.map((n) => n.id)).toEqual(["n-a"]);
+    await act(async () => api.update("n-a", "say more"));
+    let added = "";
+    await act(async () => {
+      added = api.add({ quote: "gamma", heading: "", line: "", anchorIndex: 0 });
+    });
+    expect(files.get("a")!.map((n) => [n.id, n.text])).toEqual([["n-a", "say more"], [added, ""]]);
+    await show("b", store);
+    expect(api.notes.map((n) => n.id)).toEqual(["n-b"]);
+    await show("a", store);
+    expect(api.notes.map((n) => n.id)).toEqual(["n-a", added]);
+  });
+
+  it("never wipes kept notes when one is added before they are read", async () => {
+    const { store, files } = fakeStore({ a: [kept("n-a", "alpha")] });
+    let release = () => {};
+    vi.mocked(store.load).mockImplementationOnce((id) => new Promise((done) => (release = () => done(structuredClone(files.get(id)!)))));
+    await show("a", store);
+    expect(api.ready()).toBe(false);
+    await act(async () => void api.add({ quote: "beta", heading: "", line: "", anchorIndex: 0 }));
+    expect(store.save).not.toHaveBeenCalled();
+    await act(async () => release());
+    expect(api.ready()).toBe(true);
+    expect(files.get("a")!.map((n) => n.quote)).toEqual(["alpha", "beta"]);
+  });
+
+  it("shows replies as they come; a resolved note has no highlight and can be opened again", async () => {
+    const { store, files, changed } = fakeStore({ a: [kept("n-a", "alpha")] });
+    await show("a", store);
+    files.get("a")![0]!.replies = [{ text: "Moved up", at: 1 }];
+    await act(async () => changed());
+    expect(api.buildExport()).toContain("Moved up");
+    expect(highlights().has(HIGHLIGHT_NAME)).toBe(true);
+    await act(async () => api.resolve("n-a", true));
+    expect(files.get("a")![0]!.resolved).toBe(true);
+    expect(highlights().has(HIGHLIGHT_NAME)).toBe(false);
+    expect(api.buildExport()).toContain("(resolved)");
+    await act(async () => api.resolve("n-a", false));
+    expect(highlights().has(HIGHLIGHT_NAME)).toBe(true);
+  });
+
+  it("keeps the notes in place when the shown file gets another name", async () => {
+    const { store, files } = fakeStore({ a: [kept("n-a", "alpha")] });
+    await show("a", store);
+    files.set("c", files.get("a")!);
+    noteFileMoved("a", "c");
+    await show("c", store);
+    expect(api.notes.map((n) => n.id)).toEqual(["n-a"]);
+    await act(async () => api.update("n-a", "still here"));
+    expect(files.get("c")![0]!.text).toBe("still here");
   });
 });

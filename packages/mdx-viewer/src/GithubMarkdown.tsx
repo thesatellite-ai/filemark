@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 // GitHub renders :shortcode: emoji in markdown, so keep gemoji. We do NOT
@@ -8,7 +8,7 @@ import remarkGemoji from "remark-gemoji";
 import rehypeRaw from "./rehypeRawWhenNeeded";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import rehypeSlug from "rehype-slug";
-import type { ViewerProps } from "@filemark/core";
+import { PictureSave, type ViewerProps } from "@filemark/core";
 import { remarkSourceLine } from "./remarkSourceLine";
 import { normalizeMathFences } from "./normalizeMath";
 import { extractFrontmatter } from "./frontmatterParse";
@@ -69,6 +69,7 @@ const SANITIZE_SCHEMA = {
  */
 export function GithubMarkdown(props: ViewerProps) {
   const { content, assets, onNavigate } = props;
+  const articleRef = useRef<HTMLElement>(null);
 
   // Strip frontmatter (same helper as MDXViewer, so both viewers agree on what
   // counts as frontmatter), then repair non-canonical block-math fences (see
@@ -140,7 +141,8 @@ export function GithubMarkdown(props: ViewerProps) {
 
   return (
     <div className="fv-github-root">
-      <article className="markdown-body">
+      <PictureSave within={articleRef} />
+      <article ref={articleRef} className="markdown-body">
         <ReactMarkdown
           // remarkSourceLine LAST so data-line reflects the final mdast (lets a
           // host sync scroll / jump-to-source in GitHub mode too).

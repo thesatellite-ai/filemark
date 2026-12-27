@@ -46,7 +46,8 @@
   font-weight: 500;
   vertical-align: middle;
 }
-[data-fm-fold-hidden] {
+/* While its images are saved, a document is drawn whole. */
+[data-fm-fold-hidden]:not([data-fv-draw-all] *) {
   display: none !important;
 }
 

@@ -57,6 +57,9 @@ export function buildMenu(state: AppState, windows: WindowManager): void {
           item(C.allProjects, () => windows.openStart({ raise: true })),
           separator,
           run(C.addFolder),
+          run(C.addFromGithub),
+          separator,
+          run(C.exportImages),
           separator,
           run(C.reopenTab),
           run(C.back),
@@ -89,7 +92,7 @@ export function buildMenu(state: AppState, windows: WindowManager): void {
         ],
       },
       windowMenu(),
-      { role: "help", submenu: [run(C.help), run(C.shortcuts), separator, run(C.website), run(C.issue)] },
+      { role: "help", submenu: [run(C.help), run(C.guides), run(C.shortcuts), separator, run(C.website), run(C.issue)] },
     ]),
   );
 }

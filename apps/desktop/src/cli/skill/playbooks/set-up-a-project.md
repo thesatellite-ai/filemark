@@ -24,7 +24,16 @@
 
    One file can be added without the rest of its folder: `filemark folder add ~/Downloads/brief.md --project Site`. `folder list --json` then shows that folder with `only`, the names it has in the project. `folder remove` with the file's path takes it out again.
 
-3. **Make one group per topic.** Each starts with the files you name. `--no-open` keeps the group that is shown now.
+3. **Docs that are on GitHub: give the link, don't clone.** A link to a repository, a folder (`/tree/`) or a file (`/blob/`), or `git@github.com:acme/guides.git`.
+
+   ```bash
+   filemark folder add https://github.com/acme/guides/tree/main/docs --project Site --json
+   filemark project add https://github.com/acme/guides --name Guides --no-open
+   ```
+
+   The command returns when the files are there, which can take a minute for a big repository. A folder's link gets only that folder. Private repositories work when the user is signed in with `gh` or git; when no account can read it, the message says which were tried. Never ask the user for a token: they run `gh auth login`.
+
+4. **Make one group per topic.** Each starts with the files you name. `--no-open` keeps the group that is shown now.
 
    ```bash
    filemark group add Design --file docs/DESIGN.md --file docs/ADR.md --no-open --project Site
@@ -35,7 +44,7 @@
 
    Names are 1 to 60 characters, unique in the project without regard to capitals. Default can't be renamed, removed or locked.
 
-4. **Lock a group whose tabs should not drift.** A locked group still lets the user open and close tabs, but it goes back to its saved tabs each time it is opened again. `group open --json` then has `savedTabsBack: true`: the changes made while it was shown are gone.
+5. **Lock a group whose tabs should not drift.** A locked group still lets the user open and close tabs, but it goes back to its saved tabs each time it is opened again. `group open --json` then has `savedTabsBack: true`: the changes made while it was shown are gone.
 
    ```bash
    filemark group lock Design --project Site
@@ -43,13 +52,27 @@
 
    To keep the present tabs of the shown locked group: `filemark group save --project Site` (`--json` answers `saved: true`).
 
-5. **Check the result.**
+6. **Check the result.**
 
    ```bash
    filemark group list Site --json
    ```
 
    Each group has its name, whether it is shown, whether it is locked, and its number of tabs.
+
+## Folders from GitHub
+
+```bash
+filemark github list Site --json
+filemark github update Site --json
+filemark github accounts --json
+filemark github use acme work
+```
+
+- They update when their project opens, at most every ten minutes. `github update` does it now. Read `state` of each: `updated`, `current`, `edited` (the user changed files, so nothing was touched), `fixed` (one commit) or `failed` (`message` says why; the files stay as they were).
+- The files are Filemark's own copy. Read them where `path` says, but don't edit them: a changed copy is not updated any more. To change such a document, work in a clone of your own.
+- An owner's repositories use the account that worked last time. `github use OWNER ACCOUNT` sets one for good; for one link, add `--account NAME` to `folder add`.
+- `filemark folder remove https://github.com/acme/guides/tree/main/docs --project Site` takes the folder out and deletes the copy, unless something in it was changed or another project uses it: then the answer says where it stays (`kept` with `--json`).
 
 ## Switching and tidying
 

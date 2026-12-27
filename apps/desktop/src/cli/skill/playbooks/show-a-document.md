@@ -128,6 +128,15 @@ filemark fold open docs/PLAN.md
 
 Name a section by its number in `fold list` or by its heading. Left out, all sections fold or unfold.
 
+## Save its diagrams as images
+
+```bash
+filemark export images docs/PLAN.md --out pictures --json
+filemark export images docs/PLAN.md --out pictures --format svg --only diagrams,charts
+```
+
+Every diagram, chart and picture of the file becomes its own file, named after its title or the heading above it. Use it to put a diagram in a message or to look at how it is drawn. The user's window does not change, and the file does not have to be in a project. `files` lists what was written; read `skipped` too: it says which image could not be saved and why, and the exit code is still 0. A name that is taken gets a number; `--replace` writes over it instead.
+
 ## Notes
 
 - `open` on a folder adds it as a project and opens its window.

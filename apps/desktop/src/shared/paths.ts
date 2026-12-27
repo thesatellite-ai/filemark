@@ -6,6 +6,8 @@ export const SOCKET_NAME = "filemark.sock";
 /** The app's log, next to the socket in the data folder. */
 export const LOG_NAME = "filemark.log";
 /** Start without taking focus from what the user is doing. */
+/** Started by a command that only draws something: no window, no Dock icon, and it ends by itself. */
+export const NO_WINDOWS_FLAG = "--no-windows";
 export const BACKGROUND_FLAG = "--background";
 
 /** For tests: set to 1, nothing ever appears on screen. */
@@ -23,7 +25,7 @@ export const OUTSIDE_FILE = "outside.jsonl";
 export const TEST_TRASH = "test-trash";
 /** In the home: notes on file changes in progress, settled at the next start (main/edit/journal.ts). */
 export const JOURNAL_DIR = "journal";
-export type OutsideAction = "clipboard" | "browser" | "finder" | "editor" | "full-screen" | "dev-tools" | "error-box" | "notice-box" | "paste" | "context-menu" | "on-screen" | "menu" | "trash" | "terminal" | "open-with" | "share" | PageDialog;
+export type OutsideAction = "clipboard" | "browser" | "finder" | "editor" | "full-screen" | "dev-tools" | "error-box" | "notice-box" | "paste" | "context-menu" | "on-screen" | "menu" | "trash" | "terminal" | "open-with" | "share" | "clipboard-image" | PageDialog;
 
 export function stateHome(env: NodeJS.ProcessEnv, home: string): string {
   return env.FILEMARK_HOME || join(home, "Library", "Application Support", "Filemark");

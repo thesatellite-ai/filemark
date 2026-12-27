@@ -17,12 +17,16 @@ import { keepPanesFilled, keepSideViews, openBeside } from "./split";
 import { trackTabUse } from "./TabSwitcher";
 import { watchUnread } from "./unread";
 import { commandById, runCommand } from "./commands";
+import { GithubJobs } from "./github/GithubJobs";
+import { listenForPastedLinks } from "./github/links";
+import { loadGithub, useGithub } from "./github/state";
 import { groupsChanged } from "./groups";
 import { createHost, settingChanged } from "./host";
 import { listenForKeys, loadKeyLabels } from "./keys";
 import { applySnapshots, collapseNewFolders, fileId, keepSessionSaved, prepareLibrary } from "./library";
 import { keepButtonTitles } from "./helpTips";
 import { tellWhatIsNew } from "./whatsNew";
+import { saveImagesHere } from "./images";
 import { handleLinks } from "./links";
 import { jumpOnItsWay } from "./jumps";
 import { filesChanged, searchResults } from "./find/panel";
@@ -39,6 +43,8 @@ import { answerRequest } from "./requests";
 import { useWindow } from "./windowState";
 import { startReading } from "./reading";
 import { setSystemKeys } from "./groupKeys";
+import { countNeeds, needsChanged } from "./review/needs";
+import { reviewChanged } from "./review/state";
 import { loadSettingsFile, settingsFileChanged } from "./settingsFile";
 
 function onEvent(event: WindowEvent): void {
@@ -88,6 +94,18 @@ function onEvent(event: WindowEvent): void {
       settingsFileChanged(event.check);
       editorSettingsFileChanged();
       break;
+    case "github":
+      useGithub.setState(event.state);
+      break;
+    case "message":
+      useWindow.getState().notify(event.text);
+      break;
+    case "review-changed":
+      reviewChanged();
+      break;
+    case "needs-changed":
+      needsChanged(event.count);
+      break;
     case "request":
       void answerRequest(event.id, event.request);
       break;
@@ -105,6 +123,7 @@ function Root() {
       {inProject && <TrashQuestion />}
       {inProject && <LinkUpdateQuestion />}
       {inProject && <SaveQuestion />}
+      {inProject && <GithubJobs />}
       <Notice />
     </ThemeProvider>
   );
@@ -138,13 +157,17 @@ async function start(): Promise<void> {
     await useLibrary.getState().hydrateTheme();
   }
   handleLinks();
+  saveImagesHere();
   await loadKeyLabels();
   listenForKeys();
   keepButtonTitles();
   void tellWhatIsNew(version);
+  void countNeeds();
   await loadSettingsFile();
   // Events wait in the main process until someone listens.
   bridge.onEvent(onEvent);
+  listenForPastedLinks();
+  if (project) void loadGithub();
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <Root />

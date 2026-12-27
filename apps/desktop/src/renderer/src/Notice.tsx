@@ -7,7 +7,7 @@ export function Notice() {
   const dismiss = useWindow((s) => s.dismissNotice);
   if (notices.length === 0) return null;
   return (
-    <div className="fixed bottom-4 left-1/2 z-[60] flex max-w-[min(90vw,560px)] -translate-x-1/2 flex-col items-center gap-2">
+    <div data-notices className="fixed bottom-4 left-1/2 z-[60] flex max-w-[min(90vw,560px)] -translate-x-1/2 flex-col items-center gap-2">
       {notices.map((n) => (
         <div
           key={n.id}

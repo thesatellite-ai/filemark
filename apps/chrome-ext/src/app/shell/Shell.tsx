@@ -18,6 +18,7 @@ import { SidebarResizer } from "./SidebarResizer";
 import { Viewer } from "./Viewer";
 import { HostEditorPane } from "./HostEditorPane";
 import { DocumentGuard } from "./DocumentBoundary";
+import { ImageExportNote } from "./ImageExportNote";
 import { PartBoundary } from "./PartBoundary";
 import { endTabDrag, useTabDrag } from "./tabDrag";
 import { ShownDocument } from "./shownDocument";
@@ -246,7 +247,7 @@ export function Shell() {
       {hideChrome && titleBar && (
         <div className="h-7 shrink-0 [-webkit-app-region:drag]" aria-hidden />
       )}
-      <NotesProvider fileId={activeId} fileName={activeFileName}>
+      <NotesProvider fileId={activeId} fileName={activeFileName} store={getHost().notes}>
       <PublishApis />
       <div className="relative flex min-h-0 flex-1">
         {sidebarOpen && !sidebarDrawerClosed && !hideChrome && !readingMode && (
@@ -290,6 +291,7 @@ export function Shell() {
               )}
             </Pane>
           </div>
+          <ImageExportNote />
           {fullscreen && (
             <Button
               variant="ghost"

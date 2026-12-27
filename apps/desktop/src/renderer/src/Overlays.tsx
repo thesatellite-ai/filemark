@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { PartBoundary } from "@/app/shell/PartBoundary";
 import { CommandPalette } from "./CommandPalette";
+import { AddFromGithub } from "./github/AddFromGithub";
 import { NewProject } from "./NewProject";
 import { useWindow } from "./windowState";
 
@@ -19,7 +20,13 @@ export function Overlays() {
     case "new-project":
       return (
         <Layer title="New project" className="block p-0 sm:max-w-md">
-          <NewProject />
+          <NewProject key={overlay.link} link={overlay.link} />
+        </Layer>
+      );
+    case "github":
+      return (
+        <Layer title="Add from GitHub" className="block p-0 sm:max-w-md">
+          <AddFromGithub key={overlay.link} link={overlay.link} />
         </Layer>
       );
     default:

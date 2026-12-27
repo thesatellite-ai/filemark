@@ -101,7 +101,8 @@ function Viewers(): React.ReactElement {
         schemas, and jump to a table by name. SQL covers PostgreSQL, MySQL,
         SQLite, ClickHouse, and more; Prisma and DBML render the same canvas. If
         a file can't be parsed into a diagram, it falls back to highlighted
-        source so you still see something useful.
+        source so you still see something useful. <strong>Export</strong> saves
+        the whole diagram as PNG or SVG.
       </p>
       <Figure
         src="schema.png"

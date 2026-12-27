@@ -1,5 +1,7 @@
 import type { FileAddress, FileEntry, Project, WindowRequest } from "../../shared/contract";
 import type { AppState } from "../state";
+import type { Github } from "../github";
+import type { GithubFolderInfo } from "../../shared/requests/github";
 import type { AppWindow, WindowManager } from "../windows";
 
 /** A project as every command prints it. */
@@ -7,7 +9,7 @@ export interface ProjectDescription {
   id: string;
   name: string;
   open: boolean;
-  folders: { path: string; label: string; missing: boolean; only?: string[] }[];
+  folders: { path: string; label: string; missing: boolean; only?: string[]; github?: Pick<GithubFolderInfo, "repo" | "ref" | "refKind" | "dir" | "url" | "updatedAt" | "problem"> }[];
   lastOpenedAt: number | null;
 }
 
@@ -15,6 +17,8 @@ export interface ProjectDescription {
 export interface CommandContext {
   state: AppState;
   windows: WindowManager;
+  /** Folders from GitHub. */
+  github: Github;
   /** By id, name or path. Throws a UserError when there is none, or several. */
   find(key: string): Project;
   /** The project and address of a file, looked for only in `within` when given.
@@ -33,12 +37,17 @@ export interface CommandContext {
    * long. Never opens a window by itself.
    */
   ask(project: Project, request: WindowRequest): Promise<unknown>;
-  /** The files Filemark shows in a project, with their full paths. */
-  files(project: Project): Promise<{ entry: FileEntry; path: string }[]>;
+  /** The files Filemark shows in a project, with their full paths, as they are
+   *  on the disk now. "as-listed": as the open window has them, for what runs
+   *  by itself or at every key press; the window follows the disk anyway. */
+  files(project: Project, as?: "on-disk" | "as-listed"): Promise<{ entry: FileEntry; path: string }[]>;
+  /** For an error: the path is not there, but a project has that name. Null otherwise. */
+  namedProject(path: string): string | null;
   describe(project: Project): ProjectDescription;
 }
 
 /** One handler per command of an area. */
 export type Handlers<R extends { cmd: string }> = {
-  [K in R["cmd"]]: (request: Extract<R, { cmd: K }>, context: CommandContext) => unknown;
+  /** `signal`: the person who asked is gone (Ctrl+C); a long command stops. */
+  [K in R["cmd"]]: (request: Extract<R, { cmd: K }>, context: CommandContext, signal?: AbortSignal) => unknown;
 };

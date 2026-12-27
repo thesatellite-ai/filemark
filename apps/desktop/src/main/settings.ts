@@ -18,6 +18,7 @@ import { fixedKeysOn, prettyKey, usLabel, type FixedKeyUse } from "../shared/fea
 import { menuItemOnKey } from "../shared/menuCommands";
 import { DESKTOP_SHORTCUT_TEXT, rowOfKey } from "../shared/shortcutText";
 import { UserError } from "./errors";
+import { GITHUB, isAccount, isHost, isOwner, readNames, readPairs, writePairs } from "../shared/githubLink";
 
 /**
  * Every value of the Settings page and the theme popover, by a dotted name.
@@ -43,7 +44,11 @@ export type SettingKind =
   | { type: "number"; min: number; max: number; step: number }
   | { type: "on-off" }
   /** A key such as "Mod+Shift+KeyF", or "off". */
-  | { type: "key" };
+  | { type: "key" }
+  /** Owner to account, kept as one text ("acme=work, garden=home"); an object in the file. */
+  | { type: "accounts" }
+  /** Names of hosts, kept as one text ("a.example, b.example"); a list in the file. */
+  | { type: "hosts" };
 
 export interface SettingSpec {
   name: string;
@@ -130,6 +135,18 @@ function editorValue(name: string, key: EditorKey, summary: string, kind: Settin
     fields: [`editor.${key}`],
     read: (s) => s.settings.editor[key],
     write: (s, v) => void (s.settings = { ...s.settings, editor: { ...s.settings.editor, [key]: v } }),
+  };
+}
+
+function githubValue(name: string, key: keyof Settings["github"], summary: string, kind: SettingKind): SettingSpec {
+  return {
+    name,
+    summary,
+    kind,
+    part: "settings",
+    fields: [`github.${key}`],
+    read: (s) => s.settings.github[key],
+    write: (s, v) => void (s.settings = { ...s.settings, github: { ...s.settings.github, [key]: v } }),
   };
 }
 
@@ -257,6 +274,9 @@ export const SETTINGS: SettingSpec[] = [
   editorValue("editor.tab-size", "tabSize", "Spaces a tab is wide, when the file does not show its own.", { type: "number", ...EDITOR_RANGES.tabSize }),
   editorValue("editor.auto-save", "autoSave", "Save by itself: off, after a pause in typing, or when you leave the file.", { type: "choice", choices: AUTO_SAVE, about: { off: "Save only with ⌘S.", pause: "Save after a pause in typing.", leave: "Save when you leave the file or the window." } }),
   editorValue("editor.auto-save-delay", "autoSaveMs", "The pause before auto save, in milliseconds.", { type: "number", ...EDITOR_RANGES.autoSaveMs }),
+  githubValue("github.auto-update", "autoUpdate", "Bring folders from GitHub up to date when their project opens. A copy you changed is never touched.", ON_OFF),
+  githubValue("github.accounts", "accounts", "Which gh account reads the repositories of an owner. An owner not named here: Filemark tries your accounts and remembers the one that works. Names only, never a token.", { type: "accounts" }),
+  githubValue("github.hosts", "hosts", "GitHub Enterprise hosts whose links may be used, next to github.com.", { type: "hosts" }),
   {
     name: "shortcuts.all",
     summary: "All keyboard shortcuts below. Off turns every one off.",
@@ -299,6 +319,9 @@ function onStep(value: number, kind: { min: number; step: number }): boolean {
   return Math.abs(steps - Math.round(steps)) < 1e-6;
 }
 
+export const ACCOUNTS_SHAPE = "OWNER=ACCOUNT, more than one with commas between (acme=work, garden=home), or none";
+export const HOSTS_SHAPE = "host names with commas between (git.example.com), or none";
+
 export function parseValue(spec: SettingSpec, text: string): SettingValue {
   const word = text.trim();
   const fallback = spec.read(defaults());
@@ -324,6 +347,20 @@ export function parseValue(spec: SettingSpec, text: string): SettingValue {
     }
     case "key":
       return word.toLowerCase() === "off" ? "off" : parseKey(spec, word);
+    case "accounts": {
+      if (word.toLowerCase() === "none") return "";
+      const parts = readNames(word);
+      const good = parts.every((part) => {
+        const [owner, account, ...more] = part.split("=").map((s) => s.trim());
+        return more.length === 0 && isOwner(owner ?? "") && isAccount(account ?? "");
+      });
+      return good ? writePairs(readPairs(word)) : wrong(ACCOUNTS_SHAPE);
+    }
+    case "hosts": {
+      if (word.toLowerCase() === "none") return "";
+      const hosts = [...new Set(readNames(word.toLowerCase()))].filter((h) => h !== GITHUB).sort();
+      return hosts.every((h) => isHost(h) && h.includes(".")) ? hosts.join(", ") : wrong(HOSTS_SHAPE);
+    }
   }
 }
 

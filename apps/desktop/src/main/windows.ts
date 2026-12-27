@@ -1,6 +1,6 @@
 import { app, BrowserWindow, nativeTheme, screen, type WebContents } from "electron";
 import { join } from "node:path";
-import { fileId, type CliResponse, type FileChange, type FolderSnapshot, type Project, type WindowEvent, type WindowRequest } from "../shared/contract";
+import { fileId, type CliResponse, type FileAddress, type FileChange, type FileEntry, type FolderSnapshot, type Project, type WindowEvent, type WindowRequest } from "../shared/contract";
 import type { WindowAction } from "../shared/menuCommands";
 import { EVENT_CHANNEL, HEADLESS_ARG } from "./channels";
 import { folderView } from "./edit/view";
@@ -9,6 +9,7 @@ import { guardNavigation } from "./navigation";
 import { log } from "./log";
 import { PageLoad } from "./pageLoad";
 import { guardPageClipboard, headless, recordContextMenus, setFullScreen, toggleDevTools } from "./screen";
+import { acting } from "./ui/acting";
 import type { AppState } from "./state";
 import { WindowRequests } from "./windowRequests";
 import { reopenShown } from "./tabGroups";
@@ -19,12 +20,27 @@ const DEFAULT_SIZE = { width: 1280, height: 860 };
 const START_SIZE = { width: 900, height: 640 };
 const MIN_SIZE = { minWidth: 480, minHeight: 320 };
 
+/** Room for wide diagrams: they are drawn as wide as the page lets them. */
+const DRAWING_SIZE = { width: 1600, height: 1000 };
+
+/** A window nobody sees that shows one file, to save its images. */
+export interface Drawing {
+  project: Project;
+  file: FileAddress;
+  entry: FileEntry;
+  /** Where its images go. */
+  dir: string;
+  replace: boolean;
+}
+
 /** One open window. `projectId` is null for the start window. */
 export class AppWindow {
   readonly watchers = new Map<string, FolderWatcher>();
   readonly page: PageLoad;
   /** The project was removed; whatever the closing page still wants to save is moot. */
   projectRemoved = false;
+  /** Set for a window that is never shown; see Drawing. */
+  drawing: Drawing | null = null;
   /** The page holds text that is not saved; main keeps a copy of it. */
   private unsaved = false;
   /** The page answered the Save question, or has nothing to ask: the next close goes through. */
@@ -55,8 +71,8 @@ export class AppWindow {
 
   /** Asks the page and waits for its answer. A page that is still loading is
    *  asked once it listens. */
-  request(request: WindowRequest): Promise<CliResponse> {
-    return this.requests.ask(request);
+  request(request: WindowRequest, timeoutMs?: number): Promise<CliResponse> {
+    return this.requests.ask(request, timeoutMs);
   }
 
   /** The page runs and answers events. */
@@ -150,9 +166,16 @@ export class WindowManager {
   /** Holding the windows here is what keeps them alive. */
   private readonly byProject = new Map<string, AppWindow>();
   private start: AppWindow | null = null;
+  /** Windows nobody sees. Not in `all()`: nothing is sent to them and they are no project's window. */
+  private readonly drawings = new Set<AppWindow>();
+  /** A drawing window is gone. */
+  onDrawn: () => void = () => {};
   private quitting = false;
   /** Told of every change on disk in an open project (the search panel's All projects). */
   readonly fileListeners = new Set<(projectId: string, changes: FileChange[]) => void>();
+
+  /** Called when a project gets a window, not when its window comes to the front. */
+  onOpened: (project: Project) => void = () => {};
 
   constructor(private readonly state: AppState) {}
 
@@ -170,7 +193,24 @@ export class WindowManager {
   }
 
   forContents(contents: WebContents): AppWindow | undefined {
-    return this.all().find((w) => !w.browser.isDestroyed() && w.browser.webContents === contents);
+    return [...this.all(), ...this.drawings].find((w) => !w.browser.isDestroyed() && w.browser.webContents === contents);
+  }
+
+  get isDrawing(): boolean {
+    return this.drawings.size > 0;
+  }
+
+  /** Shows a file in a window nobody sees, for as long as `use` takes. */
+  async draw<T>(drawing: Drawing, use: (win: AppWindow) => Promise<T>): Promise<T> {
+    const win = this.create(null, DRAWING_SIZE, false, drawing);
+    this.drawings.add(win);
+    try {
+      return await use(win);
+    } finally {
+      this.drawings.delete(win);
+      if (!win.browser.isDestroyed()) win.browser.destroy();
+      this.onDrawn();
+    }
   }
 
   focused(): AppWindow | undefined {
@@ -234,6 +274,7 @@ export class WindowManager {
     this.state.setOpenIds([...this.byProject.keys()]);
     this.projectsChanged();
     this.closeStart();
+    this.onOpened(project);
     return win;
   }
 
@@ -346,7 +387,8 @@ export class WindowManager {
     }
   }
 
-  private create(projectId: string | null, bounds: Partial<Electron.Rectangle>, raised: boolean): AppWindow {
+  private create(projectId: string | null, bounds: Partial<Electron.Rectangle>, raised: boolean, drawing: Drawing | null = null): AppWindow {
+    const unseen = headless || drawing !== null;
     const browser = new BrowserWindow({
       ...bounds,
       ...MIN_SIZE,
@@ -362,22 +404,29 @@ export class WindowManager {
         sandbox: true,
         webviewTag: false,
         // Draws without a window on screen, so screenshots still work.
-        offscreen: headless,
+        offscreen: unseen,
+        // Unseen, but its charts and maps still have to be drawn in full.
+        backgroundThrottling: drawing === null,
         // Hidden: the preload replaces the page's dialogs (see answerPageDialogs),
         // and any frame it can't reach gets none at all.
-        disableDialogs: headless,
+        disableDialogs: unseen,
         // Hidden: no spelling or correction bubbles, which are windows of their own.
-        spellcheck: !headless,
+        spellcheck: !unseen,
         additionalArguments: headless ? [HEADLESS_ARG] : [],
       },
     });
+    // Opened by `filemark ui`: it stays behind the app the person is in.
+    const quietly = acting() !== undefined;
     const win: AppWindow = new AppWindow(browser, projectId, (change) => changeZoom(this.state, this.all(), win, change));
     const contents = browser.webContents;
-    prepareZoom(this.state, win);
+    win.drawing = drawing;
+    // Images come out the same whatever the zoom of the user's windows is.
+    if (drawing) contents.setZoomMode("isolated");
+    else prepareZoom(this.state, win);
 
     browser.once("ready-to-show", () => {
-      if (raised) raise(browser);
-      else if (!headless) browser.showInactive();
+      if (raised && !quietly) raise(browser);
+      else if (!unseen) browser.showInactive();
     });
     // The title is the project's, not the page's.
     browser.on("page-title-updated", (event) => event.preventDefault());
@@ -389,7 +438,7 @@ export class WindowManager {
     contents.on("console-message", (details) => {
       if (details.level === "error") log("error", `page: ${details.message}`);
     });
-    guardNavigation(contents, () => (projectId ? this.state.project(projectId) : undefined));
+    guardNavigation(contents, () => drawing?.project ?? (projectId ? this.state.project(projectId) : undefined));
     guardPageClipboard(contents);
     recordContextMenus(contents);
     win.page.load();
@@ -399,6 +448,7 @@ export class WindowManager {
 
 function raise(browser: BrowserWindow): void {
   if (headless) return;
+  if (acting()) return;
   if (browser.isMinimized()) browser.restore();
   browser.show();
   browser.focus();

@@ -6,6 +6,7 @@ import {
   FileCode2,
   FolderOpen,
   GitBranch,
+  Images,
   MoreHorizontal,
   Share2,
   Sparkles,
@@ -13,6 +14,8 @@ import {
 import { useState, type ReactNode } from "react";
 import { getHost } from "../host";
 import { useLibrary, type LibraryFile } from "../store";
+import { getImageSaver } from "@filemark/core";
+import { exportShownImages } from "../imageExport";
 import { openInPlayground, type ShareResult } from "../playground";
 import {
   Popover,
@@ -34,6 +37,7 @@ const FAILED_NOTE_MS = 2500;
  *
  * Actions:
  *  - Toggle rendered ↔ raw view
+ *  - Export all images (diagrams, charts, pictures) as PNG or SVG
  *  - Copy file path / URL
  *  - Open in VS Code / Cursor / Windsurf (requires file:// source)
  *  - Reveal in Finder (requires file:// source; opens parent dir in new tab)
@@ -145,6 +149,24 @@ export function FileActions({ file }: { file: LibraryFile }) {
               ? "Exit GitHub preview"
               : "GitHub preview"}
           </ActionRow>
+        )}
+
+        {viewMode !== "raw" && getImageSaver() && (
+          <>
+            <Separator className={MENU_SEPARATOR} />
+            {(["png", "svg"] as const).map((format) => (
+              <ActionRow
+                key={format}
+                icon={<Images className="size-4" />}
+                onClick={() => {
+                  close();
+                  void exportShownImages(format);
+                }}
+              >
+                Export all images ({format.toUpperCase()})
+              </ActionRow>
+            ))}
+          </>
         )}
 
         <Separator className={MENU_SEPARATOR} />

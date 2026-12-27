@@ -4,18 +4,19 @@ import { app, session } from "electron";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "node:net";
-import { BACKGROUND_FLAG, JOURNAL_DIR, LOG_NAME, SOCKET_NAME, stateHome } from "../shared/paths";
+import { BACKGROUND_FLAG, JOURNAL_DIR, LOG_NAME, NO_WINDOWS_FLAG, SOCKET_NAME, stateHome } from "../shared/paths";
 import { MOVED_KEY } from "../shared/shelfKeys";
 import { startCliServer } from "./cliServer";
 import { Commands, openPath } from "./commands";
 import { UserError } from "./errors";
-import { clearUndone } from "./edit/actions";
+import { clearUndone, foldIn } from "./edit/actions";
 import { settle, useJournal } from "./edit/journal";
 import { registerIpc } from "./ipc";
 import { log, setLogPath } from "./log";
 import { buildMenu } from "./menu";
+import { startReview } from "./review";
 import { registerScheme, serveRenderer } from "./rendererProtocol";
-import { answerPageDialogs, headless, hideAppIfHeadless, showError, showNotice } from "./screen";
+import { answerPageDialogs, headless, hideAppIfHeadless, showError, showInDock, showNotice } from "./screen";
 import { guardScreen } from "./screenGuard";
 import { stateNotes } from "./stateFile";
 import { AppState } from "./state";
@@ -39,6 +40,8 @@ else run();
 
 function run(): void {
   const inBackground = process.argv.includes(BACKGROUND_FLAG);
+  /** Started only to draw something for a command: no window until someone wants one. */
+  let unseen = process.argv.includes(NO_WINDOWS_FLAG);
   /** Folders dropped on the dock icon before the app was ready. */
   const early: string[] = [];
   let openFromSystem = (path: string): void => void early.push(path);
@@ -66,6 +69,12 @@ function run(): void {
     if (!settings.ok) log("warn", `${settings.path} can't be read; the settings it last had are in use until it is fixed`, JSON.stringify(settings.errors));
     const windows = new WindowManager(state);
     const commands = new Commands(state, windows);
+    commands.github.clean();
+    windows.onOpened = (project) => commands.github.opened(project);
+    const review = startReview(commands);
+
+    // An earlier build could list a file twice: by itself and in a whole folder added later.
+    for (const project of state.projects) await foldIn(commands, project).catch((err: unknown) => log("error", `Files of ${project.name} listed twice could not be put together`, err));
 
     const attempt = (work: () => Promise<void>): void => {
       work().catch((err: unknown) => {
@@ -76,10 +85,12 @@ function run(): void {
 
     serveRenderer();
     allowOnlyHarmlessPermissions();
-    registerIpc(state, windows, commands);
+    registerIpc(state, windows, commands, review);
     state.onProjectsChanged = () => {
       buildMenu(state, windows);
       windows.projectsChanged();
+      // A folder that is new in a project has to be looked at too.
+      for (const project of state.projects) if (windows.isOpen(project.id)) review.opened(project);
     };
     state.onProjectsChanged();
 
@@ -87,30 +98,52 @@ function run(): void {
       for (const id of state.openIds) windows.openProject(state.project(id)!, { raise });
       if (windows.all().length === 0) windows.openStart({ raise });
     };
-    if (early.length === 0) showSomething(!inBackground);
+    /** From here on it is like any other start: the projects that were open come back. */
+    const wake = (raise: boolean): void => {
+      if (!unseen) return;
+      unseen = false;
+      showInDock(true);
+      showSomething(raise);
+    };
+    if (early.length > 0 && unseen) {
+      unseen = false;
+      showInDock(true);
+    }
+    if (unseen) endWhenDrawn(windows, () => unseen);
+    else if (early.length === 0) showSomething(!inBackground);
     else for (const id of state.openIds) windows.openProject(state.project(id)!, { raise: false });
     // After the windows, so the files they read are in it too.
     if (stateNotes.length) showNotice("Some saved Filemark data could not be read", stateNotes.join("\n\n"));
-    openFromSystem = (path) => attempt(() => openPath(commands, path, true));
+    openFromSystem = (path) => {
+      wake(false);
+      attempt(() => openPath(commands, path, true));
+    };
     early.splice(0).forEach(openFromSystem);
 
     let server: Server | null = null;
     try {
-      server = await startCliServer(join(home, SOCKET_NAME), commands);
+      server = await startCliServer(join(home, SOCKET_NAME), commands, ({ wakes }) => {
+        if (wakes) wake(false);
+      });
     } catch (err) {
       log("error", "The filemark command can't reach the app", err);
       showError("Filemark", `The filemark command won't work until this is fixed:\n${String(err)}`);
     }
 
     app.on("activate", (_event, hasVisibleWindows) => {
-      if (!hasVisibleWindows && windows.all().length === 0) windows.openStart({ raise: true });
+      if (unseen) wake(true);
+      else if (!hasVisibleWindows && windows.all().length === 0) windows.openStart({ raise: true });
     });
     app.on("second-instance", (_event, argv) => {
-      if (!argv.includes(BACKGROUND_FLAG)) showSomething(true);
+      if (argv.includes(BACKGROUND_FLAG)) return;
+      if (unseen) wake(true);
+      else showSomething(true);
     });
     app.on("before-quit", () => windows.beginQuit());
     app.on("will-quit", () => {
       server?.close();
+      commands.github.close();
+      review.close();
       state.flush();
       state.close();
     });
@@ -122,6 +155,26 @@ function run(): void {
 
   // Like other Mac apps, stay in the dock with no window open.
   app.on("window-all-closed", () => {});
+}
+
+/** The command that started it may ask this long after the start, and another this long after its answer. */
+const FIRST_ASK_MS = 60_000;
+const NEXT_ASK_MS = 3000;
+
+/** An app started without windows ends when nothing is left to draw. */
+function endWhenDrawn(windows: WindowManager, unseen: () => boolean): void {
+  showInDock(false);
+  let timer: NodeJS.Timeout | undefined;
+  const endIn = (ms: number): void => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!unseen()) return;
+      if (windows.isDrawing) return endIn(ms);
+      app.quit();
+    }, ms);
+  };
+  windows.onDrawn = () => endIn(NEXT_ASK_MS);
+  endIn(FIRST_ASK_MS);
 }
 
 function allowOnlyHarmlessPermissions(): void {

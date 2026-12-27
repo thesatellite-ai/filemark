@@ -23,12 +23,14 @@ import { Shell } from "../app/shell/Shell";
 import { setInjectMode } from "../app/urlSync";
 import { recordWebRecent } from "../app/webRecents";
 import { arm, takeFrozen } from "../app/renderGuard";
+import { setInjectedSaver } from "./injectSaver";
 import { shouldRun, type SiteRule } from "@/lib/siteRules";
 import type { LibraryFile } from "../app/store";
 
 // Mark inject mode globally so useUrlSync skips writing ?file=<id> to the
 // host page's URL — the tab URL belongs to the host site.
 setInjectMode(true);
+setInjectedSaver();
 
 // CSS — Vite's ?inline returns the compiled CSS as a string; we inject it
 // via a <style> tag in the page's <head>. Required because content-script

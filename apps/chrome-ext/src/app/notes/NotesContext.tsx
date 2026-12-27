@@ -32,9 +32,11 @@
 //
 // Full write-up + the bug history that shaped this: docsi/NOTES_FEATURE.md.
 //
-// NON-GOALS (by design): no persistence — notes live only in memory for the
-// current view and are cleared on file switch / reload. No .md sidecar, no
-// source injection, no note types/priority.
+// NON-GOALS (by design): no persistence of its own — without a `store` from the
+// host, notes live only in memory for the current view and are cleared on file
+// switch / reload. With one (NotesStore), the host keeps them, and each note can
+// have replies and a resolved mark. No .md sidecar, no source injection, no note
+// types/priority.
 //
 // THE HIGHLIGHT TRICK (why this file looks the way it does):
 // Highlighting uses the CSS Custom Highlight API. Crucially we do NOT store a
@@ -79,7 +81,8 @@ function formatNote(n: Note, index: number): string[] {
   const quote = n.quote.replace(/\s+/g, " ").trim();
   return [
     `[${index + 1}] ${ref}"${quote}"`,
-    `    → ${n.text.trim() || "(no instruction)"}`,
+    `    → ${n.text.trim() || "(no instruction)"}${n.resolved ? " (resolved)" : ""}`,
+    ...(n.replies ?? []).map((r) => `    ↳ ${r.text.trim()}`),
   ];
 }
 
@@ -94,13 +97,17 @@ export function noteFileMoved(from: string, to: string): void {
   renamed.set(to, from);
 }
 
-export function NotesProvider({ fileId, fileName, children }: NotesProviderProps) {
+export function NotesProvider({ fileId, fileName, store, children }: NotesProviderProps) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const fileNameRef = useRef(fileName);
   fileNameRef.current = fileName;
   const notesRef = useRef(notes);
   notesRef.current = notes;
+  // With a store: the file whose kept notes are here. Nothing is saved before
+  // they are, so a slow load can't wipe them.
+  const loadedFor = useRef<string | null>(null);
+  const saving = useRef(0);
   // Freshly-resolved ranges per note id, rebuilt from the DOM.
   const rangeMap = useRef(new Map<string, Range>());
 
@@ -115,7 +122,7 @@ export function NotesProvider({ fileId, fileName, children }: NotesProviderProps
         const r = resolveRange(body, n.quote, n.anchorIndex);
         if (r) {
           map.set(n.id, r);
-          ranges.push(r);
+          if (!n.resolved) ranges.push(r);
         }
       }
     }
@@ -156,37 +163,90 @@ export function NotesProvider({ fileId, fileName, children }: NotesProviderProps
   // Per-view: clear notes + highlight when the active file changes, but not
   // when the same file only got a new name.
   const shownId = useRef(fileId);
+
+  /** Reads the kept notes. Notes made here meanwhile stay, after them. */
+  const load = useCallback(async () => {
+    const id = shownId.current;
+    if (!store || id === null) return;
+    const kept = await store.load(id).catch(() => null);
+    // Another file by now, or a change of ours is on its way: it tells again.
+    if (!kept || shownId.current !== id || saving.current > 0) return;
+    const first = loadedFor.current !== id;
+    const here = first ? notesRef.current.filter((n) => !kept.some((k) => k.id === n.id)) : [];
+    const next = [...kept, ...here];
+    loadedFor.current = id;
+    if (JSON.stringify(next) !== JSON.stringify(notesRef.current)) {
+      notesRef.current = next;
+      setNotes(next);
+    }
+    if (here.length) void store.save(id, next).catch(() => undefined);
+  }, [store]);
+
+  /** Every change of the reader's goes through here, so it is kept. */
+  const change = useCallback(
+    (to: (notes: Note[]) => Note[], send?: () => Promise<void>) => {
+      const next = to(notesRef.current);
+      notesRef.current = next;
+      setNotes(next);
+      const id = shownId.current;
+      if (!store || id === null || loadedFor.current !== id) return;
+      saving.current++;
+      void (send ? send() : store.save(id, next))
+        .catch(() => undefined)
+        .then(() => {
+          saving.current--;
+          // Replies that came in between.
+          if (saving.current === 0) void load();
+        });
+    },
+    [store, load],
+  );
+
+  useEffect(() => store?.subscribe(() => void load()), [store, load]);
+
   useEffect(() => {
     const was = shownId.current;
     shownId.current = fileId;
     const from = fileId === null ? undefined : renamed.get(fileId);
     if (fileId !== null) renamed.delete(fileId);
-    if (from !== undefined && from === was) return;
+    if (from !== undefined && from === was) {
+      if (loadedFor.current === was) loadedFor.current = fileId;
+      return;
+    }
+    loadedFor.current = null;
+    notesRef.current = [];
     setNotes([]);
     rangeMap.current = new Map();
     if (hasHighlights()) {
       CSS.highlights.delete(HIGHLIGHT_NAME);
       CSS.highlights.delete(ACTIVE_HIGHLIGHT_NAME);
     }
-  }, [fileId]);
+    void load();
+  }, [fileId, load]);
+
+  const ready: NotesApi["ready"] = useCallback(() => !store || loadedFor.current === shownId.current, [store]);
 
   const add: NotesApi["add"] = useCallback(({ quote, heading, line, anchorIndex }) => {
-    const id = nextId();
-    setNotes((prev) => [...prev, { id, quote, heading, line, anchorIndex, text: "" }]);
+    const id = store?.newId() ?? nextId();
+    change((prev) => [...prev, { id, quote, heading, line, anchorIndex, text: "" }]);
     return id;
-  }, []);
+  }, [store, change]);
 
   const update: NotesApi["update"] = useCallback((id, text) => {
-    setNotes((prev) => prev.map((n) => (n.id === id ? { ...n, text } : n)));
-  }, []);
+    change((prev) => prev.map((n) => (n.id === id ? { ...n, text } : n)));
+  }, [change]);
 
   const remove: NotesApi["remove"] = useCallback((id) => {
-    setNotes((prev) => prev.filter((n) => n.id !== id));
-  }, []);
+    change((prev) => prev.filter((n) => n.id !== id));
+  }, [change]);
 
   const clear: NotesApi["clear"] = useCallback(() => {
-    setNotes([]);
-  }, []);
+    change(() => []);
+  }, [change]);
+
+  const resolve: NotesApi["resolve"] = useCallback((id, on) => {
+    if (store) change((prev) => prev.map((n) => (n.id === id ? { ...n, resolved: on } : n)), () => store.resolve(id, on));
+  }, [store, change]);
 
   const flash = useCallback((range: Range) => {
     if (!hasHighlights()) return;
@@ -219,6 +279,7 @@ export function NotesProvider({ fileId, fileName, children }: NotesProviderProps
       let hitId: string | null = null;
       let hitRange: Range | null = null;
       for (const [id, range] of rangeMap.current) {
+        if (notesRef.current.find((n) => n.id === id)?.resolved) continue; // no highlight to hit
         try {
           if (range.isPointInRange(node, offset)) {
             hitId = id;
@@ -265,6 +326,9 @@ export function NotesProvider({ fileId, fileName, children }: NotesProviderProps
     () => ({
       notes,
       activeId,
+      kept: store !== undefined,
+      ready,
+      resolve,
       locateAt,
       add,
       update,
@@ -274,7 +338,7 @@ export function NotesProvider({ fileId, fileName, children }: NotesProviderProps
       buildExport,
       buildOne,
     }),
-    [notes, activeId, locateAt, add, update, remove, clear, scrollTo, buildExport, buildOne],
+    [notes, activeId, store, ready, resolve, locateAt, add, update, remove, clear, scrollTo, buildExport, buildOne],
   );
 
   return <NotesContext.Provider value={api}>{children}</NotesContext.Provider>;

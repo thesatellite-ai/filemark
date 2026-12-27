@@ -41,6 +41,8 @@ export interface ChartRenderContext<Shape = unknown> {
    * `<ResponsiveContainer height={ctx.height}>`.
    */
   height: number | string;
+  /** False while the chart is being saved as an image: no growing bars. */
+  animate: boolean;
   /** Lazy-loaded recharts module, passed down via RechartsProvider. */
   recharts: typeof import("recharts");
   palette: PaletteResolver;

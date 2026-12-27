@@ -32,6 +32,8 @@ function otherValue(name: string): SettingValue {
   if (kind.type === "choice") return kind.choices.find((c) => c !== fallback)!;
   if (kind.type === "number") return kind.max;
   if (kind.type === "on-off") return !fallback;
+  if (kind.type === "accounts") return "acme=work, git.example.com/team=home";
+  if (kind.type === "hosts") return "git.example.com";
   return "Mod+Alt+Shift+KeyQ";
 }
 
@@ -134,7 +136,7 @@ function schemaProblems(schema: { properties: Record<string, Record<string, unkn
       continue;
     }
     const type = p.type as string | undefined;
-    if (type === "number" ? typeof v !== "number" : type && typeof v !== type) out.push(`${name}: not a ${type}`);
+    if (type && (Array.isArray(v) ? "array" : typeof v) !== type) out.push(`${name}: not a ${type}`);
     if (Array.isArray(p.enum) && !p.enum.includes(v)) out.push(`${name}: not one of the values`);
     if (typeof p.minimum === "number" && typeof v === "number" && v < p.minimum) out.push(`${name}: below ${p.minimum}`);
     if (typeof p.maximum === "number" && typeof v === "number" && v > p.maximum) out.push(`${name}: above ${p.maximum}`);

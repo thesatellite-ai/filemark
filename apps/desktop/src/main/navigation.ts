@@ -4,6 +4,7 @@ import { isRenderable } from "./fileRules";
 import { log } from "./log";
 import { foldersContaining } from "./match";
 import { openOutside } from "./screen";
+import { fromPage } from "./ui/acting";
 import { APP_URL } from "./rendererProtocol";
 
 const WEB = new Set(["http:", "https:", "mailto:"]);
@@ -24,7 +25,7 @@ export function isWebUrl(url: string): boolean {
  *  kinds we know. */
 export function guardNavigation(contents: WebContents, project: () => Project | undefined): void {
   const follow = (raw: string): void => {
-    if (isWebUrl(raw) || isEditorLink(raw, project())) void openOutside(raw);
+    if (isWebUrl(raw) || isEditorLink(raw, project())) void fromPage(contents, () => openOutside(raw));
     else log("warn", `Blocked a link of an unknown kind: ${raw.slice(0, LOGGED_LINK_CHARS)}`);
   };
   contents.on("will-navigate", (event) => {

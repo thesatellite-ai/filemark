@@ -3,6 +3,7 @@ import { registerChartType } from "../core/registry";
 import { transformScatter } from "./shared/transforms";
 import { validateCategorical } from "./shared/validators";
 import { CustomTooltip } from "./shared/CustomTooltip";
+import { xAxisTitle } from "./shared/xAxisTitle";
 
 type ScatterShape = Array<{
   name: string;
@@ -36,17 +37,7 @@ export const scatterRenderer: ChartRenderer<ScatterShape> = {
             stroke="currentColor"
             tick={{ fill: "currentColor", fontSize: 11, opacity: 0.7 }}
             tickFormatter={(v) => formatter.format(v, { kind: "auto" })}
-            label={
-              data.xLabel
-                ? {
-                    value: data.xLabel,
-                    position: "insideBottom",
-                    offset: -4,
-                    fill: "currentColor",
-                    fontSize: 11,
-                  }
-                : undefined
-            }
+            {...xAxisTitle(data.xLabel)}
           />
           <R.YAxis
             type="number"

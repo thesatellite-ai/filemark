@@ -64,6 +64,8 @@ export const PLAINTEXT = "text";
 
 let highlighterPromise: Promise<HighlighterCore> | null = null;
 const loaded = new Set<string>();
+/** Grammars that have tokenized something, so their main rules are compiled. */
+const used = new Set<string>();
 
 function getHighlighter(): Promise<HighlighterCore> {
   highlighterPromise ??= createHighlighterCore({
@@ -97,18 +99,28 @@ export async function ensureLang(lang: string): Promise<string> {
  * Load everything a block needs, then hand back a SYNCHRONOUS tokenize thunk.
  * Split in two so the worker can announce "start" between the async load and
  * the (possibly unbounded) sync tokenize.
+ *
+ * Rules are compiled the first time they are needed, which makes a grammar's
+ * first block about 100 times slower than the next. One word compiles the main
+ * rules here, before "start"; its time says how slow the rest will be on this
+ * machine right now.
  */
 export async function prepare(
   lang: string,
   theme: ShikiTheme,
-): Promise<(code: string) => string> {
+): Promise<{ tokenize: (code: string) => string; firstUseMs?: number }> {
   const hl = await getHighlighter();
   const resolved = await ensureLang(lang);
-  return (code) => {
+  const tokenize = (code: string): string => {
     try {
       return hl.codeToHtml(code, { lang: resolved, theme });
     } catch {
       return hl.codeToHtml(code, { lang: PLAINTEXT, theme });
     }
   };
+  if (used.has(resolved)) return { tokenize };
+  used.add(resolved);
+  const before = performance.now();
+  tokenize("x");
+  return { tokenize, firstUseMs: performance.now() - before };
 }

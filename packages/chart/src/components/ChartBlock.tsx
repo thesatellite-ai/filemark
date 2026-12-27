@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AssetResolver } from "@filemark/core";
+import { visualProps, type AssetResolver, type VisualState } from "@filemark/core";
 import type { ChartOptions } from "../types";
 import { ChartFromText } from "./ChartFromText";
 
@@ -64,16 +64,17 @@ export function ChartBlock({
     };
   }, [src, assets, source]);
 
+  const marks = (now: VisualState) => visualProps({ kind: "chart", state: now, title: options.title, name: "chart" });
   if (state.kind === "loading") {
     return (
-      <div className="not-prose my-4 rounded-md border border-border/60 bg-card px-3 py-2 text-xs italic text-muted-foreground">
+      <div {...marks("loading")} className="not-prose my-4 rounded-md border border-border/60 bg-card px-3 py-2 text-xs italic text-muted-foreground">
         loading {src}…
       </div>
     );
   }
   if (state.kind === "error") {
     return (
-      <div className="not-prose my-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+      <div {...marks("error")} className="not-prose my-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
         <div className="font-semibold text-amber-600 dark:text-amber-400">
           Chart — can&apos;t load {src ?? "data"}
         </div>

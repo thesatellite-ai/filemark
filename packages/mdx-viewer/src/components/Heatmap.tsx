@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { collectText } from "../collectText";
 import { explainError, loadText } from "../DataBlock";
-import type { AssetResolver } from "@filemark/core";
+import { visualProps, type AssetResolver } from "@filemark/core";
+import { HoverSave } from "./HoverSave";
 
 /**
  * Heatmap — GitHub-style activity grid (53 weeks × 7 days).
@@ -24,6 +25,7 @@ import type { AssetResolver } from "@filemark/core";
 export function Heatmap(
   props: Record<string, unknown> & { children?: ReactNode; assets?: AssetResolver }
 ) {
+  const box = useRef<HTMLElement>(null);
   const src = asString(props.src);
   const dateKey = asString(props.date) || "date";
   const valueKey = asString(props.value) || "value";
@@ -61,14 +63,14 @@ export function Heatmap(
 
   if (error) {
     return (
-      <div className="bg-muted/30 my-4 rounded-md border p-4 text-sm text-rose-600">
+      <div {...visualProps({ kind: "chart", state: "error", title, name: "heatmap" })} className="bg-muted/30 my-4 rounded-md border p-4 text-sm text-rose-600">
         <strong>Heatmap</strong> — {error}
       </div>
     );
   }
   if (!inline && src && !loaded) {
     return (
-      <div className="bg-muted/30 my-4 rounded-md border p-4 text-sm italic">
+      <div {...visualProps({ kind: "chart", state: "loading", title, name: "heatmap" })} className="bg-muted/30 my-4 rounded-md border p-4 text-sm italic">
         <strong>Heatmap</strong> — loading {src}…
       </div>
     );
@@ -99,7 +101,12 @@ export function Heatmap(
   const max = Math.max(1, ...rows.map((r) => r.value));
 
   return (
-    <figure className="fv-heatmap bg-card my-6 overflow-hidden rounded-lg border p-4">
+    <figure
+      ref={box}
+      {...visualProps({ kind: "chart", state: "ready", title, name: "heatmap" })}
+      className="group/visual relative fv-heatmap bg-card my-6 overflow-hidden rounded-lg border p-4"
+    >
+      <HoverSave of={box} />
       {title && (
         <figcaption className="text-foreground mb-2 text-[13px] font-semibold">
           {title} <span className="text-muted-foreground font-normal">· {year}</span>

@@ -15,8 +15,9 @@ import type { HelpTopic } from "./windowState";
 /** "tips" is an old name of features; it has no section of its own. */
 export type Section = Exclude<HelpTopic, "tips">;
 
-/** The sections in the order they show, also while searching: features first, then keys, then the terminal. */
+/** The sections in the order the full page shows them. */
 export const TOPICS: { id: Section; title: string }[] = [
+  { id: "guides", title: "Guides" },
   { id: "features", title: "Features" },
   { id: "shortcuts", title: "Shortcuts" },
   { id: "cli", title: "Command line" },
@@ -24,6 +25,9 @@ export const TOPICS: { id: Section; title: string }[] = [
   { id: "new", title: "What is new" },
   { id: "about", title: "About" },
 ];
+
+/** While searching: features first, then the guides, the keys and the terminal. */
+export const SEARCH_TOPICS: typeof TOPICS = (["features", "guides"] as Section[]).flatMap((id) => TOPICS.filter((t) => t.id === id)).concat(TOPICS.filter((t) => t.id !== "features" && t.id !== "guides"));
 
 /** A command's keys as shown now, and whether Settings changed or turned them off. */
 export interface ShownKeys {

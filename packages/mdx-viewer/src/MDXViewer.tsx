@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { tocIndentLevels, TOC_INDENT_STEP_PX } from "./toc";
-import { drawLazyBlocks, FIND_OPEN_ATTR, LAZY_ATTR, SCROLL_CLAIM_EVENT, useKept } from "@filemark/core";
+import { drawLazyBlocks, FIND_OPEN_ATTR, LAZY_ATTR, PictureSave, SCROLL_CLAIM_EVENT, useKept } from "@filemark/core";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -659,6 +659,7 @@ export function MDXViewer(props: ViewerProps) {
 
   return (
     <div className="fv-mdx-root">
+      <PictureSave within={rootRef} />
       <article ref={rootRef} className="fv-mdx-body" {...(lazy && { [LAZY_ATTR]: "", [FIND_OPEN_ATTR]: "" })}>
         <Frontmatter data={frontData as Record<string, unknown>} />
         <MDXComponentsProvider value={components as never}>

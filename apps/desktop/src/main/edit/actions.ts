@@ -4,16 +4,21 @@ import { lstat, mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileId, type FileAddress, type Project, type ProjectFolder } from "../../shared/contract";
 import { holds } from "../../shared/onlyFiles";
-import { rekey, type AddressMove } from "../../shared/rekey";
+import { rekey, rekeyText, type AddressMove } from "../../shared/rekey";
 import type { DiskVersion, EditResult, EntryChange, EntryKind, EntryPlace, EntryRef, SaveAnswer, TextForEdit, UnsavedText } from "../../shared/requests/edit";
 import { KEPT_FOLDERS_KEY, READ_KEY } from "../../shared/shelfKeys";
 import { isReadState } from "../../shared/unread";
 import type { CommandContext } from "../commands/handlers";
 import { UserError } from "../errors";
+import { changedHere, movedFiles, savedHere } from "../review/changes";
+import { writtenBy } from "../review/writer";
+import { shownAs } from "../files";
+import { realPath } from "../match";
 import { moveToTrash } from "../screen";
 import { StateFile } from "../stateFile";
 import { copyEntry, createFolder, decodeText, encodeText, exists, freeCopyName, isEmptyFolder, makeFolders, moveEntry, placeNewFile, taken, versionOf, writeOver } from "./disk";
 import { noteOwnMove, noteOwnWrite } from "./ownWrites";
+import { showsAll } from "./view";
 import { checkName, child, entryOf, type Place, placeOf, requireEntry } from "./places";
 
 /**
@@ -162,17 +167,8 @@ async function finish(c: CommandContext, acting: Project | null, changes: EntryC
   for (const project of projects) {
     const local = changes.flatMap((ch) => inProject(c, project, ch));
     const moves: AddressMove[] = local.flatMap((ch) => (ch.op === "moved" ? [{ from: ch.from, to: ch.to, folder: ch.to.kind === "folder" }] : []));
-    if (moves.length) {
-      const session = c.state.session(project.id);
-      session.value = rekey(session.value, moves);
-      session.save();
-      const shelf = c.state.shelf(project.id);
-      shelf.value = rekey(shelf.value, moves);
-      shelf.save();
-      const unsaved = unsavedOf(c, project.id);
-      unsaved.value = rekey(unsaved.value, moves);
-      unsaved.saveNow();
-    }
+    if (moves.length) moveKept(c, project, moves);
+    changedHere(c, project, local);
     const made = local.flatMap((ch) => (ch.op !== "trashed" && ch.to.kind === "folder" ? [fileId(ch.to)] : []));
     if (made.length) keepFolders(c, project, made);
     const win = c.windows.forProject(project.id);
@@ -187,6 +183,96 @@ async function finish(c: CommandContext, acting: Project | null, changes: EntryC
   dropOldNames(c, changes);
   for (const project of listed) await c.windows.projectChanged(project);
   return { changes, ...labels(acting?.id ?? null) };
+}
+
+/** Everything a project keeps under these addresses goes to the new ones. */
+function moveKept(c: CommandContext, project: Project, moves: AddressMove[]): void {
+  const session = c.state.session(project.id);
+  session.value = rekey(session.value, moves);
+  session.save();
+  const shelf = c.state.shelf(project.id);
+  shelf.value = rekey(shelf.value, moves);
+  shelf.save();
+  const unsaved = unsavedOf(c, project.id);
+  unsaved.value = rekey(unsaved.value, moves);
+  unsaved.saveNow();
+  movedFiles(c, project, moves);
+}
+
+/** Unsaved text or anything else kept under both addresses: moving one onto the
+ *  other would lose what the other has. Stars and read marks are no loss. */
+function bothKept(c: CommandContext, project: Project, move: AddressMove): boolean {
+  const unsaved = unsavedOf(c, project.id).value;
+  const shelf = c.state.shelf(project.id).value;
+  const filled = (key: string): boolean => {
+    const value = shelf[key];
+    return Array.isArray(value) ? value.length > 0 : typeof value === "object" && value !== null ? Object.keys(value).length > 0 : value !== undefined && value !== null;
+  };
+  const clash = (value: object, isFilled: (key: string) => boolean): boolean =>
+    Object.keys(value).some((key) => {
+      const now = rekeyText(key, [move]);
+      return now !== key && isFilled(key) && isFilled(now);
+    });
+  const { notes } = c.state.review(project.id).value;
+  return clash(unsaved, (key) => !!unsaved[key]) || clash(shelf, filled) || clash(notes, (key) => !!notes[key]?.length);
+}
+
+/**
+ * A file that was added by itself and that a whole folder of the project now
+ * shows too would be listed twice. It leaves its own entry, and what is kept
+ * about it (tabs, groups, unsaved text, notes) goes on at the folder's address.
+ * One the folder does not show stays. A folder made in a limited folder does
+ * the same, also when it is itself what was added whole.
+ */
+export async function foldIn(c: CommandContext, project: Project): Promise<void> {
+  const whole = project.folders.filter((f) => !f.only).sort((a, b) => b.path.length - a.path.length);
+  const all = showsAll(c.state, project.id);
+  const moves: AddressMove[] = [];
+  for (const folder of project.folders) {
+    for (const relPath of folder.only ?? []) {
+      const from = { folderId: folder.id, relPath };
+      const found = await shownBy(whole, join(folder.path, relPath), all);
+      const move = found && { from, to: found.at, folder: found.kind === "folder" };
+      if (move && !bothKept(c, project, move)) moves.push(move);
+    }
+  }
+  if (moves.length === 0) return;
+
+  const changes = moves.map((m): EntryChange => {
+    const path = join(project.folders.find((f) => f.id === m.from.folderId)!.path, m.from.relPath);
+    const kind: EntryKind = m.folder ? "folder" : "file";
+    return { op: "moved", from: { ...m.from, path, kind }, to: { ...m.to, path, kind } };
+  });
+  moveKept(c, project, moves);
+  // One that is a folder of the project itself now needs no mark to be shown while empty.
+  const shelf = c.state.shelf(project.id);
+  const kept = shelf.value[KEPT_FOLDERS_KEY];
+  if (Array.isArray(kept)) shelf.value[KEPT_FOLDERS_KEY] = kept.filter((id) => !project.folders.some((f) => id === `${f.id}:`));
+  // It may have been open at both addresses.
+  const { value: session } = c.state.session(project.id);
+  for (const o of [session, ...session.groups]) for (const tabs of [o, o.split?.other]) if (tabs) tabs.tabs = tabs.tabs.filter((t, i) => tabs.tabs.findIndex((u) => fileId(u) === fileId(t)) === i);
+  c.windows.forProject(project.id)?.send({ type: "files-edited", result: { changes, ...labels(project.id) } });
+
+  for (const folder of [...project.folders]) {
+    const left = folder.only?.filter((rel) => !moves.some((m) => m.from.folderId === folder.id && m.from.relPath === rel));
+    if (left?.length === 0) c.state.removeFolder(project, folder.id);
+    else if (left && left.length < folder.only!.length) c.state.setOnly(folder, left);
+  }
+  await c.windows.projectChanged(project);
+}
+
+/** Where one of these whole folders shows what is at the path; null when none does. */
+export async function shownBy(folders: ProjectFolder[], path: string, all: boolean): Promise<{ at: FileAddress; kind: EntryKind } | null> {
+  // The folder's real place first: it has the letters as the disk writes them.
+  const real = join(realPath(dirname(path)), basename(path));
+  for (const folder of folders) {
+    if (realPath(folder.path) === real || folder.path === path) return { at: { folderId: folder.id, relPath: "" }, kind: "folder" };
+    for (const rel of [relIn({ ...folder, path: realPath(folder.path) }, real), relIn(folder, path)]) {
+      const kind = rel && (await shownAs(folder, rel, all));
+      if (rel && kind) return { at: { folderId: folder.id, relPath: rel }, kind };
+    }
+  }
+  return null;
 }
 
 /** Where a path is after a move, or null when the move doesn't touch it. */
@@ -536,17 +622,19 @@ export async function saveText(c: CommandContext, project: Project | null, ref: 
     await makeFolders(dirname(place.path), place.folder.path);
     await placeNewFile(place.path, encodeText(text, { bom: false, eol: "\n", mixed: false }));
     const written = await stat(place.path);
-    await wrote(c, place, written.size, written.mtimeMs);
+    await wrote(c, place, null, text, written.size, written.mtimeMs);
     await finish(c, place.project, [{ op: "created", to: entryOf(place) }], null);
     return { kind: "saved", file: entryOf(place), version: versionOf(await readFile(place.path), written.mtimeMs) };
   }
   requireEntry(c, place);
+  const was = await diskText(place);
   const keep = join(c.state.home, "save-backup", `${Date.now()}-${basename(place.path)}`);
   const result = await writeOver(place.path, version, text, keep);
   if ("conflict" in result) {
     return { kind: "conflict", file: entryOf(place), disk: result.conflict ? textOf(result.conflict.bytes, result.conflict.version) : null };
   }
-  await wrote(c, place, result.written.size, result.written.mtimeMs);
+  // writeOver has checked that the disk still had the version typed on, so `was` counts when it was that.
+  await wrote(c, place, was?.version.hash === version.hash ? was.text : null, text, result.written.size, result.written.mtimeMs);
   return { kind: "saved", file: entryOf(place), version: result.written };
 }
 
@@ -583,9 +671,13 @@ function textOf(bytes: Buffer, version: DiskVersion): { text: string; version: D
 }
 
 /** Our own save: not unread, and the watcher's report of it does not reload the text. */
-async function wrote(c: CommandContext, place: Place, size: number, mtimeMs: number): Promise<void> {
-  noteOwnWrite(place.path, size, mtimeMs);
+async function wrote(c: CommandContext, place: Place, was: string | null, text: string, size: number, mtimeMs: number): Promise<void> {
+  const writer = writtenBy();
+  // An open editor takes over what the command line or a reject wrote, like any change from outside.
+  if (!writer) noteOwnWrite(place.path, size, mtimeMs);
   for (const { project, address } of addressesOf(c, place.path)) {
+    savedHere(c, project, address, was, text, size, mtimeMs);
+    if (writer === "outside") continue;
     const shelf = c.state.shelf(project.id);
     const read = shelf.value[READ_KEY];
     const state = isReadState(read) ? read : { since: Date.now(), read: {} };

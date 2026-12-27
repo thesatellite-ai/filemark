@@ -6,8 +6,8 @@ import type { ArgSpec, CommandSpec, OptionSpec, Typed } from "../spec";
 import { FILE_ARG, NO_PROJECT, NOT_OPEN, PROJECT_ARG, PROJECT_OPTION } from "./core";
 import { linksUpdateText } from "./links";
 
-const ENTRY_ARG: ArgSpec = { name: "PATH", summary: "A file or folder inside a project folder." };
-const ENTRIES_ARG: ArgSpec = { name: "PATH", summary: "Files or folders inside project folders.", many: true };
+const ENTRY_ARG: ArgSpec = { name: "PATH", summary: "A file or folder inside a project folder, by its real path: a command that changes files takes no folder name of the sidebar (filemark files prints the paths)." };
+const ENTRIES_ARG: ArgSpec = { name: "PATH", summary: "Files or folders inside project folders, by their real paths (filemark files prints them).", many: true };
 const OUTSIDE = "The path is in no project: Filemark changes files only inside project folders.";
 const TAKEN = "Something is already at the new name: nothing is replaced.";
 const PROJECT_FOLDER = "A project folder itself can't be renamed, moved or deleted.";
@@ -33,7 +33,7 @@ function movedText(r: ChangesAnswer): string {
 
 const UPDATE_LINKS: OptionSpec = { summary: "Also change the links in other files that pointed at the old place, in the style they were written." };
 const LINKS_DETAIL =
-  "Links in other documents that led to the old place are listed, with the command that changes them; with --update-links they are changed at once. A document with unsaved text in a window is left alone and listed. Changed links are not part of file undo.";
+  "Links in other documents that led to the old place are not changed by themselves: they are listed, and links update FROM TO changes them. With --update-links they are changed at once. A document with unsaved text in a window is left alone and listed. Changed links are not part of file undo.";
 const MOVED = `${CHANGES} After a rename or move also links: {files: [{path, project, fixes: [{line, from, to}], skipped}], count, written}.`;
 
 const paths = (typed: Typed): string[] => typed.args.map(toPath);
@@ -77,7 +77,7 @@ export const editCommands: CommandSpec[] = [
   {
     name: "file rename",
     runs: "starts",
-    summary: "Give a file or folder a new name; open tabs, stars and notes follow it",
+    summary: "Give a file or folder a new name; open tabs, stars and notes follow it, links only with --update-links",
     args: [ENTRY_ARG, { name: "NAME", summary: "The new name only, without a folder. A change of capitals only works too." }],
     options: { "update-links": UPDATE_LINKS },
     details: [LINKS_DETAIL],
@@ -93,7 +93,7 @@ export const editCommands: CommandSpec[] = [
   {
     name: "file move",
     runs: "starts",
-    summary: "Move files or folders into a folder; open tabs, stars and notes follow",
+    summary: "Move files or folders into a folder; open tabs, stars and notes follow, links only with --update-links",
     args: [{ ...ENTRIES_ARG, summary: "Files or folders, then the folder they go into (last)." }],
     options: { "update-links": UPDATE_LINKS },
     details: [LINKS_DETAIL],

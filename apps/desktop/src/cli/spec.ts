@@ -44,6 +44,8 @@ export interface CommandSpec {
   options?: Record<string, OptionSpec>;
   /** What it needs from the app: see Runs. */
   runs: Runs;
+  /** Started for this command, Filemark shows no window and ends again by itself. */
+  withoutWindows?: true;
   /** Options that make a reading command show or change something, so it starts Filemark. */
   startsWith?: string[];
   /** More help, one line each. */
@@ -61,8 +63,12 @@ export interface CommandSpec {
   /** The command takes text on standard input: it goes into the request here,
    *  after parsing, so help and parsing never wait for input. */
   input?(request: CliRequest, text: string): CliRequest;
+  /** For a command that can take minutes: said on standard error before it starts. */
+  waiting?(request: CliRequest): string | undefined;
   /** Set when the command must not start the app: the answer when it is not running. */
   notRunning?(): unknown;
+  /** Set when the answer itself can mean "no": 1 when it does, like a failed check in a script. Left out: 0. */
+  exitCode?(data: never): number;
   /** The answer as text. */
   render(data: never): string;
 }

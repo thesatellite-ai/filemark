@@ -8,6 +8,7 @@ import { folderPaths, recentProjects, removeProject, renameProject } from "./pro
 import { StartPage } from "./pages";
 import { PaletteButton } from "./ProjectSwitcher";
 import { RenameInput } from "./RenameInput";
+import { NeedsButton } from "./review/NeedsPage";
 import { useWindow } from "./windowState";
 
 /** Above this many projects the list gets a filter field. */
@@ -29,6 +30,7 @@ export function StartWindow() {
   return (
     <div className="bg-background text-foreground flex h-full flex-col">
       <div className="flex h-11 shrink-0 items-center justify-end gap-1 px-3 [-webkit-app-region:drag] [&_button]:[-webkit-app-region:no-drag]">
+        <NeedsButton />
         <PaletteButton />
         <Button variant="ghost" size="sm" className="size-7 p-0" title="Help" aria-label="Help" onClick={() => show({ kind: "help" })}>
           <LifeBuoy className="size-4" />
@@ -44,7 +46,7 @@ export function StartWindow() {
             <div>
               <h1 className="text-[15px] font-semibold">Drop a folder to start reading</h1>
               <p className="text-muted-foreground mt-1 text-xs">
-                Each folder becomes a project with its own window and tabs. Your files are never changed.
+                Each folder becomes a project with its own window and tabs. Your files are never changed. You can also paste a link to GitHub.
               </p>
             </div>
             <div className="flex gap-2">
@@ -53,6 +55,9 @@ export function StartWindow() {
               </Button>
               <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => void attempt(bridge.pickFolder())}>
                 Open folder
+              </Button>
+              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => show({ kind: "new-project", link: "" })}>
+                From GitHub
               </Button>
             </div>
           </div>

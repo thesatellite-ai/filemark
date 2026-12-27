@@ -48,12 +48,14 @@ filemark tasks Site --filter is:overdue
 filemark tasks --file docs/TASKS.md --filter "owner=alice AND priority<=p1" --sort due:asc --json
 ```
 
-How a task line is written: the words go at the end of the line, after the text, as in `- [ ] Write the intro @alice !p1 ~2026-12-20 (site)`. Owner `@name`, priority `!p0` to `!p3` (`!high`, `!med`, `!low` are p0, p1, p2), due date `~YYYY-MM-DD` (also `~today`, `~+3d`), project `(name)`, tag `#name`.
+How a task line is written: the words go at the end of the line, after the text, as in `- [ ] Write the intro @alice !p1 ~2026-12-20 (site)`. Owner `@name`, priority `!p0` (the most urgent) to `!p3` (the least; `!high`, `!med`, `!low` are other names of p0, p1, p2), due date `~YYYY-MM-DD` (also `~today`, `~+3d`), project `(name)`, tag `#name`.
 A word like `due:2026-12-20` is not a due date: Filemark reads it as a link, and `due` stays null.
 
 The order is the task panel's: priority, then due date, then text. For the order in the files, add `--sort file,line`.
 
-Each task has `path`, `line`, `status` (todo, wip, done, blocked, question, cancelled), `text`, `priority`, `due`, `owners`, `tags`, `project` (the task's own `(project)` word, or null when it has none; not the Filemark project) and `id` (its `^id`, or one made from file, line and text). More filter words: `is:today`, `is:blocked`, `tag=area/work`, joined with `AND`, `OR`, `NOT`.
+Each task has `path`, `line`, `status` (todo, wip, done, blocked, question, cancelled), `text`, `priority`, `due`, `owners`, `tags`, `project` (the task's own `(project)` word, or null when it has none; not the Filemark project) and `id` (its `^id`, or one made from file, line and text). More filter words: `is:today`, `is:blocked`, `tag=area/work`, `status not in (done, cancelled)`, `due<=+3d`, `text:"two words"`, joined with `AND`, `OR`, `NOT`. `owner=alice` also finds a task that alice shares with others. A word that is not known is an error (exit code 1) that lists the ones that are; `filemark help tasks` has them all.
+
+**To finish a task**, edit its line in the file: `- [ ]` becomes `- [x]`. `filemark tasks` shows it as done the next time you run it. There is no command that ticks a task, and a tick the user makes in the window is kept by Filemark only: the file, and so `filemark tasks`, still has it open.
 
 ## What changed since the user read it
 

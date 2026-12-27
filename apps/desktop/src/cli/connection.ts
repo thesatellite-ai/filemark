@@ -4,8 +4,8 @@ import { connect, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { CliRequest, CliResponse } from "../shared/contract";
-import { BACKGROUND_FLAG, HEADLESS_ENV, LOG_NAME, SOCKET_NAME, stateHome } from "../shared/paths";
+import type { CliCall, CliResponse } from "../shared/contract";
+import { BACKGROUND_FLAG, HEADLESS_ENV, LOG_NAME, NO_WINDOWS_FLAG, SOCKET_NAME, stateHome } from "../shared/paths";
 
 const START_TIMEOUT_MS = 30_000;
 const START_CHECK_MS = 50;
@@ -25,7 +25,7 @@ function tryConnect(): Promise<Socket | null> {
   });
 }
 
-async function startApp(): Promise<Socket> {
+async function startApp(windows: boolean): Promise<Socket> {
   // …/Filemark.app/Contents/MacOS/Filemark -> …/Filemark.app
   const bundle = resolve(process.execPath, "../../..");
   if (!bundle.endsWith(".app") || !existsSync(join(bundle, "Contents/Resources/cli.cjs"))) {
@@ -36,7 +36,7 @@ async function startApp(): Promise<Socket> {
   const args = ["-n", "-g"];
   if (process.env.FILEMARK_HOME) args.push("--env", `FILEMARK_HOME=${home}`);
   if (process.env[HEADLESS_ENV]) args.push("--env", `${HEADLESS_ENV}=${process.env[HEADLESS_ENV]}`);
-  await promisify(execFile)("/usr/bin/open", [...args, bundle, "--args", BACKGROUND_FLAG], { env });
+  await promisify(execFile)("/usr/bin/open", [...args, bundle, "--args", BACKGROUND_FLAG, ...(windows ? [] : [NO_WINDOWS_FLAG])], { env });
   const deadline = Date.now() + START_TIMEOUT_MS;
   while (Date.now() < deadline) {
     const socket = await tryConnect();
@@ -46,9 +46,10 @@ async function startApp(): Promise<Socket> {
   throw new AppUnavailable(`Filemark did not start in time. Its log: ${join(home, LOG_NAME)}`);
 }
 
-/** Null when the app is not running and `start` is false. */
-export async function send(request: CliRequest, start: boolean): Promise<CliResponse | null> {
-  const socket = (await tryConnect()) ?? (start ? await startApp() : null);
+/** Null when the app is not running and `start` is false. `windows` false: when
+ *  it has to start, it shows none and ends again by itself. */
+export async function send(request: CliCall, start: boolean, windows = true): Promise<CliResponse | null> {
+  const socket = (await tryConnect()) ?? (start ? await startApp(windows) : null);
   if (!socket) return null;
   return new Promise((done, fail) => {
     let answer = "";
@@ -62,6 +63,6 @@ export async function send(request: CliRequest, start: boolean): Promise<CliResp
     });
     socket.on("error", (err) => fail(new AppUnavailable(`Lost the connection to Filemark: ${err.message}`)));
     socket.on("close", () => fail(new AppUnavailable("Filemark stopped before it answered.")));
-    socket.write(`${JSON.stringify(request)}\n`);
+    socket.write(`${JSON.stringify({ ...request, wakes: start && windows } satisfies CliCall)}\n`);
   });
 }

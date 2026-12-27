@@ -7,6 +7,8 @@ export type SideAction =
   | { kind: "move" }
   | { kind: "close" }
   | { kind: "together"; on: boolean }
+  /** The left side's share of the width, in percent. */
+  | { kind: "share"; percent: number }
   | { kind: "show" };
 
 /** The window's answer to a `side` change: the side it hides for lack of room,
@@ -19,12 +21,14 @@ export interface SideAnswer {
 export type CoreRequest =
   | { cmd: "status" }
   | { cmd: "project.list" }
-  | { cmd: "project.add"; paths: string[]; name?: string; open: boolean; background: boolean }
+  /** `links`: to GitHub, got before the project is made. `account`: the only gh account to try. */
+  | { cmd: "project.add"; paths: string[]; links?: string[]; account?: string; name?: string; open: boolean; background: boolean }
   | { cmd: "project.open"; project: string; background: boolean }
   | { cmd: "project.close"; project: string }
   | { cmd: "project.rename"; project: string; name: string }
   | { cmd: "project.remove"; project: string }
   | { cmd: "folder.add"; project: string; path: string }
+  | { cmd: "folder.get"; project: string; link: string; account?: string }
   | { cmd: "folder.remove"; project: string; path: string }
   | { cmd: "file.list"; project: string }
   /** `group`: a name, number or id; that group is shown first. */
@@ -44,6 +48,8 @@ export type CoreRequest =
   /** An empty name goes back to the folder's own name. */
   | { cmd: "folder.rename"; project: string; path: string; name: string }
   | { cmd: "folder.rescan"; project: string }
+  /** Opens or closes a folder's row in the sidebar; `path` can be a folder inside it. */
+  | { cmd: "folder.expand"; project: string; path: string; open: boolean }
   | { cmd: "window.list" }
   | { cmd: "window.reload"; project: string }
   | { cmd: "window.devtools"; project: string }
@@ -75,6 +81,8 @@ export type CoreWindowRequest =
   | { ask: "recent.clear" }
   /** Null goes back to the folder's own name. */
   | { ask: "folder.label"; folderId: string; label: string | null }
+  /** Opens or closes a folder's row; "" is the folder of the project itself. */
+  | { ask: "folder.expand"; folderId: string; dir: string; open: boolean }
   /** Changes side by side; answered once the session is saved. */
   | { ask: "side"; action: SideAction };
 

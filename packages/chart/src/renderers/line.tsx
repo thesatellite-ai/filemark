@@ -3,6 +3,7 @@ import { registerChartType } from "../core/registry";
 import { transformCategorical } from "./shared/transforms";
 import { validateCategorical } from "./shared/validators";
 import { CustomTooltip } from "./shared/CustomTooltip";
+import { xAxisTitle } from "./shared/xAxisTitle";
 import { renderAnnotations } from "./shared/Annotations";
 
 type CategoricalRows = Record<string, unknown>[];
@@ -36,17 +37,7 @@ export const lineRenderer: ChartRenderer<CategoricalRows> = {
             hide={options.showXAxis === false}
             stroke="currentColor"
             tick={{ fill: "currentColor", fontSize: 11, opacity: 0.7 }}
-            label={
-              data.xLabel
-                ? {
-                    value: data.xLabel,
-                    position: "insideBottom",
-                    offset: -4,
-                    fill: "currentColor",
-                    fontSize: 11,
-                  }
-                : undefined
-            }
+            {...xAxisTitle(data.xLabel)}
           />
           <R.YAxis
             hide={options.showYAxis === false}

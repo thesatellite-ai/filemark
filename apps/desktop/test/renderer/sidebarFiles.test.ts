@@ -12,7 +12,7 @@ import { bridge } from "../../src/renderer/src/bridge";
 import { createHost } from "../../src/renderer/src/host";
 import { applySnapshots } from "../../src/renderer/src/library";
 import { useWindow } from "../../src/renderer/src/windowState";
-import { nameProblem, useFileTree } from "../../src/renderer/src/tree/fileTree";
+import { menuFor, nameProblem, useFileTree } from "../../src/renderer/src/tree/fileTree";
 import { TrashQuestion } from "../../src/renderer/src/tree/TrashQuestion";
 
 // The sidebar's file actions, in the desktop app: menus, keys, names typed in
@@ -20,6 +20,7 @@ import { TrashQuestion } from "../../src/renderer/src/tree/TrashQuestion";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 Element.prototype.scrollIntoView = vi.fn();
+Element.prototype.scrollTo ??= vi.fn() as typeof Element.prototype.scrollTo;
 Element.prototype.getAnimations ??= () => [];
 globalThis.CSS ??= { escape: (text: string) => text.replace(/["\\]/g, "\\$&") } as typeof CSS;
 globalThis.ResizeObserver ??= class {
@@ -145,6 +146,22 @@ describe("the sidebar's right-click menu", () => {
     await settle();
     expect(document.querySelector("[data-trash-question]")!.contains(document.activeElement)).toBe(true);
     expect(calls.filter((c) => c.cmd === "trash")).toEqual([]);
+  });
+
+  it("a tab can show its file in the sidebar; the sidebar's own menu has no such item", async () => {
+    const file = { kind: "file", folderId: "f1", path: "plans/a.md" } as const;
+    useLibrary.setState({ activeFileId: "f1:readme.md", sidebarTreeCollapsed: { plans: true }, sidebarSections: { "folder:f1": false } });
+    const before = useLibrary.getState().revealRequest;
+    const item = menuFor(file, "tab").flat().find((i) => i.label === "Reveal in Explorer View")!;
+    await act(async () => item.run!());
+    await flush();
+    const now = useLibrary.getState();
+    expect(now.activeFileId).toBe("f1:plans/a.md");
+    expect(now.sidebarSections["folder:f1"]).toBe(true);
+    expect(now.sidebarTreeCollapsed.plans).toBe(false);
+    expect(now.revealRequest).toBe(before + 1);
+    await rightClick(row("f1:readme.md").querySelector("[data-file-id]")!);
+    expect(shown()).not.toContain("Reveal in Explorer View");
   });
 
   it("Select for Compare says what to do next", async () => {

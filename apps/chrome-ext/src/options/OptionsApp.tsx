@@ -15,6 +15,7 @@ import {
   Keyboard,
   LifeBuoy,
   PanelLeft,
+  FolderGit2,
   PencilLine,
   Plus,
   RotateCcw,
@@ -74,6 +75,7 @@ export type SectionId =
   | "siterules"
   | "json"
   | "editor"
+  | "github"
   | "shortcuts"
   | "help"
   | "recovery"
@@ -87,6 +89,8 @@ export const SETTINGS_SECTIONS: { id: SectionId; label: string; icon: typeof Fil
   { id: "json", label: "JSON viewer", icon: FileJson },
   // Only where the host has an editor.
   { id: "editor", label: "Editor", icon: PencilLine },
+  // Only where the host gets folders from GitHub.
+  { id: "github", label: "GitHub", icon: FolderGit2 },
   { id: "shortcuts", label: "Shortcuts", icon: Keyboard },
   { id: "help", label: "Help & support", icon: HelpCircle },
   { id: "recovery", label: "Recovery", icon: LifeBuoy },
@@ -141,12 +145,16 @@ export function OptionsPanel({
 }) {
   const [active, setActive] = useState<SectionId>(initial);
   const EditorSection = getHost().editor?.Settings;
+  const GithubSection = getHost().github?.Settings;
   const SettingsFile = getHost().SettingsFile;
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 md:flex-row md:gap-8 md:py-10">
-      {/* Left nav — full-width horizontal scroll strip on mobile, vertical
-          rail on md+. */}
-      <nav className="w-full shrink-0 md:w-52">
+    // By the width of its own column, not the window's: the desktop app shows it
+    // beside a file, a sidebar and a search panel.
+    <div className="@container">
+    <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-6 @xl:px-6 @3xl:flex-row @3xl:gap-8 @3xl:py-10">
+      {/* Left nav — full-width horizontal scroll strip when narrow, vertical
+          rail when wide. */}
+      <nav className="w-full shrink-0 @3xl:w-52">
         <div className="mb-5 flex items-center gap-2 px-2">
           <SettingsIcon className="text-muted-foreground size-5 shrink-0" />
           <div className="min-w-0">
@@ -159,8 +167,8 @@ export function OptionsPanel({
           </div>
         </div>
         {SettingsFile && <div className="-mt-2 mb-4 px-2"><SettingsFile /></div>}
-        <div className="-mx-1 flex gap-1 overflow-x-auto px-1 [scrollbar-width:none] md:mx-0 md:block md:space-y-0.5 md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden">
-          {SETTINGS_SECTIONS.filter((s) => !hidden.includes(s.id) && (s.id !== "editor" || getHost().editor)).map((s) => {
+        <div className="-mx-1 flex gap-1 overflow-x-auto px-1 [scrollbar-width:none] @3xl:mx-0 @3xl:block @3xl:space-y-0.5 @3xl:overflow-visible @3xl:px-0 [&::-webkit-scrollbar]:hidden">
+          {SETTINGS_SECTIONS.filter((s) => !hidden.includes(s.id) && (s.id !== "editor" || EditorSection) && (s.id !== "github" || GithubSection)).map((s) => {
             const Icon = s.icon;
             const isActive = active === s.id;
             return (
@@ -169,7 +177,7 @@ export function OptionsPanel({
                 type="button"
                 onClick={() => setActive(s.id)}
                 className={cn(
-                  "flex w-auto shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[13px] transition-colors md:w-full md:shrink",
+                  "flex w-auto shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[13px] transition-colors @3xl:w-full @3xl:shrink",
                   isActive
                     ? "bg-primary/10 text-primary font-medium"
                     : "text-foreground/80 hover:bg-muted/60",
@@ -191,11 +199,13 @@ export function OptionsPanel({
         {active === "siterules" && <SiteRulesSection />}
         {active === "json" && <JsonSection />}
         {active === "editor" && EditorSection && <EditorSection />}
+        {active === "github" && GithubSection && <GithubSection />}
         {active === "shortcuts" && <ShortcutsSection capture={capture} />}
         {active === "help" && <HelpSection />}
         {active === "recovery" && <RecoverySection />}
         {active === "reset" && <DangerZone />}
       </main>
+    </div>
     </div>
   );
 }
@@ -469,7 +479,7 @@ function SiteRulesSection() {
         subtitle="Control where Filemark runs. Exclude = never run here; Include = run here (carve-out from a broader exclude — Include wins). Rendering still requires a supported file type + content."
       />
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <NativeSelect
           value={mode}
           onChange={(e) => setMode(e.target.value as SiteRuleMode)}
@@ -485,7 +495,7 @@ function SiteRulesSection() {
             if (e.key === "Enter") add();
           }}
           placeholder="*://*.github.com/*"
-          className="h-7 flex-1 font-mono text-[12px]"
+          className="h-7 min-w-40 flex-1 font-mono text-[12px]"
           aria-label="Match pattern"
         />
         <Button
@@ -923,9 +933,9 @@ function ShortcutsSection({ capture }: { capture?: ShortcutId }) {
             <div
               key={s.id}
               data-shortcut={s.id}
-              className={`hover:bg-muted/50 flex items-center gap-3 rounded-md px-3 py-2 text-sm ${effective ? "" : "opacity-50"}`}
+              className={`hover:bg-muted/50 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-3 py-2 text-sm ${effective ? "" : "opacity-50"}`}
             >
-              <div className="min-w-0 flex-1">
+              <div className="min-w-36 flex-1">
                 <div className="text-foreground font-medium">{s.label}</div>
                 <div className="text-muted-foreground text-xs">
                   {getHost().text.shortcuts?.[s.id] ?? s.description}
@@ -1306,12 +1316,13 @@ export function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-6 rounded-md px-3 py-1">
-      <div className="min-w-0 flex-1">
+    // The control goes below its label when the two no longer fit side by side.
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 rounded-md px-3 py-1" data-setting-row>
+      <div className="min-w-44 flex-1">
         <div className="text-foreground text-sm font-medium">{label}</div>
         {hint && <div className="text-muted-foreground text-xs">{hint}</div>}
       </div>
-      <div className="flex shrink-0 items-center">{children}</div>
+      <div className="flex max-w-full shrink-0 items-center">{children}</div>
     </div>
   );
 }

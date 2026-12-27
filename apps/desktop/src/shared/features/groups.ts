@@ -4,6 +4,7 @@ import type { Feature } from "./types";
 export const groupsFeatures: Feature[] = [
   {
     id: "tab-groups",
+    guide: "tabs-groups-and-sides#tab-groups",
     area: "Tabs and groups",
     title: "Tab groups",
     text: "Keep sets of tabs, one set per task, and switch between them. Every project starts with the group Default. Each group remembers its own tabs.",
@@ -16,6 +17,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "group-keys",
+    guide: "tabs-groups-and-sides#tab-groups",
     area: "Tabs and groups",
     title: "Keys for tab groups",
     text: "⌃1 to ⌃9 and ⌥⌘1 to ⌥⌘9 show tab group 1 to 9. If ⌃1 does nothing, your Mac keeps it for \"Switch to Desktop 1\" and Filemark never sees it: use ⌥⌘1, or turn that off in System Settings › Keyboard › Keyboard Shortcuts › Mission Control. Settings can turn either row off.",
@@ -27,6 +29,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "locked-groups",
+    guide: "tabs-groups-and-sides#lock-a-group",
     area: "Tabs and groups",
     title: "Locked groups",
     text: "A locked group goes back to its saved tabs each time you open it. You can still open and close files in it. To change what it keeps, save the tabs shown now.",
@@ -37,6 +40,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "tabs-between-groups",
+    guide: "tabs-groups-and-sides#tab-groups",
     area: "Tabs and groups",
     title: "Move or copy a tab to another group",
     text: "Move a tab to another group, or put the same file in another group too. From the command line it works between any two groups, shown or not, and the window keeps what it shows.",
@@ -47,9 +51,10 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "tab-menu",
+    guide: "tabs-groups-and-sides#tabs",
     area: "Tabs and groups",
     title: "Right-click menu of a tab",
-    text: "Every tab has a menu: close, close others, close to the right, pin, keep open, the file's own items from the sidebar menu (rename, duplicate, Trash, compare, Terminal, open with, copy path, Show in Finder and more), open to the side, move to the other side (with two sides), and move or copy to a group. On the side that is not active, the right-click makes that side active first, so the menu acts on its tabs.",
+    text: "Every tab has a menu: close, close others, close to the right, pin, keep open, the file's own items from the sidebar menu (rename, duplicate, Trash, compare, Terminal, open with, copy path, Reveal in Finder, Reveal in Explorer View and more), open to the side, move to the other side (with two sides), and move or copy to a group. On the side that is not active, the right-click makes that side active first, so the menu acts on its tabs.",
     mouse: "Right-click a tab on either side.",
     commands: ["side-open", "side-move"],
     since: "0.1.1",
@@ -57,6 +62,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "tabs-from-command-line",
+    guide: "tabs-groups-and-sides#tabs",
     area: "Tabs and groups",
     title: "Tabs from the command line",
     text: "List, show, add, close and reopen the tabs of a project from the terminal. tab add puts a file in a group without changing what the window shows. Most of it also works while the window is closed.",
@@ -65,6 +71,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "preview-tabs",
+    guide: "tabs-groups-and-sides#tabs",
     area: "Tabs and groups",
     title: "Preview tab",
     text: "One click on a file in the sidebar shows it in a tab with slanted text, and the next click reuses that tab, so looking through twenty files leaves one tab. Locking a group, saving its tabs or making a new group from the tabs keeps the preview tab as a normal tab.",
@@ -78,6 +85,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "pinned-tabs",
+    guide: "tabs-groups-and-sides#tabs",
     area: "Tabs and groups",
     title: "Pinned tabs",
     text: "A pinned tab stays small at the left of its group, with a pin and a short name; hover it for the full path. Close others, close all, close to the right and a middle click leave it open. Moved to the other side, it stays pinned.",
@@ -89,6 +97,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "tabs-by-use",
+    guide: "tabs-groups-and-sides#tabs",
     area: "Tabs and groups",
     title: "Switch tabs in the order you used them",
     text: "Hold Control and press Tab to go back to the tab you used before; press Tab again to go further back. Let go of Control to show it.",
@@ -102,6 +111,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "tab-list",
+    guide: "tabs-groups-and-sides#tabs",
     area: "Tabs and groups",
     title: "List of all tabs",
     text: "When there are more tabs than fit, the shown tab scrolls into view and a button at the end of the tabs lists them all. Each side of side by side has its own list. Two files with the same name show their directory (the folder's name for a file at the top of its folder). The shown tab stays in view when the window gets narrower.",
@@ -112,6 +122,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "close-tabs-right",
+    guide: "tabs-groups-and-sides#tabs",
     area: "Tabs and groups",
     title: "Close tabs to the right",
     text: "Close every tab right of one tab, except pinned tabs.",
@@ -122,6 +133,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "sidebar-keys",
+    guide: "find-and-search#filter-the-sidebar",
     area: "Projects",
     title: "Sidebar keys",
     text: "Move through the file tree with the keyboard, the way a code editor does. Typing the first letters of a name jumps to it.",
@@ -141,6 +153,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "sidebar-follows-file",
+    guide: "getting-started#open-a-file",
     area: "Projects",
     title: "The sidebar follows the shown file",
     text: "When a file is shown, its folders open in the sidebar and its row scrolls into view. Settings can turn this off.",
@@ -150,6 +163,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "large-folders",
+    guide: "getting-started#good-to-know",
     area: "Projects",
     title: "Large folders",
     text: "The sidebar draws only the rows you can see, and a change on disk only moves the files that came or went, so a folder of 5,000 files scrolls like one of 50.",
@@ -158,6 +172,7 @@ export const groupsFeatures: Feature[] = [
   },
   {
     id: "unread-files",
+    guide: "getting-started#files-stay-up-to-date",
     area: "Projects",
     title: "Changed since you last read",
     text: "A dot after a file's name in the sidebar shows it changed on disk since you last read it. A new project starts with no dots.",

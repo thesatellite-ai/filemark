@@ -1093,9 +1093,11 @@ atom   ::= field op value
          | "(" expr ")"
 ```
 
-**Operators:** `=` · `!=` · `<` · `<=` · `>` · `>=` · `in (…)` · `not in (…)` · `matches /re/`.
+**Operators:** `=` · `!=` · `<` · `<=` · `>` · `>=` · `in (…)` · `not in (…)`. Free text: `text:"two words"`.
 
-**Fields:** `status` · `priority` · `owner` · `project` · `area` · `goal` · `tag` · `due` · `scheduled` · `estimate` · `percent` · `cost`.
+**Fields:** `status` · `priority` · `owner` · `project` · `area` · `goal` · `tag` · `due` · `start` · `created` · `completed` · `estimate` (as in a task: `30m`, `2h`, `3d`, `1w`) · `percent` · `text` · `file` · `depth`.
+
+**Dates:** `2026-05-10` · `today` · `tomorrow` · `yesterday` · `this-week` · `this-month` · `eoq` · `eoy` · `+3d` · `-2w` (`d`, `w`, `m`, `y`). `this-week` and `this-month` mean their last day, so `due <= this-week`.
 
 **`is:` shortcuts:**
 
@@ -1103,15 +1105,15 @@ atom   ::= field op value
 |---|---|
 | `is:open` | `status != done AND status != cancelled` |
 | `is:done` | `status = done` |
-| `is:todo` | `status = todo` |
-| `is:wip` | `status = wip` |
-| `is:blocked` | `status = blocked OR status = question` |
+| `is:blocked` | `status = blocked`, or a task it waits for (`after:`) is still open |
+| `is:unblocked` | the opposite of `is:blocked` |
 | `is:overdue` | `due < today AND is:open` |
 | `is:today` | `due = today` |
-| `is:this-week` | `due in <current week>` |
+| `is:tomorrow` | `due = tomorrow` |
+| `is:upcoming` | due in the next 7 days, today included |
 | `is:recurring` | `has:recurrence` |
 
-**`has:` checks:** `has:due` · `has:owner` · `has:project` · `has:estimate` · `has:recurrence` · `has:detail` · `has:blockers`.
+**`has:` checks:** `due` · `start` · `estimate` · `cost` · `percent` · `priority` · `project` · `area` · `goal` · `owner` · `tag` · `pr` · `issue` · `link` · `dep` · `recurrence`, as in `has:due`.
 
 **⚠️ `<` breaks HTML attribute parsing.** Use `in (…)` instead:
 
@@ -1128,9 +1130,9 @@ atom   ::= field op value
 ```
 is:open AND priority in (p0,p1)
 is:recurring AND owner = alice
-(status = todo OR status = wip) AND due <= next-week
+(status = todo OR status = wip) AND due <= +7d
 NOT is:recurring AND has:due
-tag matches /^infra/
+tag in (infra,backend) AND text:"billing guide"
 ```
 
 ## Sort & group
@@ -1445,7 +1447,7 @@ This leaves prose, other bullets, fenced code, frontmatter, and unmodified tasks
 ```md
 ## Overdue + due this week
 
-<TaskList group-by="due-bucket" filter="is:open AND due <= next-week"></TaskList>
+<TaskList group-by="due-bucket" filter="is:open AND due <= +7d"></TaskList>
 
 ## Recurring routine health
 

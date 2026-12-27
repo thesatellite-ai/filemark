@@ -663,6 +663,7 @@ export function Sidebar() {
 
   return (
     <aside
+      aria-label="Files"
       className="bg-sidebar text-sidebar-foreground flex h-full shrink-0 flex-col overflow-hidden"
       style={{ width: sidebarWidth, minWidth: SIDEBAR_MIN_WIDTH, maxWidth: SIDEBAR_MAX_WIDTH }}
     >
@@ -855,6 +856,7 @@ export function Sidebar() {
               }
               onRemove={() => removeFolderAfterAsking(folder.id, displayName)}
             >
+              {parts?.FolderNote && <parts.FolderNote folderId={folder.id} />}
               {folder.missing && (
                 <div className="text-muted-foreground px-3 pb-1.5 text-[11px] leading-snug">
                   This folder is not on disk right now:{" "}
@@ -1096,7 +1098,7 @@ export function removeFolderAfterAsking(folderId: string, name: string): void {
   const count = Object.values(files).filter((f) => f.folderId === folderId && !f.missing).length;
   if (
     confirm(
-      `Remove folder "${name}" from the ${text.library}?\n\n${count} file${count === 1 ? "" : "s"} will be removed. The files on disk are not touched.`
+      `Remove folder "${name}" from the ${text.library}?\n\n${count} file${count === 1 ? "" : "s"} will be removed. ${text.folderRemoval?.(folderId) ?? "The files on disk are not touched."}`
     )
   )
     void (hostRemoveFolder ?? removeFolder)(folderId);
@@ -1973,6 +1975,7 @@ const FolderRows = memo(function FolderRows({
                 if (!onRowClick?.(line, e)) onToggle(line);
               }}
               title={line.path}
+              aria-expanded={!collapsed[line.path]}
             >
               <ChevronRight className={cn("size-3 shrink-0 transition-transform duration-150", !collapsed[line.path] && "rotate-90")} />
               <span className="truncate font-medium">{line.name}</span>
@@ -1995,6 +1998,7 @@ const FolderRows = memo(function FolderRows({
             style={{ paddingLeft: rowPadLeft(line.depth) }}
             onClick={() => onToggle(line)}
             title={line.path}
+            aria-expanded={!collapsed[line.path]}
           >
             <ChevronRight className={cn("size-3 shrink-0 transition-transform duration-150", !collapsed[line.path] && "rotate-90")} />
             <span className="truncate font-medium">{line.name}</span>

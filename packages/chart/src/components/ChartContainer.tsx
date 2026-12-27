@@ -1,11 +1,13 @@
 import { useRef, type ReactNode } from "react";
+import { visualProps, type VisualState } from "@filemark/core";
 import type { ChartOptions } from "../types";
 import { chartAriaLabel } from "../core/ariaLabel";
+import { ExportButton } from "./ExportButton";
 
 /**
  * Outer frame every chart sits inside. Owns:
  *   - aria-label (derived from options.title or a deterministic summary)
- *   - optional title bar + toolbar (SVG export)
+ *   - optional title bar + toolbar (export)
  *   - rounded border + shadow consistent with the datagrid's frame
  *
  * The renderer is free to fill `children` with whatever recharts
@@ -15,51 +17,21 @@ import { chartAriaLabel } from "../core/ariaLabel";
 export function ChartContainer({
   options,
   children,
+  state = "ready",
   footer,
   fullscreen = false,
   onToggleFullscreen,
 }: {
   options: ChartOptions;
   children: ReactNode;
+  /** Whether there is a chart in it that can be saved as an image. */
+  state?: VisualState;
   footer?: ReactNode;
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
 }) {
   const label = chartAriaLabel(options);
   const rootRef = useRef<HTMLElement | null>(null);
-  const bodyRef = useRef<HTMLDivElement | null>(null);
-
-  const onExportSvg = () => {
-    // Scope the SVG lookup to the chart BODY — the toolbar above has
-    // its own download-icon SVG that would otherwise match first via
-    // `querySelector("svg")`. Recharts renders its chart inside
-    // `.recharts-wrapper > svg.recharts-surface`; target that directly.
-    const body = bodyRef.current;
-    if (!body) return;
-    const svg =
-      body.querySelector<SVGElement>("svg.recharts-surface") ??
-      body.querySelector<SVGElement>("svg");
-    if (!svg) return;
-    const clone = svg.cloneNode(true) as SVGElement;
-    // Inline the computed text color so exported SVGs don't lose
-    // their styling when opened outside the page.
-    const computed = getComputedStyle(body);
-    clone.setAttribute(
-      "style",
-      `color: ${computed.color}; background: ${computed.backgroundColor};`,
-    );
-    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    const xml = new XMLSerializer().serializeToString(clone);
-    const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${safeFilename(options.title ?? options.type ?? "chart")}.svg`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
 
   const wrapperClass = fullscreen
     ? "not-prose fixed inset-4 z-50 flex flex-col overflow-hidden rounded-lg border border-border/60 bg-card text-[12.5px] shadow-2xl"
@@ -86,6 +58,7 @@ export function ChartContainer({
       )}
       <figure
         ref={rootRef}
+        {...visualProps({ kind: "chart", state, title: options.title, name: `${options.type ?? ""}-chart`.replace(/^-/, "") })}
         role="figure"
         aria-label={label}
         className={wrapperClass}
@@ -99,25 +72,7 @@ export function ChartContainer({
             )}
           </figcaption>
           <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={onExportSvg}
-              title="Download this chart as SVG"
-              aria-label="Download chart as SVG"
-              className={toolbarButtonClass}
-            >
-              <svg viewBox="0 0 14 14" width="11" height="11" aria-hidden="true">
-                <path
-                  d="M7 2 L7 9 M4 6.5 L7 9.5 L10 6.5 M2.5 11.5 L11.5 11.5"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              SVG
-            </button>
+            {state === "ready" && <ExportButton target={() => rootRef.current} className={toolbarButtonClass} />}
             {onToggleFullscreen && (
               <button
                 type="button"
@@ -165,7 +120,7 @@ export function ChartContainer({
             )}
           </div>
         </div>
-        <div ref={bodyRef} className={bodyClass}>
+        <div className={bodyClass}>
           {children}
         </div>
         {footer && (
@@ -176,10 +131,4 @@ export function ChartContainer({
       </figure>
     </>
   );
-}
-
-function safeFilename(s: string): string {
-  return (s.trim() || "chart")
-    .replace(/[^a-zA-Z0-9._-]+/g, "-")
-    .replace(/-+|^-|-$/g, "-");
 }

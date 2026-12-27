@@ -19,6 +19,18 @@ const data = (...argv: string[]): unknown => {
 };
 const shortcuts = (...words: string[]) => data("shortcuts", ...words) as ShortcutListRow[];
 
+test("what people call it finds the key and the feature", () => {
+  const ids = (...words: string[]) => shortcuts(...words).map((s) => s.command);
+  for (const words of ["finder", "file finder", "quick open", "find file"]) {
+    assert.ok(ids(...words.split(" ")).includes("go-to-file"), words);
+    assert.ok((data("features", ...words.split(" ")) as { id: string }[]).some((f) => f.id === "go-to-anything"), words);
+  }
+  assert.ok(ids("palette").includes("palette"));
+  assert.ok(ids("close", "tab").includes("close-tab"));
+  assert.ok((data("features", "palette") as { commands: { id: string }[] }[]).length > 0);
+  assert.ok((data("features", "close", "tab") as { commands: { id: string }[] }[]).some((f) => f.commands.some((c) => c.id === "close-tab")));
+});
+
 test("a search that is one key finds that key first", () => {
   assert.deepEqual(shortcuts("]").map((r) => r.command), ["next-tab"]);
   assert.deepEqual(shortcuts("[").map((r) => r.command), ["previous-tab"]);

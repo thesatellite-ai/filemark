@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { useLibrary } from "@/app/store";
 import { fileId as idOf } from "../../../shared/contract";
 import { compareOfId, compareTabId, comparedFiles, pathOfId, type ComparePair } from "../../../shared/pages";
-import { activeSide, focusSide, otherTabIds, useSplit } from "../split";
+import { showTab, useSplit } from "../split";
 import { useWindow } from "../windowState";
 import { addressOfId, edit, openDoc, useDocs } from "./docs";
 import { openTabIds } from "./editing";
@@ -195,11 +195,7 @@ export function focusedCompareFile(): string | null {
 }
 
 /** Opens the pair's tab, or goes to it, here or on the other side. */
-async function showCompare(pair: ComparePair): Promise<void> {
-  const id = compareTabId(pair);
-  if (!useLibrary.getState().openTabs.includes(id) && otherTabIds().includes(id)) focusSide(activeSide() === "left" ? "right" : "left");
-  await useLibrary.getState().setActive(id);
-}
+const showCompare = (pair: ComparePair): Promise<void> => showTab(compareTabId(pair));
 
 /** The file's text as it is here (unsaved or not) against the disk's text now. */
 export async function compareWithDisk(id: string): Promise<boolean> {

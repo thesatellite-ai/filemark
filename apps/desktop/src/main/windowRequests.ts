@@ -5,7 +5,7 @@ import type { CliErrorCode, CliResponse, WindowEvent, WindowRequest } from "../s
 const ANSWER_TIMEOUT_MS = 60_000;
 /** The window still has the request and may do it later, so say that rather
  *  than that it failed. */
-const BUSY = `The window is busy and did not answer within ${ANSWER_TIMEOUT_MS / 1000} seconds. It may still do it; check with: filemark status`;
+const busy = (ms: number): string => `The window is busy and did not answer within ${ms / 1000} seconds. It may still do it; check with: filemark status`;
 
 interface Waiting {
   done(response: CliResponse): void;
@@ -25,10 +25,10 @@ export class WindowRequests {
 
   /** Always settles: with the window's answer, or an error when it closes,
    *  loads again or takes too long. */
-  ask(request: WindowRequest): Promise<CliResponse> {
+  ask(request: WindowRequest, timeoutMs = ANSWER_TIMEOUT_MS): Promise<CliResponse> {
     const id = this.next++;
     return new Promise((done) => {
-      const timer = setTimeout(() => this.settle(id, failed(BUSY)), ANSWER_TIMEOUT_MS);
+      const timer = setTimeout(() => this.settle(id, failed(busy(timeoutMs))), timeoutMs);
       this.waiting.set(id, { done, timer, delivered: false });
       this.send({ type: "request", id, request });
     });

@@ -166,11 +166,12 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
 
       {/* Room for the star and file actions, so they never slide under the
           buttons beside them when the bar is narrow. */}
-      <div className={cn("flex flex-1 items-center justify-center gap-1.5", activeFile ? "min-w-16" : "min-w-0")}>
+      <div className={cn("@container flex flex-1 items-center justify-center gap-1.5", activeFile ? "min-w-16" : "min-w-0")}>
         {activeFile && (
           <>
+            {/* Left out where only a letter or two of it would fit. */}
             <span
-              className="text-muted-foreground hidden max-w-[520px] truncate text-xs sm:inline"
+              className="text-muted-foreground hidden max-w-[520px] truncate text-xs sm:@[10rem]:inline"
               title={activeFile.path}
             >
               {activeFile.path}
@@ -348,6 +349,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
             <span className="hidden sm:inline"> {text.openFolder}</span>
           </Button>
         )}
+        {host.github?.AddButton && <host.github.AddButton />}
         <IconBtn onClick={onOpenSearch} title="Search (⌘K)" aria-label="Search">
           <Search className="size-4" />
         </IconBtn>
@@ -356,6 +358,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
           onClick={toggleTasksPanel}
           title="Tasks panel (⌘T)"
           aria-label="Tasks panel"
+          fold="tight"
           className={cn(tasksOpen && "bg-accent text-accent-foreground")}
         >
           <ListTodo className="size-4" />
@@ -393,6 +396,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
             variant="ghost"
             size="sm"
             className="size-7 p-0"
+            data-fold="tight"
             aria-label="Appearance"
             title="Appearance"
           >
@@ -430,10 +434,10 @@ function IconBtn({
   className?: string;
   /**
    * Marks a button a host may hide when its bar is narrow ("wide" goes
-   * first, "narrow" later). Only a host that can still reach it another way
+   * first, "narrow" later, "tight" last). Only a host that can still reach it another way
    * (a command palette) hides it; the mark alone changes nothing.
    */
-  fold?: "wide" | "narrow";
+  fold?: "wide" | "narrow" | "tight";
 }) {
   // The host may run another key than the one written in the title.
   const shown = (title && getHost().buttonTitle?.(ariaLabel ?? title, title)) || title;

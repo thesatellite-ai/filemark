@@ -1,17 +1,21 @@
 import { app } from "electron";
 import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import type { FileAddress, OpenTarget, PaneSide, Project, ProjectFolder } from "../../shared/contract";
 import { LOG_NAME } from "../../shared/paths";
 import { LABELS_KEY } from "../../shared/shelfKeys";
 import type { CoreRequest, PaneInfo, RunResult, SideAnswer, SideInfo } from "../../shared/requests/core";
 import { UserError } from "../errors";
 import { isRenderable } from "../fileRules";
+import { foldIn, shownBy } from "../edit/actions";
 import { showsAll } from "../edit/view";
 import { findHeadings, matchHeading } from "../headings";
 import { followPath } from "../links";
 import { log } from "../log";
+import type { Got } from "../github";
+import type { GithubFolderInfo } from "../../shared/requests/github";
+import { isLinkText } from "../../shared/githubLink";
 import { holds } from "../../shared/onlyFiles";
 import { foldersContaining, realPath, sameFile } from "../match";
 import { settingsPath } from "../settingsFile";
@@ -32,8 +36,8 @@ export const coreHandlers: Handlers<Exclude<CoreRequest, FileRequest | AppReques
     settings: c.state.settings.status(),
   }),
   "project.list": (_r, c) => c.state.projects.map((p) => c.describe(p)),
-  "project.add"(r, c) {
-    const { project, created } = addProject(c, r.paths, r.name);
+  async "project.add"(r, c, signal) {
+    const { project, created } = r.links?.length ? await addFromGithub(c, r.paths, r.links, r, signal) : addProject(c, r.paths, r.name);
     if (r.open) c.windows.openProject(project, { raise: !r.background });
     return { ...c.describe(project), created };
   },
@@ -53,28 +57,44 @@ export const coreHandlers: Handlers<Exclude<CoreRequest, FileRequest | AppReques
     await renameProject(c, project, r.name);
     return c.describe(project);
   },
-  "project.remove"(r, c) {
+  async "project.remove"(r, c) {
     const project = c.find(r.project);
     const description = c.describe(project);
-    removeProject(c, project);
-    return { ...description, open: false };
+    const kept = await removeProject(c, project);
+    return { ...description, open: false, kept };
   },
   async "folder.add"(r, c) {
     const project = c.find(r.project);
     await addTo(c, project, [r.path]);
     return c.describe(project);
   },
+  async "folder.get"(r, c, signal) {
+    c.find(r.project);
+    const got = await c.github.get(r.link, { account: r.account, signal });
+    try {
+      // Looked up again: getting the files can take minutes.
+      const project = c.find(r.project);
+      c.github.attach(project, got);
+      await c.windows.projectChanged(project);
+      return c.describe(project);
+    } finally {
+      await got.letGo();
+    }
+  },
   async "folder.remove"(r, c) {
     const project = c.find(r.project);
-    const folder = project.folders.find((f) => f.path === r.path || realPath(f.path) === realPath(r.path));
-    if (folder) await removeFolder(c, project, folder.id);
+    const folder = isLinkText(r.path) ? c.github.folderFor(project, r.path) : project.folders.find((f) => f.path === r.path || realPath(f.path) === realPath(r.path));
+    let kept: string | null = null;
+    if (folder) kept = await removeFolder(c, project, folder.id);
     else {
       const file = fileAddedAlone(project, r.path);
       if (!file) throw new UserError("not_found", `"${r.path}" is not a folder of project "${project.name}", nor a file added to it by itself.`);
+      const after = c.github.leaving([file.folder]);
       c.state.removeFile(project, file.folder, file.relPath);
       await c.windows.projectChanged(project);
+      kept = await after();
     }
-    return c.describe(project);
+    return { ...c.describe(project), kept };
   },
   async "file.list"(r, c) {
     const files = await c.files(c.find(r.project));
@@ -116,6 +136,22 @@ export const coreHandlers: Handlers<Exclude<CoreRequest, FileRequest | AppReques
       shelf.save();
     }
     return (await foldersData(c, project)).find((f) => f.id === folder.id);
+  },
+  async "folder.expand"(r, c) {
+    const project = c.find(r.project);
+    // A folder of the project by its path, name or link, else a folder inside one.
+    const own = project.folders.find((f) => f.path === r.path || realPath(f.path) === realPath(r.path));
+    let folder: ProjectFolder;
+    let dir = "";
+    if (own || !isAbsolute(r.path)) folder = own ?? folderOf(c, project, r.path);
+    else {
+      if (!isFolder(r.path)) throw new UserError("not_found", `There is no folder at ${r.path}`);
+      const { address } = c.locate(r.path, project);
+      folder = project.folders.find((f) => f.id === address.folderId)!;
+      dir = address.relPath;
+    }
+    await c.ask(project, { ask: "folder.expand", folderId: folder.id, dir, open: r.open });
+    return { project: project.name, path: dir ? join(folder.path, dir) : folder.path, open: r.open };
   },
   async "folder.rescan"(r, c) {
     const project = c.find(r.project);
@@ -179,7 +215,8 @@ function sideOf(c: CommandContext, project: Project, answer: SideAnswer | null):
 }
 
 /** By its path, or its name in the sidebar (capitals don't matter). */
-function folderOf(c: CommandContext, project: Project, key: string): ProjectFolder {
+export function folderOf(c: CommandContext, project: Project, key: string): ProjectFolder {
+  if (isLinkText(key)) return c.github.folderFor(project, key);
   const names = sidebarNames(c, project);
   const wanted = key.toLowerCase();
   const found =
@@ -220,13 +257,23 @@ async function foldersData(c: CommandContext, project: Project) {
   const names = sidebarNames(c, project);
   const counts = new Map<string, number>();
   for (const { entry } of await c.files(project)) counts.set(entry.folderId, (counts.get(entry.folderId) ?? 0) + 1);
-  return project.folders.map((f) => ({ id: f.id, name: names[f.id]!, ownName: f.label, path: f.path, missing: !isFolder(f.path), files: counts.get(f.id) ?? 0, ...(f.only && { only: f.only }) }));
+  return project.folders.map((f) => ({ id: f.id, name: names[f.id]!, ownName: f.label, path: f.path, missing: !isFolder(f.path), files: counts.get(f.id) ?? 0, ...(f.only && { only: f.only }), ...githubOf(c, project, f) }));
+}
+
+function githubOf(c: CommandContext, project: Project, folder: ProjectFolder): { github?: GithubFolderInfo } {
+  const github = c.github.info(project, folder);
+  return github ? { github } : {};
 }
 
 /** Needs a folder or a name. Without a name it is called like the first folder. */
 export function addProject(c: CommandContext, paths: string[], name?: string): { project: Project; created: boolean } {
   if (paths.length === 0 && name === undefined) throw new UserError("invalid", "Give a folder or a name.");
   const cleanName = name === undefined ? undefined : checkName(name);
+  // One word that is no folder is mostly meant as the name.
+  const only = paths.length === 1 && name === undefined ? paths[0]! : null;
+  if (only !== null && !statSync(only, { throwIfNoEntry: false })) {
+    throw new UserError("not_found", `Folder not found: ${only}\nFor a project without a folder yet: filemark project add --name ${quote(basename(only))}`);
+  }
   paths.forEach(requireFolder);
   // Adding the same folders again returns the project that has them.
   const existing = projectWith(c, paths);
@@ -234,11 +281,33 @@ export function addProject(c: CommandContext, paths: string[], name?: string): {
   return { project: c.state.addProject(paths, cleanName), created: true };
 }
 
+/**
+ * A project with folders from GitHub, and maybe some of this Mac. Everything
+ * is got first, so when one link fails there is no project and no copy.
+ */
+async function addFromGithub(c: CommandContext, paths: string[], links: string[], o: { name?: string; account?: string }, signal?: AbortSignal): Promise<{ project: Project; created: boolean }> {
+  const name = o.name === undefined ? undefined : checkName(o.name);
+  paths.forEach(requireFolder);
+  links.forEach((link) => void c.github.link(link));
+  const got: Got[] = [];
+  try {
+    for (const link of links) got.push(await c.github.get(link, { account: o.account, signal }));
+    const has = (p: Project): boolean => got.every((g) => p.folders.some((f) => f.source.kind === "github" && realPath(f.path) === realPath(g.path))) && (paths.length === 0 || projectWith(c, paths, [p]) !== undefined);
+    const existing = c.state.projects.find(has);
+    if (existing) return { project: existing, created: false };
+    const project = c.state.addProject(paths, name ?? got[0]!.source.repo);
+    for (const g of got) c.github.attach(project, g);
+    return { project, created: true };
+  } finally {
+    for (const g of got) await g.letGo();
+  }
+}
+
 /** The project that has all of these folders, each as a whole. */
-export function projectWith(c: CommandContext, paths: string[]): Project | undefined {
+export function projectWith(c: CommandContext, paths: string[], among: Project[] = c.state.projects): Project | undefined {
   if (paths.length === 0) return undefined;
   const wanted = new Set(paths.map(realPath));
-  return c.state.projects.find((p) => {
+  return among.find((p) => {
     const has = new Set(p.folders.filter((f) => !f.only).map((f) => realPath(f.path)));
     return [...wanted].every((w) => has.has(w));
   });
@@ -248,6 +317,7 @@ export async function addFolders(c: CommandContext, project: Project, paths: str
   paths.forEach(requireFolder);
   for (const path of paths) c.state.addFolder(project, path);
   await c.windows.projectChanged(project);
+  await foldIn(c, project);
 }
 
 /** Folders, and files each without the rest of its folder. Nothing is added when one can't be. */
@@ -256,8 +326,9 @@ export async function addTo(c: CommandContext, project: Project, paths: string[]
   files.forEach((path) => checkFile(c, project, path));
   for (const path of paths) if (!files.includes(path)) c.state.addFolder(project, path);
   // After the folders, which may bring some of the files.
-  for (const path of files) if (!inProject(project, path)) c.state.addFile(project, path);
+  for (const path of files) if (!(await inProject(c, project, path))) c.state.addFile(project, path);
   await c.windows.projectChanged(project);
+  await foldIn(c, project);
 }
 
 /** Dropped on a project's window: everything joins that project and the files
@@ -282,14 +353,20 @@ export async function dropOn(c: CommandContext, project: Project, paths: string[
   const own = settingsPath(c.state.home);
   const isOwn = (path: string): boolean => realPath(path) === realPath(own);
   const files = await each(paths.filter((p) => !isFolder(p)), (path) => isOwn(path) || checkFile(c, project, path));
-  const add = [...paths.filter(isFolder), ...files.filter((path) => !isOwn(path) && !inProject(project, path))];
+  const add = paths.filter(isFolder);
+  for (const path of files) if (!isOwn(path) && !(await inProject(c, project, path))) add.push(path);
   if (add.length) await addTo(c, project, add);
   await each(files, (path) => openFile(c, path, {}, true, isOwn(path) ? undefined : project));
   if (failed.length === 1) throw failed[0]!;
   if (failed.length) throw new UserError(failed[0]!.code, failed.map((e) => e.message).join("\n"));
 }
 
-const inProject = (project: Project, path: string): boolean => foldersContaining([project], path).some((m) => m.relPath !== "");
+/** Listed in the project: added by itself, or shown by one of its whole folders. */
+async function inProject(c: CommandContext, project: Project, path: string): Promise<boolean> {
+  const found = foldersContaining([project], path).filter((m) => m.relPath !== "");
+  if (found.some((m) => m.folder.only)) return true;
+  return (await shownBy(found.map((m) => m.folder), path, showsAll(c.state, project.id))) !== null;
+}
 
 /** The folder entry and name of a file that was added without the rest of its folder. */
 function fileAddedAlone(project: Project, path: string): { folder: ProjectFolder; relPath: string } | null {
@@ -310,10 +387,14 @@ function requireShown(c: CommandContext, project: Project, path: string): void {
   throw new UserError("not_supported", `${project.name} shows documents only, so ${path} can't open. To open any file, show all files: filemark file show-all ${quote(project.name)}`);
 }
 
-export async function removeFolder(c: CommandContext, project: Project, folderId: string): Promise<void> {
-  if (!project.folders.some((f) => f.id === folderId)) throw new UserError("not_found", "This folder is not in the project.");
+/** Gives back where a copy from GitHub was kept, and why, when it was. */
+export async function removeFolder(c: CommandContext, project: Project, folderId: string): Promise<string | null> {
+  const folder = project.folders.find((f) => f.id === folderId);
+  if (!folder) throw new UserError("not_found", "This folder is not in the project.");
+  const after = c.github.leaving([folder]);
   c.state.removeFolder(project, folderId);
   await c.windows.projectChanged(project);
+  return after();
 }
 
 export async function renameProject(c: CommandContext, project: Project, name: string): Promise<void> {
@@ -321,9 +402,12 @@ export async function renameProject(c: CommandContext, project: Project, name: s
   await c.windows.projectChanged(project);
 }
 
-export function removeProject(c: CommandContext, project: Project): void {
+/** Gives back where copies from GitHub were kept, and why, when some were. */
+export function removeProject(c: CommandContext, project: Project): Promise<string | null> {
+  const after = c.github.leaving(project.folders);
   c.windows.retireProject(project.id);
   c.state.removeProject(project.id);
+  return after();
 }
 
 /** Dropped or opened from outside: folders become projects, files open. */

@@ -7,12 +7,12 @@
 // highlight in the doc), the matching card scrolls into view + rings amber.
 // Mirrors TaskPanel's shell placement (rendered by Shell when notesOpen).
 import { useEffect, useRef, useState } from "react";
-import { Copy, Check, Trash2, X, StickyNote, Pencil } from "lucide-react";
+import { CircleCheck, Copy, Check, RotateCcw, Trash2, X, StickyNote, Pencil } from "lucide-react";
 import { useNotes } from "./NotesContext";
 import type { NotesPanelProps } from "./types";
 
 export function NotesPanel({ onClose }: NotesPanelProps) {
-  const { notes, activeId, update, remove, clear, scrollTo, buildExport, buildOne } =
+  const { notes, activeId, kept, resolve, update, remove, clear, scrollTo, buildExport, buildOne } =
     useNotes();
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -66,7 +66,7 @@ export function NotesPanel({ onClose }: NotesPanelProps) {
   };
 
   return (
-    <aside className="bg-background flex h-full w-80 shrink-0 flex-col">
+    <aside aria-label="Notes" className="bg-background flex h-full w-80 shrink-0 flex-col">
       <header className="flex items-center justify-between gap-2 border-b px-3 py-2.5">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <StickyNote className="text-primary size-4" />
@@ -112,8 +112,10 @@ export function NotesPanel({ onClose }: NotesPanelProps) {
           <div className="text-muted-foreground px-2 py-8 text-center text-xs leading-relaxed">
             Select text in the document and click{" "}
             <span className="text-foreground font-medium">Add note</span> to
-            leave an instruction for the AI. Notes aren't saved — copy them out
-            when you're done.
+            leave an instruction for the AI.{" "}
+            {kept
+              ? "Notes are kept with the file until you delete them."
+              : "Notes aren't saved — copy them out when you're done."}
           </div>
         ) : (
           <ul className="space-y-2.5">
@@ -130,7 +132,7 @@ export function NotesPanel({ onClose }: NotesPanelProps) {
                     activeId === n.id
                       ? "ring-2 ring-amber-400 ring-offset-1 ring-offset-background"
                       : ""
-                  }`}
+                  } ${n.resolved ? "opacity-60" : ""}`}
                 >
                   <div className="mb-1.5 flex items-start justify-between gap-2">
                     <button
@@ -142,6 +144,7 @@ export function NotesPanel({ onClose }: NotesPanelProps) {
                       <span className="text-muted-foreground group-hover/loc:text-foreground block truncate text-[10px] font-medium uppercase tracking-wide">
                         {i + 1}
                         {ref ? ` · ${ref}` : ""}
+                        {n.resolved ? " · resolved" : ""}
                       </span>
                       <span className="text-muted-foreground/90 group-hover/loc:text-foreground/90 line-clamp-2 text-[11px] italic underline decoration-dotted underline-offset-2">
                         “{n.quote.replace(/\s+/g, " ").trim()}”
@@ -161,6 +164,17 @@ export function NotesPanel({ onClose }: NotesPanelProps) {
                           <Copy className="size-3.5" />
                         )}
                       </button>
+                      {kept && (
+                        <button
+                          type="button"
+                          onClick={() => resolve(n.id, !n.resolved)}
+                          title={n.resolved ? "Open this note again" : "Mark as resolved"}
+                          aria-label={n.resolved ? "Open this note again" : "Mark as resolved"}
+                          className="hover:bg-muted text-muted-foreground hover:text-foreground grid size-6 place-items-center rounded"
+                        >
+                          {n.resolved ? <RotateCcw className="size-3.5" /> : <CircleCheck className="size-3.5" />}
+                        </button>
+                      )}
                       {!editing && (
                         <button
                           type="button"
@@ -229,6 +243,11 @@ export function NotesPanel({ onClose }: NotesPanelProps) {
                       Add an instruction…
                     </button>
                   )}
+                  {n.replies?.map((r) => (
+                    <p key={r.at} className="text-muted-foreground mt-2 whitespace-pre-wrap border-l-2 pl-2 text-[12px] leading-relaxed" title={new Date(r.at).toLocaleString()} data-note-reply>
+                      {r.text}
+                    </p>
+                  ))}
                 </li>
               );
             })}

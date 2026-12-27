@@ -1,5 +1,7 @@
 import type { CommandSpec } from "../spec";
+import askForReview from "./playbooks/ask-for-review.md?raw";
 import changeSettings from "./playbooks/change-settings.md?raw";
+import driveTheWindow from "./playbooks/drive-the-window.md?raw";
 import findAndRead from "./playbooks/find-and-read.md?raw";
 import reviewWithNotes from "./playbooks/review-with-notes.md?raw";
 import setUpAProject from "./playbooks/set-up-a-project.md?raw";
@@ -27,8 +29,10 @@ const PLAYBOOKS: Record<string, string> = {
   "show-a-document": showADocument,
   "set-up-a-project": setUpAProject,
   "review-with-notes": reviewWithNotes,
+  "ask-for-review": askForReview,
   "find-and-read": findAndRead,
   "change-settings": changeSettings,
+  "drive-the-window": driveTheWindow,
 };
 
 /** Splits "---\nkey: value\n---\nbody". Values are single lines. */

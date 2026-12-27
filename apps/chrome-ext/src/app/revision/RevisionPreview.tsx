@@ -39,7 +39,7 @@ export function RevisionPreview() {
   return (
     <div className="flex h-full flex-col">
       {/* Banner */}
-      <div className="bg-amber-500/10 text-foreground flex shrink-0 flex-wrap items-center gap-2 border-b border-amber-500/30 px-3 py-1.5 text-xs">
+      <div className="@container bg-amber-500/10 text-foreground flex shrink-0 flex-wrap items-center gap-2 border-b border-amber-500/30 px-3 py-1.5 text-xs">
         <span className="font-medium">Previewing {label}</span>
         <span className="text-muted-foreground">read-only</span>
 
@@ -52,7 +52,7 @@ export function RevisionPreview() {
             title="Render this revision"
           >
             <BookOpenText className="size-3.5" />
-            <span className="hidden sm:inline">Rendered</span>
+            <span className="hidden @xl:inline">Rendered</span>
           </Button>
           <Button
             variant={preview.mode === PREVIEW_MODE.diff ? "secondary" : "ghost"}
@@ -63,7 +63,7 @@ export function RevisionPreview() {
             title={prev ? "Diff vs the previous revision" : "No previous revision to diff"}
           >
             <GitCompareArrows className="size-3.5" />
-            <span className="hidden sm:inline">Diff vs prev</span>
+            <span className="hidden @xl:inline">Diff vs prev</span>
           </Button>
           <Button
             variant="ghost"
@@ -73,7 +73,7 @@ export function RevisionPreview() {
             title="Back to the live document"
           >
             <ArrowLeft className="size-3.5" />
-            <span className="hidden sm:inline">Exit</span>
+            <span className="hidden @xl:inline">Exit</span>
           </Button>
         </div>
       </div>

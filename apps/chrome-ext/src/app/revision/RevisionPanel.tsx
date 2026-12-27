@@ -93,6 +93,7 @@ export function RevisionPanel() {
 
   return (
     <aside
+      aria-label="Revisions"
       className={cn(
         "bg-background relative flex h-full flex-col",
         resizing && "select-none",

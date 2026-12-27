@@ -8,6 +8,8 @@
  * key changed in Settings shows changed everywhere.
  */
 
+import type { GuidePlace } from "../guideNames";
+
 /** In the order the Help page shows them. */
 export const FEATURE_AREAS = [
   "Projects",
@@ -51,6 +53,8 @@ export interface Feature {
   title: string;
   /** What it is for, in one or two short sentences. Plain English. */
   text: string;
+  /** Where the how-to guides explain it: a guide, or a heading in it (docs/guides). */
+  guide: GuidePlace;
   /** How to do it with the mouse, one sentence. Left out when there is no way. */
   mouse?: string;
   /** Palette command ids (renderer/src/commands.ts). Their titles and keys
