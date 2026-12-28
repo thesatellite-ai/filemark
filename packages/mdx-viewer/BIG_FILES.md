@@ -26,7 +26,7 @@ Files below 500,000 characters (`SECTIONS_FROM_CHARS` in `src/SectionedBody.tsx`
    - It cuts at the start of a line, never inside a code fence.
    - It prefers to cut before a heading, then at a blank line.
    - `SectionedBody` reads that part with ReactMarkdown and the same plugins (`src/pipeline.ts`), so the first screen shows at once.
-   - A box of about the height of the rest of the file follows it, so the scroll bar is about right from the start.
+   - A box of about the height of the rest of the file follows it, so the scroll bar is about right from the start. A reader who is in that box already sees a small piece of the text there (`src/UnreadRest.tsx`, "A place not read yet").
 2. **Whole file, in a worker.** `src/read.worker.ts` runs `readSections` (`src/readSections.ts`). It reads the **whole** text into one tree with the viewer's own plugins, then splits the finished tree into sections.
    - It posts a `plan` first: section ranges, lines, ids and headings.
    - Then it posts one `section` message per section: the nodes, plus that section's text as find in page sees it.
@@ -124,7 +124,8 @@ Before each of these, `placeOf` notes the first drawn block on screen and how fa
 - A reader at the very end stays at the end (`endSince`, `stickToEnd`). Our own move to the end is not taken as the reader's (`ownTop`), so a jump that starts from the end is not pulled back.
 - **A lookup that waited for the read** (a saved place restored on open, a link, a line) is done when the read arrives, unless the reader has moved the page since it was asked for (`pendingAt` against `movedAt`).
   - Example: a saved place restored on open, then a jump to the end before the read is done, ends at the end.
-- **The reading place, by block.** Hosts keep a document's place as a scroll position. Before the read is done, everything past the first part is one box, so that position cannot show the same text; once read, the boxes not drawn yet have guessed heights, so it can point at another line. So the body also notes the place as a block: its line and how far from the top of the screen it was (`ReadingPlace`), once the scrolling stops and only when the whole file is read. It is kept per file in memory and in the host's storage, so it lasts over a restart. When the host later asks for that same scroll position (a tab shown again, history back, a reload, a restart), the body puts that block back where it was once the read is done, and ends the host's pinning (`SCROLL_CLAIM_EVENT`). A move by the reader in between wins.
+- **The reading place, by block.** Hosts keep a document's place as a scroll position. Before the read is done, everything past the first part is one box, so that position cannot show the same text; once read, the boxes not drawn yet have guessed heights, so it can point at another line. So the body also notes the place as a block: its line and how far from the top of the screen it was (`ReadingPlace`), once the scrolling stops and only when the whole file is read. It is kept per file in memory and in the host's storage, so it lasts over a restart. When the host later asks for that same scroll position (a tab shown again, history back, a reload, a restart), the body shows a piece of the text with that block where it was at once ("A place not read yet"), puts the block itself back there once the read is done, and ends the host's pinning (`SCROLL_CLAIM_EVENT`). A place inside the first part is put back at once (`restoreEarly`). A move by the reader in between wins.
+  - A block can be longer than many screens. So the note also has the same place finer (`at`, `src/spot.ts`): the table row, the list item or the line of code at the top of the screen.
 - **A place on a box not drawn yet.** If the block at the top of the screen is still a box (a jump has just landed there), the place is noted again a moment later, up to 20 times (`PLACE_NOTE_TRIES`), from the first block with a line inside it. Without this, `open FILE:LINE` followed by a tab switch noted no place, and the return landed elsewhere.
 - **The host page itself scrolls (VS Code webview):** `scrollerOf` falls back to `document.scrollingElement`, and the window is the frame (`frameOf`, `rootOf`).
 
@@ -144,10 +145,26 @@ The finished read of the last few long documents stays in memory (`src/keptReads
 
 While a long file is still read, or a new version of it after a change on disk:
 
-- **A quiet sign** at the bottom of the document: "Loading the rest of this file", or "Showing the earlier version while the new one loads" (`.fv-reading-sign`, not printed, not found by find in page). No button.
+- **A sign** near the top of the view, with a turning ring (still when the reader asks for reduced motion): "Loading the rest of this file…", or "Showing the earlier version while the new one loads…" (`.fv-reading-sign`, not printed, not found by find in page). It is the first child of the body and sticks to the top of the screen; it takes no room. No button. It was a small line at the bottom of the screen before, and was not noticed.
+- **An empty part says so too:** "Loading this part of the file…" in the middle of the view, whenever the box for the rest is on the screen with no text there (`.fv-rest-wait`). When the read fails it says "This part of the file could not be read."
 - **`loading`** in `filemark view show` and `filemark ui state` (true while any shown document is still read, `stillReading` in `@filemark/core`).
 - **Find bar (desktop):** the count shows a `+` ("3 of 120+", or "None yet") and the bar says more may be found.
 - **Everything that acts on the document waits for the read** or says so: `view scroll LINE`, `open FILE:LINE`, `note add`, `fold list/close/open` (they use the headings of the whole file, drawn or not: `sectionHeadings`, `HEADINGS_EVENT`), find.
+
+## A place not read yet
+
+Before the read is done, everything past the first part is one empty box. A reader who reloads the window deep in a big file, starts the app again there, or scrolls down at once, looked at a blank page until the whole file was read: 15–19 s for a 5 MB file on the busy server **[measured]**. Now the box shows a small piece of the text at the place of the reader (`src/UnreadRest.tsx`).
+
+- **What is read:** `src/pieceAt.ts` cuts from about 4,000 characters above the line to 12,000 below it, 30,000 at most, and the page reads it with the same plugins and components as the first part. Finding the lines and code fences of 10 MB takes one pass, about 30 ms **[measured]**.
+- **Where it is cut:** at a heading, else at another block, else at a list item. Deep in one long code block or table, the opening line of the fence or the two head lines of the table are put in front, so the text is still read as code or as a table.
+- **Which line:** the remembered place (`ReadingPlace`), when the host put the page back at it and the reader has not moved since. It may still be on its way from the host's storage; the piece waits for it for 1 s at most (`PLACE_LOAD_MS`). Without one, the scroll position is taken as a share of the text.
+- **When the reader scrolls** out of the piece, another one is made once the page is still for 80 ms, or after 250 ms of scrolling without a stop. Text already on the screen stays where it is.
+- **It is held by a line, not by its place in the box.** The first part above it grows while its code is coloured, which moved the piece by about 120 px **[measured]**. So a line of the piece is kept at its height on the screen (`Anchor`).
+- **It is a picture, not a part of the document** (`src/pieceMarks.ts`). It has no `data-line`, no `id` and no task line, so no link, `open FILE:LINE`, note, contents list or "is it in the first part" check can take it for the real text; its lines are kept as `data-fv-piece-line`. It is `inert`, find in page skips it, and its task boxes show the reader's marks and change nothing.
+- **The swap:** when the read arrives, `SectionedBody` asks the piece which line is at the top of the screen (`beforeSwap`), draws the sections on the screen in the same step, and puts that line at the same height before the page is painted. It does not when a jump is waiting (a link, a line).
+- **Known limits:** links inside the piece cannot be clicked and its text cannot be selected until the read is done. A link reference or footnote defined far away shows as plain text in the piece, as in the first part.
+
+Tests: `src/pieceAt.test.ts` (where it is cut), `src/pieceMarks.test.ts` (no mark that a lookup could take), `apps/desktop/test/renderer/unreadPlace.test.ts` (reload, restart, scrolling while loading, long code block, table and list, no headings, Windows line ends, front matter; all of them fail without this).
 
 ## How to measure
 
@@ -163,6 +180,7 @@ The bench scripts are kept outside the repo. To repeat them:
 - The made-up test files: `big-5mb.md` (mixed prose, tables, code, lists, a diagram), `tasks-5mb.md` (75,000 task lines) and `big-10mb.md`. These are too even: they hid the slow reads above. So the bench also uses files of other shapes: `heads.md` (1.9 MB, 100,000 short headings), `mixed.md` (5 MB, 21,782 headings, HTML blocks and details, right-to-left text and emoji, very long lines, footnotes and link references at the end), `table.md` (2 MB, one table of 22,400 rows) and `crlf.md` (Windows line ends, a long nested list and a long code block).
 - **Places** (`places-desk.mjs`, `places-ext.mjs`): every way to open or come back to a place, each on a file not read yet and on one that is read (see "Coming back to a tab").
 - **While loading** (`fresh-desk.mjs`): within a second of a first open of `mixed.md` or `heads.md`: `view scroll LINE`, `open FILE:LINE`, `note add` on a far line, `fold list` and `fold close` of the last section, the find count, `loading` and the sign, a change on disk, raw and back, and returns.
+- **A place not read yet** (`reload-desk.mjs`, `scroll-desk.mjs`): a small script in the page notes in every frame which line is at the top of the screen and whether there is text in its middle, from the first moment. Reload the window (and start the app again) at part 20 and far down, and scroll, jump and drag while the file loads; on 1, 5 and 10 MB and on files that are one long code block, table or list.
 - **Raw and rendered** (`raw-desk.mjs`): on mixed.md, big-5mb, mid-450k and small.md, rendered at a line → raw → rendered, then raw, scroll, rendered: the line at the top stays within 3 lines each time. `main` fails it (the raw view of mixed.md opened 16,000 lines away).
 - **Memory of kept reads** (`mem-kept.mjs`): the JS heap after a forced garbage collection with 0, 1, 4 and 10 big tabs, then with a small file shown, then with every tab closed.
 
@@ -333,6 +351,27 @@ The desktop keeps each tab's place as a scroll position, and the body keeps it a
 - **Why the earlier bench passed both:** it opened the file, waited for the read, and only then jumped and left; and it came back with the same small file in between. The bench now opens at a line as the first open of the file, comes back after a jump, with a different big file in between, 10 times, and also after four other big files (the kept read is gone), after a window reload and after a restart with the tab open. The build before these fixes fails it; the new one passes all 35 cases (`places-desk.mjs`).
 - **Kept reads** (above): a return to one of the last few documents is drawn at once at its place (about 1 s from the command to the answer, the right line at once); one that is no longer kept is read again (about 10–13 s for 5 MB on the busy server) with the loading sign, and then put at the same line.
 
+### A place not read yet **[measured]**
+
+The same machine and hour, `main` and the change side by side, on a busy server. Time from the reload until there is text at the reader's place:
+
+| Desktop, case | before | after | longest freeze, before → after |
+|---|---:|---:|---:|
+| 1 MB, part 20, window reload | 4.2 s | 1.0 s | 265 → 244 ms |
+| 1 MB, far down, window reload | 4.5 s | 0.7 s | 307 → 284 ms |
+| 5 MB, part 20, window reload | 15.3 s | 1.1 s | 275 → 268 ms |
+| 5 MB, part 20, app started again | 16.0 s | 1.3 s | 366 → 284 ms |
+| 5 MB, far down, window reload | 16.0 s | 1.0 s | 314 → 282 ms |
+| 5 MB, far down, app started again | 15.4 s | 1.3 s | 369 → 514 ms |
+| 10 MB, far down, window reload | 21.5 s | 0.8 s | 255 → 212 ms |
+
+- About 0.3–0.6 s of the time after is the window itself starting: the page is not there yet.
+- **The packed app on a laptop** (Apple silicon): text after 0.2–0.5 s in the same cases; the read is done after 1.3 s (1 MB), 5.1 s (5 MB) and 10 s (10 MB), and until then the page was blank before. No freeze over 131 ms.
+- **The extension** (5 MB, a jump to 40 % while it loads): blank for 7.6–9.3 s before, 0.2–0.3 s after.
+- **Scrolling before the read is done** (5 MB, first open; a steady wheel, jumps to 20 %, 40 % and the end): blank for 12–14 s before, 0.05–0.4 s in all after.
+- **At the swap** the line at the top of the screen moves by 0.5 px at most in these cases, and by 1.1 px in one long code block. At the very top of a long list it moved by 3 px.
+- **One long table** (9,000 rows, 0.8 MB) freezes for about 1 s when the read table is drawn, with and without this change (0.93 s on `main`): it is one section.
+
 ## Why this method
 
 ### Sections, not one block per Markdown block
@@ -434,13 +473,13 @@ Source: [How I render 10 MB Markdown files in the browser](https://igorstechnocl
 ## Known limits
 
 - Before the background read is done (about 10–13 s for 5 MB on the busy server):
-  - only the first part is in the page;
+  - only the first part is in the page, and a picture of the text at the reader's place;
   - lookups wait and are done when it arrives;
   - print, copy and export wait;
   - the browser's own find sees only the first part.
 - When `print` is opened from the browser menu before the read is done, it prints the first part only.
 - Review (desktop) lists a 5 MB file as too large, the same as `main`.
-- Coming back to a big tab that is no longer among the kept reads reads it again in the worker (about 10 s for 5 MB on the busy server); until then only the first part is in the page and the loading sign shows.
+- Coming back to a big tab that is no longer among the kept reads reads it again in the worker (about 10 s for 5 MB on the busy server); until then the first part, a piece of the text at the reader's place and the loading sign show.
 - A file opened in a tab that is not shown is read only when it is shown (desktop and extension: only the shown document is drawn).
 - The heights remembered for coming back are kept for the last 20 documents. An older one starts from the guess again; the place by block still puts the same line back.
 
@@ -449,6 +488,7 @@ Source: [How I render 10 MB Markdown files in the browser](https://igorstechnocl
 - **`SECTION_CHARS` or `splitList`:** run `readSections.test.ts`, and check that find rows still match the drawn text (`findText` follows `pageText.ts`).
 - **The plugins in `pipeline.ts`:** both the first part and the worker use them. A plugin that needs the whole document (references, footnotes, ids) only works in the worker read, so check the first part too.
 - **`placeOf` / `keepPlace` / `stickToEnd`:** run the 20-of-20 jump checks, and check live reload while scrolled to the middle.
+- **The plugins, the first part, or a mark that lookups read (`data-line`, `id`, a task line):** check the piece too (`pieceMarks.ts`): it must not have the mark.
 - **`scrollerOf`:** check a page that scrolls itself (VS Code) as well as a scroll box (desktop, extension).
 - **A new feature that looks for an element:** call `drawTo` before the lookup, or `whenRead` and look again.
 - **A new check that runs over every link:** use `sectionIds()`, not `drawTo`.

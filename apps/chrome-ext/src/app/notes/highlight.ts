@@ -9,6 +9,7 @@
 // from the current DOM whenever we (re)build the highlights. That survives any
 // re-render because the text is re-found each time.
 
+import { PIECE_ATTR } from "@filemark/core";
 import { BODY_SELECTOR, DATA_LINE_ATTR, DATA_LINE_END_ATTR, HEADING_SELECTOR } from "./constants";
 
 interface FlatSeg {
@@ -25,7 +26,11 @@ interface Flat {
 function buildFlat(body: HTMLElement): Flat {
   const segs: FlatSeg[] = [];
   let text = "";
-  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  // Not the piece shown while a long file is read: the same words come again
+  // once it is.
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, (node) =>
+    node instanceof Text ? NodeFilter.FILTER_ACCEPT : (node as Element).hasAttribute(PIECE_ATTR) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP,
+  );
   let n: Node | null;
   while ((n = walker.nextNode())) {
     const t = n as Text;

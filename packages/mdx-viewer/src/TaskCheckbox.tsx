@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { inStaleVersion, type FileRef, type StorageAdapter } from "@filemark/core";
 import { TASK_STATE_LABELS, type ExtraTaskState } from "./remarkTaskStates";
+import { InPiece, PIECE_TASK_LINE_ATTR } from "./pieceMarks";
 import { holdTaskMarks, readMarks, setMark as keepMark } from "./taskMarks";
 
 interface Props extends React.InputHTMLAttributes<HTMLInputElement> {
@@ -46,6 +47,9 @@ export function TaskCheckbox({
   const [mark, setMark] = useState<boolean | undefined>(undefined);
   const checked = mark ?? inFile;
   const ref = useRef<HTMLInputElement | null>(null);
+  /** In a piece of a document still being read: it shows the reader's mark
+   *  and changes nothing. */
+  const inPiece = useContext(InPiece);
 
   // Stable identifier for this checkbox in this file. Resolution order:
   //   1. `data-fv-task-line` on the closest `<li>` ancestor — set by
@@ -58,12 +62,13 @@ export function TaskCheckbox({
   // Use a string prefix so JSON storage stays object-shaped instead of
   // turning into an array for integer-only keys.
   const keyOf = (el: HTMLInputElement): string => {
-    const li = el.closest("li[data-fv-task-line]") as HTMLElement | null;
-    const liLine = li?.getAttribute("data-fv-task-line");
+    const attr = inPiece ? PIECE_TASK_LINE_ATTR : "data-fv-task-line";
+    const liLine = el.closest(`li[${attr}]`)?.getAttribute(attr);
     if (liLine) {
       const n = parseInt(liLine, 10);
       if (Number.isFinite(n)) return `L${n}`;
     }
+    if (inPiece) return "";
     if (typeof line === "number") return `L${line}`;
     const idx = indexOfTask(el);
     return idx >= 0 ? `i${idx}` : "";
@@ -88,7 +93,7 @@ export function TaskCheckbox({
       if (cancelled) return;
       const kept = marks[k];
       setMark(kept === undefined || kept === inFile ? undefined : kept);
-      if (kept === inFile) void keepMark(storage, file.id, k, undefined, kept);
+      if (kept === inFile && !inPiece) void keepMark(storage, file.id, k, undefined, kept);
     });
     return () => {
       cancelled = true;
@@ -99,7 +104,7 @@ export function TaskCheckbox({
   const onChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const next = e.target.checked;
     // A version being replaced by a newer one: its line is out of date.
-    if (inStaleVersion(e.target)) return;
+    if (inPiece || inStaleVersion(e.target)) return;
     // Back to what the file says: no mark.
     setMark(next === inFile ? undefined : next);
     if (!storage) return;

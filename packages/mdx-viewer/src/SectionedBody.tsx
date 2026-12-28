@@ -3,6 +3,9 @@
  *
  * - The first part is read on the page at once (firstPart), so the first
  *   screen shows right away.
+ * - A reader further down than that (a reload, a restart, a scroll before the
+ *   read is done) is shown a small piece of the text around their place until
+ *   then (UnreadRest).
  * - The reading worker reads the whole text (so references, footnotes,
  *   heading ids and lines are those of the whole file) and sends it back in
  *   sections of whole top-level blocks (readSections).
@@ -32,6 +35,7 @@ import {
   HEADINGS_EVENT,
   IDS_EVENT,
   READ_ATTR,
+  READING_SIGN_ATTR,
   STALE_ATTR,
   SCROLL_CLAIM_EVENT,
   SECTION_ATTR,
@@ -51,7 +55,10 @@ import { keepRead, keptRead } from "./keptReads";
 import { markdownPlugins } from "./pipeline";
 import { urlTransformFor } from "./urlTransform";
 import { readInWorker } from "./readClient";
+import { frameOf, scrollerOf } from "./scroller";
 import { toElements } from "./sectionElements";
+import { findLine, spotAt, type Spot } from "./spot";
+import { UnreadRest, type UnreadRestHandle } from "./UnreadRest";
 import type { Heading, SectionInfo } from "./readProtocol";
 
 /** From this many characters a document is read off the page and drawn by
@@ -126,25 +133,6 @@ function blockHeadings(r: Read): BlockHeading[] {
   });
   headingsOf.set(r, out);
   return out;
-}
-
-function scrollerOf(el: HTMLElement): HTMLElement | null {
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    if (p === document.documentElement) break;
-    if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
-  }
-  // No box of its own: the page itself scrolls (the VS Code preview). Without
-  // this, keeping the place, staying at the end and waiting for a jump to
-  // land were all off there (BIG_FILES.md, Findings).
-  return (document.scrollingElement as HTMLElement | null) ?? null;
-}
-
-/** The part of the window the scroll box shows. The page's own scroller
- *  (`<html>`) reports the whole page as its rectangle, not the window. */
-function frameOf(scroller: HTMLElement): { top: number; bottom: number } {
-  if (scroller === document.scrollingElement) return { top: 0, bottom: window.innerHeight };
-  const r = scroller.getBoundingClientRect();
-  return { top: r.top, bottom: r.bottom };
 }
 
 /** The IntersectionObserver root: the window itself for the page's scroller. */
@@ -309,10 +297,11 @@ function targetElement(box: HTMLElement, t: DrawTarget): HTMLElement | null {
  * tab"). `top` is the scroll position the host saved with it: only when the
  * host put back that very position is it this place.
  */
-interface ReadingPlace {
+interface ReadingPlace extends Spot {
   top: number;
-  line: number;
-  offset: number;
+  /** The same place finer than a block (a table row, a line of code): what a
+   *  piece of the text is laid out by when the block is longer than it. */
+  at?: Spot;
 }
 const places = new Map<string, ReadingPlace>();
 const PLACES_KEPT = 200;
@@ -325,6 +314,14 @@ const PLACE_WAIT_MS = 3000;
 /** How often a place on a block not drawn yet is tried again. */
 const PLACE_NOTE_TRIES = 20;
 const placeStorageKey = (key: string): string => `${key}:reading-place`;
+/** How long a piece of the text waits for the place kept in storage. */
+const PLACE_LOAD_MS = 1000;
+/** A block this far above the screen, of a place noted without its `at`:
+ *  the line is guessed from about the height of a line. */
+const FAR_ABOVE_PX = 3_000;
+const LINE_PX = 24;
+const isSpot = (v: unknown): v is Spot => typeof v === "object" && v !== null && ["line", "offset"].every((k) => typeof (v as Record<string, unknown>)[k] === "number");
+const spotOf = (p: ReadingPlace): Spot => (isSpot(p.at) ? p.at : { line: p.line, offset: p.offset });
 const isReadingPlace = (v: unknown): v is ReadingPlace =>
   typeof v === "object" && v !== null && ["top", "line", "offset"].every((k) => typeof (v as Record<string, unknown>)[k] === "number");
 
@@ -454,6 +451,13 @@ export function SectionedBody(p: SectionedProps) {
   const remembered = useRef<ReadingPlace | null>(placeKey ? (places.get(placeKey) ?? null) : null);
   /** The scroll position the host put the page at before the read. */
   const shownAt = useRef<number | null>(null);
+  /** The place in storage was asked for and did not answer yet (until then). */
+  const placeLoading = useRef(placeKey && storage ? performance.now() + PLACE_LOAD_MS : 0);
+  /** The piece of the text shown in the rest before the read is done. */
+  const rest = useRef<UnreadRestHandle | null>(null);
+  /** The line at the top of the screen when the read came in: put back there
+   *  in the same step that swaps the read text in. */
+  const swap = useRef<{ place: ReadingPlace; placed: boolean } | null>(null);
   const callbacks = useRef({ onHeadings, onDrawn });
   callbacks.current = { onHeadings, onDrawn };
 
@@ -464,13 +468,72 @@ export function SectionedBody(p: SectionedProps) {
     [firstText, fileLinks, ownTags, lineOffset, glossaryTerms, components],
   );
 
+  /** Before the read: the remembered place, when the host has put the page
+   *  back at it and the reader has not moved since. The box for the rest is
+   *  of a guessed height; when it is too short the page stops at its end. */
+  const placeBefore = useRef((): ReadingPlace | null => {
+    const back = remembered.current;
+    const scroller = boxRef.current && scrollerOf(boxRef.current);
+    if (!back || !scroller || movedAt.current !== 0) return null;
+    const t = pending.current;
+    if (t && !("top" in t)) return null;
+    const top = t ? t.top : scroller.scrollTop;
+    const cut = top > 0 && top < back.top && top + scroller.clientHeight >= scroller.scrollHeight - 2;
+    return cut || Math.abs(top - back.top) < 2 ? back : null;
+  }).current;
+  /** The same as a line, for the piece shown there ("wait": not known yet). */
+  const startSpot = useRef((): Spot | "wait" | null => {
+    if (!remembered.current && performance.now() < placeLoading.current) return "wait";
+    const back = placeBefore();
+    if (!back) return null;
+    // In the first part, which is lower once it is drawn in full: the page
+    // is about to move to it (restoreEarly).
+    if (inFirstPart(boxRef.current!, { line: spotOf(back).line })) return "wait";
+    return !isSpot(back.at) && back.offset < -FAR_ABOVE_PX ? { line: back.line + Math.round(-back.offset / LINE_PX), offset: 0 } : spotOf(back);
+  }).current;
+  const readerMoved = useRef(() => movedAt.current !== 0).current;
+  /** The drawn sections around a line. */
+  const sectionsAt = useRef((r: Read | null, line: number): Element[] => {
+    if (!r) return [...(boxRef.current?.querySelectorAll(`[${SECTION_ATTR}="0"]`) ?? [])];
+    const i = sectionOfLine(r.plan, line);
+    return [i - 1, i, i + 1].flatMap((j) => boxRef.current?.querySelector(`[${SECTION_ATTR}="${j}"]:not([${UNDRAWN_ATTR}])`) ?? []);
+  }).current;
+
   // The whole text, read in the worker. The version on screen stays until
   // the new one is complete.
   useEffect(() => {
     setFailed(null);
+    /** The first read is in: what is at the top of the screen stays there
+     *  (swap), unless a jump is waiting. Gives the sections on the screen, so
+     *  they are drawn in the same step and no box shows in between. */
+    const beforeSwap = (next: Read): number[] => {
+      if (!next.plan.length) return [];
+      const t = pending.current;
+      if (t && !("top" in t) && ("all" in t || movedAt.current <= pendingAt.current)) return [];
+      const seen = rest.current?.seen() ?? null;
+      const back = placeBefore();
+      if (!back && atEnd.current) return [next.plan.length - 1];
+      const box = boxRef.current;
+      const scroller = box && scrollerOf(box);
+      // In the first part: by its line too, not by its share of a section
+      // that is not cut at the same place.
+      const inFirst = (): Spot | null => (scroller && scroller.scrollTop > 0 ? (sectionsAt(null, 0).map((el) => spotAt(el, frameOf(scroller).top))[0] ?? null) : null);
+      const spot = back ? spotOf(back) : (seen?.top ?? inFirst());
+      if (spot) {
+        pending.current = null;
+        swap.current = { place: back ?? { top: 0, ...spot, at: spot }, placed: false };
+      }
+      const from = seen ? seen.from : spot?.line;
+      const to = seen ? seen.to : spot?.line;
+      const at = new Set<number>();
+      if (spot) at.add(sectionOfLine(next.plan, spot.line));
+      if (from !== undefined && to !== undefined) for (let i = sectionOfLine(next.plan, from); i <= sectionOfLine(next.plan, to); i++) at.add(i);
+      return [...at];
+    };
     /** Shows a finished read. */
     const take = (next: Read): void => {
       notePlace();
+      const show = readRef.current ? [] : beforeSwap(next);
       made.current = new Map();
       // The same document shown before, as wide: its sections as measured then.
       const g = geometries.get(geometryAt);
@@ -480,7 +543,7 @@ export function SectionedBody(p: SectionedProps) {
       if (px !== null) pxPerChar.current = boxPx.current = px;
       // The same sections stay drawn (those that are still there).
       const count = next.plan.length;
-      setDrawn((d) => new Set([0, ...[...d].filter((i) => i < count)]));
+      setDrawn((d) => new Set([0, ...show, ...[...d].filter((i) => i < count)]));
       setRead(next);
       setStale(false);
       callbacks.current.onHeadings(next.headings);
@@ -510,7 +573,7 @@ export function SectionedBody(p: SectionedProps) {
       keepRead(text, how, placeKey, next);
       take(next);
     });
-  }, [text, how, lineOffset, ownTags, glossaryTerms, fileLinks, geometryAt, placeKey]);
+  }, [text, how, lineOffset, ownTags, glossaryTerms, fileLinks, geometryAt, placeKey, notePlace, placeBefore]);
 
   // A new set of components (another host callback) draws every section again.
   useEffect(() => void (made.current = new Map()), [components]);
@@ -729,10 +792,10 @@ export function SectionedBody(p: SectionedProps) {
   const restorePlace = useRef((place: ReadingPlace): void => {
     const box = boxRef.current;
     const r = readRef.current;
-    if (!box || !r) return;
+    if (!box) return;
     awaitHost.current = 0;
-    const target: DrawTarget = { line: place.line };
-    drawNow.current(sectionsFor(r, target));
+    const target: DrawTarget = { line: spotOf(place).line };
+    if (r) drawNow.current(sectionsFor(r, target));
     const since = movedAt.current;
     requestAnimationFrame(() => {
       const scroller = scrollerOf(box);
@@ -742,19 +805,33 @@ export function SectionedBody(p: SectionedProps) {
       // Held there for a moment: the sections drawn next to it right after
       // the read get their real heights, and each would move it a little.
       const mine = movedAt.current;
+      const spot = spotOf(place);
+      let found = findLine(sectionsAt(r, spot.line), spot.line);
       const until = performance.now() + PLACE_HOLD_MS;
       const hold = (): void => {
         if (movedAt.current !== mine || !box.isConnected) return;
-        // The first block that starts at that line, as placeOf took it (a
-        // list and its first item start at the same line).
-        const el = box.querySelector<HTMLElement>(`[data-line="${place.line}"]`) ?? targetElement(box, target);
-        const off = el ? el.getBoundingClientRect().top - frameOf(scroller).top - place.offset : 0;
+        if (!isSpot(place.at)) {
+          // The first block that starts at that line, as placeOf took it (a
+          // list and its first item start at the same line).
+          const el = box.querySelector<HTMLElement>(`[data-line="${place.line}"]`) ?? targetElement(box, target);
+          found = el && { el, top: () => el.getBoundingClientRect().top };
+        } else if (!found?.el.isConnected) found = findLine(sectionsAt(readRef.current ?? r, spot.line), spot.line);
+        const off = found ? found.top() - frameOf(scroller).top - spot.offset : 0;
         if (Math.abs(off) >= 1) scroller.scrollTop += off;
         if (performance.now() < until) requestAnimationFrame(hold);
       };
       hold();
     });
   });
+
+  /** Before the read: a remembered place in the first part, which is on the
+   *  page already. */
+  const restoreEarly = useRef((): void => {
+    const box = boxRef.current;
+    if (readRef.current || !box) return;
+    const back = placeBefore();
+    if (back && inFirstPart(box, { line: spotOf(back).line })) restorePlace.current(back);
+  }).current;
 
   // A lookup that waited for the read: its sections now, then its place,
   // unless the reader has moved the page since it was asked for. A saved
@@ -763,6 +840,9 @@ export function SectionedBody(p: SectionedProps) {
   useEffect(() => {
     const box = boxRef.current;
     if (!read || !box) return;
+    const swapped = swap.current;
+    swap.current = null;
+    if (swapped) return restorePlace.current(swapped.place);
     const t = pending.current;
     pending.current = null;
     // The host put back the scroll position the reader left this document at
@@ -792,16 +872,21 @@ export function SectionedBody(p: SectionedProps) {
 
   // The place kept across a restart: in the host's storage.
   useEffect(() => {
+    placeLoading.current = 0;
     if (!placeKey || !storage || remembered.current) return;
     let live = true;
+    placeLoading.current = performance.now() + PLACE_LOAD_MS;
     storage
       .get(placeStorageKey(placeKey))
       .then((v) => {
-        if (live && !remembered.current && isReadingPlace(v)) remembered.current = v;
+        if (!live || remembered.current || !isReadingPlace(v)) return;
+        remembered.current = v;
+        restoreEarly();
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => void (live && (placeLoading.current = 0)));
     return () => void (live = false);
-  }, [placeKey, storage]);
+  }, [placeKey, storage, restoreEarly]);
 
   // Notes the reader's place by block once the scrolling stops. Only with the
   // whole file read: before that the host's own restore is still going on.
@@ -813,6 +898,7 @@ export function SectionedBody(p: SectionedProps) {
     const waitingForHost = (): boolean => awaitHost.current > 0 && movedAt.current === 0 && performance.now() < awaitHost.current;
     // Before the read: where the host put the page (ReadingPlace).
     shownAt.current = scrollerOf(box)?.scrollTop ?? null;
+    restoreEarly();
     // A kept read is drawn from the start, before the host puts the page
     // back: the place is restored when it does (onScroll).
     if (readRef.current && remembered.current && movedAt.current === 0) {
@@ -836,13 +922,15 @@ export function SectionedBody(p: SectionedProps) {
       const line = el ? Number(el.dataset.line) : NaN;
       if (!el || !Number.isFinite(line)) return;
       const offset = el.getBoundingClientRect().top - frameOf(scroller).top;
-      keepReadingPlace(placeKey, (remembered.current = { top: scroller.scrollTop, line, offset }), storage);
+      const fine = spotAt(at!.el, frameOf(scroller).top);
+      keepReadingPlace(placeKey, (remembered.current = { top: scroller.scrollTop, line, offset, ...(fine && { at: fine }) }), storage);
     };
     const onScroll = (e: Event): void => {
       const scroller = scrollerOf(box);
       if (!scroller || scrolled(e) !== scroller) return;
       if (!readRef.current) {
         if (movedAt.current === 0) shownAt.current = scroller.scrollTop;
+        restoreEarly();
         return;
       }
       const back = remembered.current;
@@ -856,7 +944,7 @@ export function SectionedBody(p: SectionedProps) {
       clearTimeout(timer);
       document.removeEventListener("scroll", onScroll, { capture: true });
     };
-  }, [placeKey, storage]);
+  }, [placeKey, storage, restoreEarly]);
 
   // Draws the first near section that is not drawn yet; one per frame, so
   // the page never waits long.
@@ -950,7 +1038,17 @@ export function SectionedBody(p: SectionedProps) {
       p.section = i;
       p.into = (at - s.from) / Math.max(1, s.to - s.from);
     }
-    if (scroller && (atEnd.current || endSince.current)) stickToEnd(scroller);
+    const now = swap.current;
+    const spot = now && !now.placed ? spotOf(now.place) : null;
+    const found = spot && findLine(sectionsAt(read, spot.line), spot.line);
+    if (scroller && spot && found) {
+      // The first read: the line the reader was at, back where it was.
+      now!.placed = true;
+      endSince.current = 0;
+      scroller.scrollTop += found.top() - frameOf(scroller).top - spot.offset;
+      // The host stops putting the page at its saved position.
+      scroller.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT));
+    } else if (scroller && (atEnd.current || endSince.current)) stickToEnd(scroller);
     else if (scroller && p) keepPlace(box, scroller, p);
     atEnd.current = false;
     place.current = null;
@@ -969,12 +1067,28 @@ export function SectionedBody(p: SectionedProps) {
       // scroll bar is that of the whole document from the start: a jump to
       // the end goes to the real end once the read is done (atEnd), and a
       // reader at the bottom of the first part is not taken there.
-      const rest = text.length - firstText.length;
       return [
         <div key={0} {...{ [SECTION_ATTR]: 0 }} className="fv-section">
           {first}
         </div>,
-        rest > 0 && <div key={REST} {...{ [SECTION_ATTR]: REST, [UNDRAWN_ATTR]: "" }} className="fv-section-box" style={{ height: Math.round(rest * boxPx.current) }} />,
+        text.length > firstText.length && (
+          <UnreadRest
+            key={REST}
+            attrs={{ [SECTION_ATTR]: REST, [UNDRAWN_ATTR]: "" }}
+            height={Math.round((text.length - firstText.length) * boxPx.current)}
+            text={text}
+            from={firstText.length}
+            lineOffset={lineOffset}
+            ownTags={ownTags}
+            glossaryTerms={glossaryTerms}
+            fileLinks={fileLinks}
+            components={components}
+            failed={failed !== null}
+            startSpot={startSpot}
+            readerMoved={readerMoved}
+            handle={rest}
+          />
+        ),
       ];
     }
     return read.plan.map((s, i) => {
@@ -1008,16 +1122,20 @@ export function SectionedBody(p: SectionedProps) {
     // FIND_ROWS_ATTR: once read, find in page counts every section from its
     // text, drawn or not (FIND_ROWS_EVENT). READ_ATTR: the whole file is read (export waits for it).
     <div ref={boxRef} {...{ [SECTIONS_ATTR]: "" }} className="fv-sections" {...(read && { [FIND_ROWS_ATTR]: "", [READ_ATTR]: "" })} {...(stale && { [STALE_ATTR]: "", "aria-busy": true })}>
-      {sections()}
-      {failed && <p role="note">This document could not be read in full: {failed}</p>}
-      {/* A quiet sign while the file is read, kept at the bottom of the
-          screen: until then only part of it is there, or the version shown
-          is the one before a change. Not text of the document. */}
+      {/* The sign while the file is read, kept near the top of the screen
+          where the reader looks: until then only part of the file is there,
+          or the version shown is the one before a change. Not text of the
+          document, and it takes no room. */}
       {!failed && (!read || stale) && (
-        <div className="fv-reading-sign" data-fv-find-skip="">
-          <span role="status">{stale ? "Showing the earlier version while the new one loads" : "Loading the rest of this file"}</span>
+        <div {...{ [READING_SIGN_ATTR]: "" }} className="fv-reading-sign" data-fv-find-skip="">
+          <span role="status">
+            <i className="fv-spinner" aria-hidden="true" />
+            {stale ? "Showing the earlier version while the new one loads…" : "Loading the rest of this file…"}
+          </span>
         </div>
       )}
+      {sections()}
+      {failed && <p role="note">This document could not be read in full: {failed}</p>}
     </div>
   );
 }

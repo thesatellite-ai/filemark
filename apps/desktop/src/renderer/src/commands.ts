@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, drawTo, isDarkTheme, SCROLL_CLAIM_EVENT, SECTIONS_ATTR } from "@filemark/core";
+import { DEFAULT_THEME, drawTo, isDarkTheme, PIECE_ATTR, SCROLL_CLAIM_EVENT, SECTIONS_ATTR } from "@filemark/core";
 import { readFileContent } from "@/app/fs";
 import { getHost } from "@/app/host";
 import { exportShownImages } from "@/app/imageExport";
@@ -193,7 +193,7 @@ function filesPage(line?: number): ListPage {
 
 // The active side's document (with two sides, "main" is only the left one).
 const headings = (): HTMLElement[] =>
-  [...document.querySelectorAll<HTMLElement>("[data-fv-viewer-scroll] .fv-mdx-body :is(h1, h2, h3, h4)")].filter((h) => h.textContent?.trim());
+  [...document.querySelectorAll<HTMLElement>("[data-fv-viewer-scroll] .fv-mdx-body :is(h1, h2, h3, h4)")].filter((h) => h.textContent?.trim() && !h.closest(`[${PIECE_ATTR}]`));
 
 function headingsPage(): ListPage {
   return {

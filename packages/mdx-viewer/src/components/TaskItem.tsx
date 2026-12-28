@@ -31,6 +31,7 @@
 
 import {
   Children,
+  useContext,
   isValidElement,
   useState,
   type ReactNode,
@@ -47,6 +48,7 @@ import {
   type TimeValue,
 } from "@filemark/tasks";
 import { TaskDetailSheet } from "./TaskDetailSheet";
+import { InPiece, PIECE_TASK_LINE_ATTR } from "../pieceMarks";
 
 // Props flowing in from react-markdown's `li` component handler.
 // `node` carries the hast node — we need `position.start.line` to find
@@ -59,6 +61,7 @@ type LiProps = HTMLAttributes<HTMLLIElement> & {
 export function TaskItem({ node, className, children, ...rest }: LiProps) {
   const line = node?.position?.start?.line;
   const task = useTaskByLine(line);
+  const inPiece = useContext(InPiece);
   // Detail sheet open state — per-row local state. Not persisted (v1).
   const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -92,7 +95,7 @@ export function TaskItem({ node, className, children, ...rest }: LiProps) {
   return (
     <li
       className={className}
-      data-fv-task-line={task.line ?? undefined}
+      {...{ [inPiece ? PIECE_TASK_LINE_ATTR : "data-fv-task-line"]: task.line ?? undefined }}
       {...rest}
     >
       {cleaned}
