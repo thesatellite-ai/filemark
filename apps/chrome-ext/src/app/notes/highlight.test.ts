@@ -103,3 +103,28 @@ describe("anchorIndexOf ↔ resolveRange round-trip", () => {
     expect(anchorIndexOf(body, resolved!)).toBe(anchor);
   });
 });
+
+describe("repeated text: the note's own place", () => {
+  const items = [1, 2, 3]
+    .map((n) => `<li data-line="${n * 4}" data-line-end="${n * 4 + 2}">Item ${n}<ul><li data-line="${n * 4 + 2}">level 3 deep</li></ul></li>`)
+    .join("");
+
+  it("a note made for a whole block anchors at that block, not at the start of the page", () => {
+    const body = mountBody(`<ul>${items}</ul>`);
+    const third = body.querySelectorAll("li[data-line='14']")[0]!;
+    const range = document.createRange();
+    range.selectNodeContents(third);
+    const anchor = anchorIndexOf(body, range);
+    expect(anchor).toBe(body.textContent!.lastIndexOf("level 3 deep"));
+    const r = resolveRange(body, "level 3 deep", anchor);
+    expect(r!.startContainer.parentElement).toBe(third);
+  });
+
+  it("the note's line finds its copy, also when its anchor is off", () => {
+    const body = mountBody(`<ul>${items}</ul>`);
+    const r = resolveRange(body, "level 3 deep", 0, 10);
+    expect(r!.startContainer.parentElement!.getAttribute("data-line")).toBe("10");
+    // No line: the anchor decides, as before.
+    expect(resolveRange(body, "level 3 deep", 0)!.startContainer.parentElement!.getAttribute("data-line")).toBe("6");
+  });
+});

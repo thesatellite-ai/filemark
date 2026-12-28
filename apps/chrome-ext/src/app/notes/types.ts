@@ -100,6 +100,9 @@ export interface NotesProviderProps {
   fileName: string;
   /** Keeps the notes. Must stay the same object. Without it they are not kept. */
   store?: NotesStore;
+  /** Lines of front matter above the body: a note's line minus these is its
+   *  `data-line` in the page, which finds it among repeated text. */
+  lineOffset?: number;
   children: ReactNode;
 }
 

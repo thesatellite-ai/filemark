@@ -29,7 +29,7 @@ export const imagesCommands: CommandSpec[] = [
     details: [
       "The app draws the file in a window that is never shown: open tabs, the clipboard and what you are reading stay as they are. When Filemark is not running, it starts without a window and ends again.",
       "It draws the file as it is on disk, without text that is not saved, in the theme set in Settings.",
-      "Images are named after their title, else after the heading above them. Those in tabs, folds and far down the page are included. One that can't be saved is listed as skipped and the rest goes on; the exit code stays 0.",
+      "Images are named after their title, else after the heading above them. Those in tabs, folds and far down the page are included. A picture the document shows is saved at any size; a picture of 32 × 32 pixels or less that the document does not name (an icon the page adds) is listed as skipped, and emoji are left out. One that can't be saved is listed as skipped and the rest goes on; the exit code stays 0.",
     ],
     output: "The path of each file written, then what was skipped and why. --json: {path, folder, files: [{path, kind (diagram, chart, image)}], skipped: [{name, kind, reason}]}; files is empty when the document has no images.",
     errors: ["There is no file at FILE, or Filemark does not show that kind of file.", "The folder can't be made or written."],

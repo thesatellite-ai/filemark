@@ -2,6 +2,18 @@
 
 All notable changes to the Filemark VS Code extension are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## 0.1.6 — 2026-12-28
+
+### Changed
+
+- **Very large files** — Markdown files of 0.5 MB and more show their first page at once and stay usable while the rest is read in the background. Links to a heading, the synchronised scrolling and task ticks reach every part of the file.
+- **Ticks from outside** — a task ticked in the file shows as ticked in the open preview.
+
+### Fixed
+
+- Ticks made in two previews of the same file no longer overwrite each other.
+- Plain bullets keep their mark in a list that also has tasks.
+
 ## 0.1.5 — 2026-12-27
 
 ### Added

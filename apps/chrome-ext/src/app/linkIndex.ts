@@ -29,6 +29,7 @@
 // Cross-file refs are best-effort — this is a reader, not a graph DB.
 // ─────────────────────────────────────────────────────────────────────────
 
+import { textHash } from "./textHash";
 import { create } from "zustand";
 import { extractLinks, type FoundLink } from "@filemark/mdx";
 
@@ -208,7 +209,7 @@ function makeCell(
   filePath: string,
   resolver: LinkResolver | null
 ): LinkCell | null {
-  const hash = fnv1a(content);
+  const hash = textHash(content);
   if (prev && prev.hash === hash) return null;
   const base = { hash, fileName, filePath, parsedAt: Date.now() };
   if (!resolver) return { ...base, links: parseWikilinks(content) };
@@ -243,14 +244,6 @@ function parseWikilinks(content: string): OutboundLink[] {
   return out;
 }
 
-function fnv1a(s: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h.toString(16).padStart(8, "0");
-}
 
 function slugify(s: string): string {
   return s

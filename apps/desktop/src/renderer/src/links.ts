@@ -1,4 +1,4 @@
-import { type AssetResolver, type FileLinks, SCROLL_CLAIM_EVENT } from "@filemark/core";
+import { type AssetResolver, drawTo, type FileLinks, SCROLL_CLAIM_EVENT, SECTIONS_ATTR, sectionIds, type SectionIds } from "@filemark/core";
 import { hasHeading, headingIds } from "@filemark/mdx";
 import { fileExt } from "@/app/fs";
 import { type LinkCell, linkCell, useLinkIndex } from "@/app/linkIndex";
@@ -34,8 +34,25 @@ let passRoot: HTMLElement | null = null;
 /** The file of that document. */
 let passFile: string | null = null;
 const shownRoot = (): HTMLElement | null => passRoot ?? document.querySelector<HTMLElement>(VIEWER);
-/** An element of the shown document by id; the other side may have the same ids. */
-const shownById = (id: string): HTMLElement | null => shownRoot()?.querySelector<HTMLElement>(`#${CSS.escape(id)}`) ?? null;
+/** The element with this id in the shown document; the other side may have the
+ *  same ids. A long document drawn by section draws the part that holds it first. */
+const shownById = (id: string): HTMLElement | null => {
+  const root = shownRoot();
+  drawTo(root, { id });
+  return root?.querySelector<HTMLElement>(`#${CSS.escape(id)}`) ?? null;
+};
+/** The ids of the parts of a long document not drawn yet, asked once per
+ *  marking pass: drawing or searching the page per link made marking take
+ *  minutes on a 5 MB file with every part drawn (BIG_FILES.md, Findings). */
+let passIds: (SectionIds & { long: boolean }) | null = null;
+/** Whether the shown document has this id, drawn or not; null while a long
+ *  document is still read and its ids are not known yet. Draws nothing. */
+const hasId = (id: string): boolean | null => {
+  const root = shownRoot();
+  const known = passIds ?? sectionIds(root);
+  if (known.ids.has(id) || root?.querySelector(`#${CSS.escape(id)}`)) return true;
+  return known.known ? false : null;
+};
 
 // ── The project's files, indexed for links ──────────────────────────────
 
@@ -115,6 +132,14 @@ function ownIds(): Set<string> | null {
   if (!liveSourceId || liveSourceId !== activeFileId) return null;
   // Marking the other side's document, which shows another file.
   if (passFile && passFile !== liveSourceId) return null;
+  // A long document drawn by section: its read has every id, so its text is
+  // not scanned here (5 MB stopped the window for about 0.2 s; BIG_FILES.md,
+  // Findings). Null until it is read; the page is marked again then.
+  const root = shownRoot();
+  if (passIds ? passIds.long : root?.querySelector(`[${SECTIONS_ATTR}]`)) {
+    const known = passIds ?? sectionIds(root);
+    return known.known ? known.ids : null;
+  }
   if (own.text !== liveSource) own = { text: liveSource, ids: headingIds(liveSource) };
   return own.ids;
 }
@@ -127,7 +152,7 @@ function missingHeading(r: Extract<Resolution, { kind: "file" | "here" }>): stri
     const ids = ownIds();
     // The source first: cheap. The page only for ids no heading has (a footnote,
     // an id set in HTML), as an id query is slow when both sides show the file.
-    if (!ids || hasHeading(ids, heading) || shownById(heading)) return null;
+    if (!ids || hasHeading(ids, heading) || hasId(heading) !== false) return null;
     return `No heading #${heading} in this file`;
   }
   const id = fileId(r.file);
@@ -180,11 +205,13 @@ function markPage(page: ShownPage, unknown: string[][]): void {
   const from = addressOf(file);
   passRoot = page.scroller;
   passFile = page.fileId;
+  passIds = { ...sectionIds(page.root), long: page.root.querySelector(`[${SECTIONS_ATTR}]`) !== null };
   try {
     for (const link of page.root.querySelectorAll<HTMLAnchorElement>("a[href]")) mark(link, from, unknown);
   } finally {
     passRoot = null;
     passFile = null;
+    passIds = null;
   }
 }
 

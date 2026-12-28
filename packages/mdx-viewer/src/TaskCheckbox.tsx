@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { FileRef, StorageAdapter } from "@filemark/core";
+import { inStaleVersion, type FileRef, type StorageAdapter } from "@filemark/core";
 import { TASK_STATE_LABELS, type ExtraTaskState } from "./remarkTaskStates";
+import { holdTaskMarks, readMarks, setMark as keepMark } from "./taskMarks";
 
 interface Props extends React.InputHTMLAttributes<HTMLInputElement> {
   file: FileRef;
@@ -16,11 +17,6 @@ interface Props extends React.InputHTMLAttributes<HTMLInputElement> {
   "data-fv-state"?: ExtraTaskState;
 }
 
-// v2 storage key — bumped from v1 (which used DOM-position indices and
-// leaked across files mounted in the same tab session). Old v1 data is
-// silently ignored so a previously-corrupted IDB row stops mis-toggling
-// state on the next view.
-const taskKey = (fileId: string) => `fv:task:v2:${fileId}`;
 
 /**
  * Fallback when `line` isn't available from the AST. Scoped to the
@@ -43,8 +39,12 @@ export function TaskCheckbox({
   disabled: _disabled, // remark-gfm forces `disabled`; override so users can toggle.
   ...rest
 }: Props) {
-  const initial = !!rest.checked || !!rest.defaultChecked;
-  const [checked, setChecked] = useState(initial);
+  // The file's own state. A tick in the page is the reader's mark on top of
+  // it, kept apart: when the file changes, the page shows what it says now.
+  const inFile = !!rest.checked || !!rest.defaultChecked;
+  /** The reader's mark; undefined: as the file says. */
+  const [mark, setMark] = useState<boolean | undefined>(undefined);
+  const checked = mark ?? inFile;
   const ref = useRef<HTMLInputElement | null>(null);
 
   // Stable identifier for this checkbox in this file. Resolution order:
@@ -69,36 +69,44 @@ export function TaskCheckbox({
     return idx >= 0 ? `i${idx}` : "";
   };
 
-  // Restore persisted state once mounted. Re-runs if the file changes.
-  useEffect(() => {
-    if (!storage) return;
-    const el = ref.current;
-    if (!el) return;
-    let cancelled = false;
-    (async () => {
-      const data = await storage.get<Record<string, boolean>>(taskKey(file.id));
-      if (cancelled || !data) return;
-      const k = keyOf(el);
-      if (k && data[k] !== undefined) setChecked(data[k]);
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storage, file.id, line]);
+  // The document's ticks are shared by all its boxes (see taskMarks).
+  useEffect(() => (storage ? holdTaskMarks(storage, file.id) : undefined), [storage, file.id]);
 
-  const onChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const next = e.target.checked;
-    setChecked(next);
-    if (!storage) return;
+  // Restore the reader's mark once mounted, and again when the file changes.
+  // A mark is kept only while it differs from the file: once the file says
+  // the same (another program ticked the task too), the mark goes, so the
+  // file's next change of this task shows. A change elsewhere in the file
+  // leaves it alone.
+  useEffect(() => {
+    if (!storage) return void setMark(undefined);
     const el = ref.current;
     if (!el) return;
     const k = keyOf(el);
     if (!k) return;
-    const existing =
-      (await storage.get<Record<string, boolean>>(taskKey(file.id))) ?? {};
-    existing[k] = next;
-    await storage.set(taskKey(file.id), existing);
+    let cancelled = false;
+    void readMarks(storage, file.id).then((marks) => {
+      if (cancelled) return;
+      const kept = marks[k];
+      setMark(kept === undefined || kept === inFile ? undefined : kept);
+      if (kept === inFile) void keepMark(storage, file.id, k, undefined, kept);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storage, file.id, line, inFile]);
+
+  const onChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const next = e.target.checked;
+    // A version being replaced by a newer one: its line is out of date.
+    if (inStaleVersion(e.target)) return;
+    // Back to what the file says: no mark.
+    setMark(next === inFile ? undefined : next);
+    if (!storage) return;
+    const el = ref.current;
+    const k = el && keyOf(el);
+    if (!k) return;
+    void keepMark(storage, file.id, k, next === inFile ? undefined : next);
   };
 
   return (

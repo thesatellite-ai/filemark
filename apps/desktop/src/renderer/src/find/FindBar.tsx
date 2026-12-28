@@ -37,10 +37,11 @@ function IconButton({ title, onClick, disabled, children }: { title: string; onC
   );
 }
 
-function countText(count: number, current: number, truncated: boolean, query: string): string {
+function countText(count: number, current: number, truncated: boolean, loading: boolean, query: string): string {
   if (!query) return "";
-  if (!count) return "No results";
-  return `${current + 1} of ${count}${truncated ? "+" : ""}`;
+  // A long file still being read: the count is of the part read so far.
+  if (!count) return loading ? "None yet" : "No results";
+  return `${current + 1} of ${count}${truncated || loading ? "+" : ""}`;
 }
 
 /** Top and height of the viewer inside its column, so the bar and the marks
@@ -63,7 +64,7 @@ function useViewerBox(open: boolean): { top: number; height: number } {
 
 /** Find in page, `⌘F`: the bar at the top right and the marks on the scroll bar. */
 export function FindBar() {
-  const { open, query, options, count, current, truncated, error, wantFocus, marks } = useFind();
+  const { open, query, options, count, current, truncated, loading, error, wantFocus, marks } = useFind();
   const input = useRef<HTMLInputElement>(null);
   const box = useViewerBox(open);
 
@@ -73,6 +74,22 @@ export function FindBar() {
     input.current?.select();
     useFind.setState({ wantFocus: false });
   }, [open, wantFocus]);
+
+  // Esc closes the bar also when the focus is not in it: after a jump to a
+  // match, a click in the page, or a bar opened from outside (`find --show`).
+  // A field, dialog or menu that has the focus takes Esc first.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const at = e.target instanceof Element ? e.target : null;
+      if (at?.closest("input,textarea,select,[contenteditable=''],[contenteditable=true],[role=dialog],[role=menu],[role=listbox]")) return;
+      e.preventDefault();
+      closeFind();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
 
   if (!open) return null;
   return (
@@ -119,10 +136,10 @@ export function FindBar() {
         </Toggle>
         <span
           role="status"
-          title={error ?? undefined}
-          className={cn("min-w-[72px] px-1 text-center text-[12px] tabular-nums", error ? "text-destructive max-w-52 truncate" : count ? "text-muted-foreground" : "text-destructive")}
+          title={error ?? (loading ? "The file is still loading: more may be found" : undefined)}
+          className={cn("min-w-[72px] px-1 text-center text-[12px] tabular-nums", error ? "text-destructive max-w-52 truncate" : count || loading ? "text-muted-foreground" : "text-destructive")}
         >
-          {error ? (error.startsWith("This regular expression is not valid") ? "Not valid" : "Too slow") : countText(count, current, truncated, query)}
+          {error ? (error.startsWith("This regular expression is not valid") ? "Not valid" : "Too slow") : countText(count, current, truncated, loading, query)}
         </span>
         <IconButton title={withKeys("Previous match", commandKey("find-previous"), "⇧Enter")} disabled={!count} onClick={() => void step(-1)}>
           <ChevronUp className="size-4" />

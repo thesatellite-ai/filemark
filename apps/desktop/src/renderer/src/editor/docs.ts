@@ -176,7 +176,7 @@ export function openDoc(id: string): Promise<Api.editor.ITextModel | null> {
 
 /** Why a file as read can't be changed here; null when it can. */
 const readOnlyOf = (answer: TextForEdit): string | null =>
-  answer.readOnly ?? (answer.format.mixed ? "Its lines end in two different ways, which this editor would make the same." : null);
+  answer.readOnly ?? (answer.format.mixed ? "Its lines end in different ways (or with a CR alone), which this editor would make the same." : null);
 
 const uriOf = (monaco: Monaco, address: FileAddress): Api.Uri => monaco.Uri.from({ scheme: "filemark", path: `/${address.folderId}/${address.relPath}` });
 

@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, isDarkTheme, SCROLL_CLAIM_EVENT } from "@filemark/core";
+import { DEFAULT_THEME, drawTo, isDarkTheme, SCROLL_CLAIM_EVENT, SECTIONS_ATTR } from "@filemark/core";
 import { readFileContent } from "@/app/fs";
 import { getHost } from "@/app/host";
 import { exportShownImages } from "@/app/imageExport";
@@ -199,16 +199,35 @@ function headingsPage(): ListPage {
   return {
     placeholder: "Go to heading…",
     empty: "No heading with that text.",
-    load: () =>
-      headings().map((h, i) => ({
+    load: () => {
+      const jump = (h: HTMLElement): void => {
+        // A jump the reader asked for: with the sides scrolling together, the other follows.
+        h.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT, { bubbles: true }));
+        h.scrollIntoView({ block: "start" });
+      };
+      // A long document drawn by section has headings not in the page yet;
+      // its contents list has them all, and a jump draws the part first.
+      const scroller = document.querySelector<HTMLElement>("[data-fv-viewer-scroll]");
+      if (scroller?.querySelector(`[${SECTIONS_ATTR}]`)) {
+        return [...scroller.querySelectorAll<HTMLAnchorElement>(".fv-toc li > a[href^='#']")].map((a, i) => {
+          const id = decodeURIComponent(a.hash.slice(1));
+          return {
+            id: String(i),
+            title: `${"\u2003".repeat(Number(a.parentElement?.dataset.depth ?? 1) - 1)}${a.textContent!.trim()}`,
+            run: () => {
+              drawTo(scroller, { id });
+              const h = scroller.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+              if (h) jump(h);
+            },
+          };
+        });
+      }
+      return headings().map((h, i) => ({
         id: String(i),
         title: `${"\u2003".repeat(Number(h.tagName[1]) - 1)}${h.textContent!.trim()}`,
-        run: () => {
-          // A jump the reader asked for: with the sides scrolling together, the other follows.
-          h.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT, { bubbles: true }));
-          h.scrollIntoView({ block: "start" });
-        },
-      })),
+        run: () => jump(h),
+      }));
+    },
   };
 }
 

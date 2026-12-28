@@ -80,5 +80,5 @@ filemark needs clear --all
 - What you save in Filemark yourself is not listed as a change.
 - Reject never writes over newer text. If the lines around a change are different now, nothing is written and it says so.
 - More than 50 files changed at once, as after switching a branch, are one line in Needs you.
-- Old text is kept for 30 days at most. Files over 1 MB and binary files are listed without it.
+- Old text is kept for 30 days at most. Changes to files over 1 MB and to binary files are listed, but Filemark keeps no old text of them, so they can't be shown in pieces or rejected; accept marks them as seen. Working out the pieces of a larger file would make every window wait.
 - All of it stays on your Mac, in Filemark's own folder.

@@ -3,6 +3,7 @@
  * drawn page, so the shared viewer needs no change for them: the viewer marks
  * its document with the file it belongs to (`data-fv-file`).
  */
+import { topBlocks } from "@filemark/core";
 
 export interface ShownPage {
   /** The box that scrolls the document. */
@@ -75,7 +76,8 @@ export const isDrawn = (el: Element): boolean => el.getClientRects().length > 0;
 
 /**
  * The section being read: the last heading at or above the top of the box,
- * else the first one below it.
+ * else the first one below it. Scrolled to the very end: the last heading in
+ * sight.
  */
 export function readingHeading(page: ShownPage): HTMLElement | null {
   const at = readingIndex(page);
@@ -97,7 +99,12 @@ export function readingPath(page: ShownPage): HTMLElement[] {
 /** Index in the drawn headings, or -1 when there are none. */
 function readingIndex(page: ShownPage): number {
   if (!page.body) return -1;
-  const top = page.scroller.getBoundingClientRect().top + READING_LINE_PX;
+  const box = page.scroller;
+  // At the very end the last headings can never reach the top: the last one
+  // in sight is the one being read.
+  const atEnd = box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+  const rect = box.getBoundingClientRect();
+  const top = atEnd ? rect.bottom - 1 : rect.top + READING_LINE_PX;
   const list = drawnHeadings(page.body);
   if (!list.length) return -1;
   // They are in page order, so a binary search finds the last one reached.
@@ -118,7 +125,7 @@ const headings = new WeakMap<HTMLElement, HTMLElement[]>();
 function drawnHeadings(body: HTMLElement): HTMLElement[] {
   let list = headings.get(body);
   if (!list) {
-    list = [...body.children].filter((el): el is HTMLElement => headingLevel(el) > 0 && isDrawn(el));
+    list = topBlocks(body).filter((el): el is HTMLElement => headingLevel(el) > 0 && isDrawn(el));
     headings.set(body, list);
   }
   return list;

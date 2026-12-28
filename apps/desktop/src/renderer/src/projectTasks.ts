@@ -1,8 +1,9 @@
 import { fileExt } from "@/app/fs";
 import { useLibrary } from "@/app/store";
-import { readTasks, useTaskIndex, type CacheCell } from "@/app/taskIndex";
+import { readTasksLater, useTaskIndex, type CacheCell } from "@/app/taskIndex";
 import { TASK_EXTS } from "@/app/taskViews";
 import type { FileEntry } from "../../shared/contract";
+import { MAX_READ_BYTES } from "../../shared/readLimit";
 import { bridge } from "./bridge";
 import { fileId, filesOnDisk } from "./library";
 
@@ -12,7 +13,6 @@ import { fileId, filesOnDisk } from "./library";
  * whose size or time changed since it last looked.
  */
 
-const MAX_BYTES = 5 * 1024 * 1024; // as in search
 /** Each reply is its own event, so clicks and keys get their turn in between. */
 const READ_AT_ONCE = 8;
 /** How often the panel shows what was found so far. */
@@ -56,7 +56,7 @@ async function readChanged(): Promise<void> {
   for (const entry of filesOnDisk()) {
     const id = fileId(entry);
     // The library leaves out formats that are switched off.
-    if (!files[id] || !TASK_EXTS.has(fileExt(entry.name)) || entry.size > MAX_BYTES) continue;
+    if (!files[id] || !TASK_EXTS.has(fileExt(entry.name)) || entry.size > MAX_READ_BYTES) continue;
     present.add(id);
     const stamp = `${entry.size}:${entry.mtimeMs}`;
     if (stamps.get(id) !== stamp) queue.push({ id, entry, stamp });
@@ -81,7 +81,7 @@ async function readChanged(): Promise<void> {
       const { id, entry, stamp } = item;
       try {
         const text = decoder.decode(await bridge.readFile({ folderId: entry.folderId, relPath: entry.relPath }));
-        found.set(id, readTasks(text, entry.name, entry.relPath));
+        found.set(id, await readTasksLater(text, entry.name, entry.relPath));
       } catch {
         removed.add(id); // gone or not readable; it is tried again when it changes
       }

@@ -15,6 +15,7 @@ import { CSVViewer } from "@filemark/csv";
 import {
   ThemeProvider,
   DEFAULT_THEME,
+  inStaleVersion,
   type ThemeSettings,
   type ViewerProps,
 } from "@filemark/core";
@@ -122,6 +123,12 @@ export function App() {
         return;
       }
       if (!target.matches("[data-fv-task], .fv-task")) return;
+      // The page still shows the last version while a long file's new one is
+      // read: its lines are out of date, so the tick waits for the new one.
+      if (inStaleVersion(target)) {
+        e.preventDefault();
+        return;
+      }
       const li = target.closest("li[data-fv-task-line], [data-line]");
       const raw =
         li?.getAttribute("data-fv-task-line") ?? li?.getAttribute("data-line");

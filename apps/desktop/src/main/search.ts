@@ -2,12 +2,13 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { FileEntry } from "../shared/contract";
 import { PLAIN, type MatchOptions } from "../shared/textMatch";
+import { MAX_READ_BYTES } from "../shared/readLimit";
 import { UserError } from "./errors";
 import type { SearchJob, WorkerFileResult, WorkerMessage } from "./searchWorker";
 
-export const MAX_SEARCH_BYTES = 5 * 1024 * 1024;
+export const MAX_SEARCH_BYTES = MAX_READ_BYTES;
 /** One file may take this long. Only a regular expression that tries without
- *  end gets near it: 5 MB of text with an ordinary one takes well under 1 s. */
+ *  end gets near it: 16 MB of text with an ordinary one takes well under 1 s. */
 const STUCK_MS = 4000;
 
 export interface SearchFile {

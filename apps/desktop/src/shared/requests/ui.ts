@@ -132,6 +132,8 @@ export interface PageState {
   theme: string;
   size: { width: number; height: number };
   regions: UiRegion[];
+  /** A file the window shows is still being read (see WindowView.loading). */
+  loading: boolean;
   next: number;
 }
 

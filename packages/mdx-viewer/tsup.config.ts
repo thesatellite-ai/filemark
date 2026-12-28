@@ -48,7 +48,7 @@ export default defineConfig([{
   onSuccess:
     "tsc -p tsconfig.build.json && cp src/styles.css dist/styles.css && cp src/github.css dist/github.css",
 }, {
-  entry: { "shiki.worker": "src/shiki.worker.ts" },
+  entry: { "shiki.worker": "src/shiki.worker.ts", "read.worker": "src/read.worker.ts" },
   format: ["iife"],
   platform: "browser",
   target: "es2022",
@@ -59,4 +59,10 @@ export default defineConfig([{
   clean: false,
   splitting: false,
   outExtension: () => ({ js: ".js" }),
+  // Packages with a build for workers use it: the "browser" build of
+  // decode-named-character-reference makes a DOM element when it loads,
+  // and a worker has no document.
+  esbuildOptions(options) {
+    options.conditions = ["worker"];
+  },
 }]);

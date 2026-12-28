@@ -24,7 +24,7 @@ filemark file headings docs/plan.md
 
 1. Press `⌘F` and type.
 2. Press `⌘G` for the next match and `⇧⌘G` for the one before.
-3. Press `Esc` to close the bar.
+3. Press `Esc` to close the bar, also when you have clicked in the page after a search.
 
 It works in every view, also in tables, JSON and code, and opens folded parts that hold a match.
 
@@ -68,3 +68,4 @@ Press `/`, or point at a folder's name and click the filter button. Only files w
 - A match never crosses a line break.
 - The command stops after 50 results. The end says how many there are; `--limit 200` shows more.
 - `find` reads the file as it is on disk. The page can count fewer matches, because it does not show markdown signs.
+- `search` and `find` read files up to 16 MB. A larger file is named under "Not searched"; `find` says it is too large. The find bar (`⌘F`) works in any file the window shows.

@@ -40,6 +40,6 @@ The app does not have to run.
 ## Good to know
 
 - Web links are not tried.
-- A document over 5 MB is not read. It is named under "Not checked" (`skipped` in `--json`), and the command ends with `1`.
+- A document over 16 MB is not read. It is named under "Not checked" (`skipped` in `--json`), and the command ends with `1`.
 - In a folder [from GitHub](./github.md) that has only a part of a repository, links to the rest of that repository are not called broken.
 - A diagram that reads well but fails while it is laid out is not found.

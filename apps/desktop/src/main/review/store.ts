@@ -19,6 +19,12 @@ export interface Seen {
   now?: string;
   /** The change came with many others (their common name) and was not read. */
   together?: number;
+  /**
+   * The kept text is not the exact text: Filemark before version 2 of this
+   * file kept it without its BOM and with "\r\n" turned into "\n" (see
+   * looseText). Such a file is compared in that form until its text is kept again.
+   */
+  loose?: true;
 }
 
 export interface Decided {
@@ -30,6 +36,8 @@ export interface Decided {
   from: string | null;
   to: string | null;
   undone?: true;
+  /** Its texts are loose (see Seen.loose): kept before version 2. */
+  loose?: true;
   pieces: { line: number; before: string[]; after: string[] }[];
 }
 
@@ -45,7 +53,8 @@ export interface ReviewRecord {
 }
 
 export interface ReviewData {
-  version: 1;
+  /** 2: kept texts are exact, with their BOM and line endings. */
+  version: 2;
   /** Folder id: when its files were last looked at. A folder not in here is new, and nothing in it is a change. */
   folders: Record<string, number>;
   seen: Record<string, Seen>;
@@ -56,7 +65,7 @@ export interface ReviewData {
   cleared: Record<string, number>;
 }
 
-export const emptyReview = (): ReviewData => ({ version: 1, folders: {}, seen: {}, notes: {}, requests: [], decided: [], cleared: {} });
+export const emptyReview = (): ReviewData => ({ version: 2, folders: {}, seen: {}, notes: {}, requests: [], decided: [], cleared: {} });
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -79,13 +88,19 @@ export function readReview(raw: unknown, skip: (what: string) => void): ReviewDa
     return from.filter((v, i): v is T => (isObject(v) && fits(v)) || (skip(`${name} ${i + 1}`), false));
   };
   const number = (v: unknown): boolean => typeof v === "number";
+  const seen = table<Seen>("seen", (v) => isObject(v) && (v.base === null || typeof v.base === "string") && number(v.size) && number(v.mtimeMs));
+  const decided = list<Decided>("decided", (v) => typeof v.id === "string" && typeof v.file === "string" && Array.isArray(v.pieces) && number(v.at));
+  if (raw.version !== 2) {
+    for (const s of Object.values(seen)) if (s.base) s.loose = true;
+    for (const d of decided) if (d.from || d.to) d.loose = true;
+  }
   return {
-    version: 1,
+    version: 2,
     folders: table("folders", number),
-    seen: table("seen", (v) => isObject(v) && (v.base === null || typeof v.base === "string") && number(v.size) && number(v.mtimeMs)),
+    seen,
     notes: table("notes", (v) => Array.isArray(v) && v.every((n) => isObject(n) && typeof n.id === "string" && typeof n.text === "string" && typeof n.quote === "string" && Array.isArray(n.replies))),
     requests: list("requests", (v) => typeof v.id === "string" && Array.isArray(v.files) && typeof v.state === "string" && number(v.at)),
-    decided: list("decided", (v) => typeof v.id === "string" && typeof v.file === "string" && Array.isArray(v.pieces) && number(v.at)),
+    decided,
     cleared: table("cleared", number),
   };
 }
@@ -97,6 +112,14 @@ export function forgetFolder(data: ReviewData, folderId: string, gone: (relPath:
   for (const r of data.requests) r.files = r.files.filter((id) => !out(id));
   data.requests = data.requests.filter((r) => r.files.length);
   data.decided = data.decided.filter((d) => !out(d.file));
+}
+
+/** A text as Filemark before version 2 kept it: no BOM, and "\r\n" as "\n" unless lines also ended in "\n" alone. */
+export function looseText(exact: string): string {
+  const text = exact.startsWith("\uFEFF") ? exact.slice(1) : exact;
+  const crlf = (text.match(/\r\n/g) ?? []).length;
+  const lf = (text.match(/\n/g) ?? []).length - crlf;
+  return crlf > 0 && lf === 0 ? text.replace(/\r\n/g, "\n") : text;
 }
 
 const NAME = /^[0-9a-f]{64}$/;

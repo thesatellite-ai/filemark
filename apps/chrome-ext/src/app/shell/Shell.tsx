@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { drawBlocksTo, SCROLL_CLAIM_EVENT } from "@filemark/core";
-import { MDXViewer } from "@filemark/mdx";
+import { frontmatterLineOffset, MDXViewer } from "@filemark/mdx";
 import { cn } from "@/lib/utils";
 import { attachSide, setScrollTogether, sideChangedFile } from "./scrollTogether";
 import { DRAWER_QUERY, isDrawerWidth, useLibrary, type LibraryState } from "../store";
@@ -63,6 +63,7 @@ export function Shell() {
   const activeFileSource = useLibrary((s) =>
     s.activeFileId ? (s.files[s.activeFileId]?.content ?? "") : "",
   );
+  const activeLineOffset = useMemo(() => frontmatterLineOffset(activeFileSource), [activeFileSource]);
   // Stable doc identity for revision mode — prefer the source URL / file://
   // path (survives reloads of the injected viewer, where the in-memory file id
   // is regenerated each load); fall back to the library path, then the id.
@@ -247,7 +248,7 @@ export function Shell() {
       {hideChrome && titleBar && (
         <div className="h-7 shrink-0 [-webkit-app-region:drag]" aria-hidden />
       )}
-      <NotesProvider fileId={activeId} fileName={activeFileName} store={getHost().notes}>
+      <NotesProvider fileId={activeId} fileName={activeFileName} store={getHost().notes} lineOffset={activeLineOffset}>
       <PublishApis />
       <div className="relative flex min-h-0 flex-1">
         {sidebarOpen && !sidebarDrawerClosed && !hideChrome && !readingMode && (

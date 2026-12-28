@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { FIND_OPEN_ATTR, FIND_OPEN_EVENT, SCROLL_CLAIM_EVENT } from "@filemark/core";
+import { FIND_OPEN_ATTR, FIND_OPEN_EVENT, READ_ATTR, SCROLL_CLAIM_EVENT, STALE_ATTR, stillReading, whenRead } from "@filemark/core";
 import { useLibrary } from "@/app/store";
 import { PLAIN, type MatchOptions } from "../../../shared/textMatch";
 import type { MatchAnswer, MatchJob } from "./matchWorker";
@@ -22,6 +22,8 @@ export interface FindState {
   /** 0-based; -1 when there is none. */
   current: number;
   truncated: boolean;
+  /** A long file is still being read: more matches may come (stillReading). */
+  loading: boolean;
   error: string | null;
   /** Put the cursor in the field (⌘F), not when the search panel or the
    *  command line opens the bar. */
@@ -37,6 +39,7 @@ export const useFind = create<FindState>(() => ({
   count: 0,
   current: -1,
   truncated: false,
+  loading: false,
   error: null,
   wantFocus: false,
   marks: [],
@@ -182,7 +185,7 @@ async function search(why: Why): Promise<void> {
     page = null;
     matches = [];
     clearPaint();
-    useFind.setState({ count: 0, current: -1, truncated: false, error: null, marks: [] });
+    useFind.setState({ count: 0, current: -1, truncated: false, loading: false, error: null, marks: [] });
     return;
   }
   const before = matches[useFind.getState().current];
@@ -234,7 +237,7 @@ async function search(why: Why): Promise<void> {
   }
   if (counted[current]?.start !== before?.start) rowRange = null;
   paint(painted, counted[current]?.range ?? (rowRange?.startContainer.isConnected ? rowRange : null));
-  useFind.setState({ count: counted.length, current, truncated: answer.truncated, error: null });
+  useFind.setState({ count: counted.length, current, truncated: answer.truncated, loading: stillReading(root), error: null });
   if (why === "typing" && current >= 0) await show(current, false);
   scheduleMarks();
 }
@@ -396,6 +399,9 @@ export function closeFind(): void {
 export async function findOnPage(query: string, options: MatchOptions, near?: Element | number): Promise<{ count: number; current: number; error: string | null }> {
   useFind.setState({ open: true, query, options });
   watch();
+  // A long file still being read: count and pick the match in the whole of it.
+  const root = viewerRoot();
+  if (root) await whenRead(root);
   window.clearTimeout(typingTimer);
   await search("typing");
   if (typeof near === "number") {
@@ -428,7 +434,7 @@ function watch(): void {
     refreshTimer = window.setTimeout(() => void search("refresh"), REFRESH_MS);
   });
   // The attribute moves when the other pane becomes the active one.
-  observer.observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: [ACTIVE_BOX] });
+  observer.observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: [ACTIVE_BOX, READ_ATTR, STALE_ATTR] });
   resize = new ResizeObserver(scheduleMarks);
   shownRoot = viewerRoot();
   if (shownRoot) resize.observe(shownRoot);

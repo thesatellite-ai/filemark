@@ -2,6 +2,7 @@ import { extractTasks, filterProblems, filterTasks, parseSortSpec, SORT_KEYS, so
 import { extractFrontmatter, frontmatterLineOffset } from "../../../../packages/mdx-viewer/src/frontmatterParse";
 import { TASK_SORT } from "../../../chrome-ext/src/app/taskViews";
 import { UserError } from "./errors";
+import { MAX_READ_TEXT } from "../shared/readLimit";
 
 /**
  * The tasks of a project's documents, found, filtered and sorted the way the
@@ -54,8 +55,8 @@ export interface FileTasks {
   tasks: { task: Task; line: number }[];
 }
 
-/** Why a file over the 5 MB limit is not read. */
-export const tooLarge = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB, over the 5 MB Filemark reads`;
+/** Why a file over the size limit is not read. */
+export const tooLarge = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB, over the ${MAX_READ_TEXT} Filemark reads`;
 
 /** Shown after a filter that can't be read. */
 const FILTER_EXAMPLES = "Examples: is:open, is:overdue, owner=alice, priority<=p1, tag=area/work, joined with AND, OR, NOT. Every word: filemark tasks --help";

@@ -14,6 +14,7 @@
 //   • preview → editor → (editor reveal shifts visible range) → back to preview.
 //     Guarded on the HOST side (see extension.ts suppressEditorSync).
 
+import { drawTo, whenRead } from "@filemark/core";
 import { topForLine, lineAtY, type LineMark } from "./scrollMath";
 
 /** ms to keep ignoring scroll events after a programmatic scroll settles. */
@@ -174,6 +175,13 @@ export function createScrollSync(
   }
 
   function applyScroll(line: number): void {
+    // A long document drawn by section draws the part with the line first.
+    // Past the first part of one still being read the nearest mark is not
+    // the line: go there once the read is done, if it is still the target.
+    if (!drawTo(document, { line })) {
+      void whenRead(document).then((waited) => waited && lastTargetLine === line && applyScroll(line));
+      return;
+    }
     const top = topForLine(collectMarks(), line);
     if (top == null) return;
     markProgrammatic();

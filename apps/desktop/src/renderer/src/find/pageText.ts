@@ -78,7 +78,9 @@ export function collectText(root: Element): PageText {
       }
       if (el.matches(SKIP)) continue;
       const inFold = folded || (closed && el.tagName !== "SUMMARY") || el.hasAttribute(FOLD_HIDDEN);
-      if (!inFold && !el.checkVisibility()) continue;
+      // A `display: contents` box (a long document's sections) has no box of
+      // its own, so checkVisibility calls it hidden; its children have boxes.
+      if (!inFold && !el.checkVisibility() && getComputedStyle(el).display !== "contents") continue;
       if (!paint && el.hasAttribute(FIND_ROWS_ATTR) && addRows(el)) {
         visit(el, el, inFold, true);
         continue;

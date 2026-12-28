@@ -26,8 +26,8 @@ export const versionOf = (bytes: Buffer, mtimeMs: number): DiskVersion => ({
 
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 
-/** The text as the editor gets it, and how to write it back the same way. */
-export function decodeText(bytes: Buffer): { text: string; format: TextFormat } | { readOnly: string } {
+/** The bytes as text, or why they are not text Filemark can edit. */
+function readable(bytes: Buffer): { raw: string; bom: boolean } | { readOnly: string } {
   if (bytes.length > MAX_EDIT_BYTES) return { readOnly: `It is larger than ${MAX_EDIT_BYTES / 1024 / 1024} MB.` };
   const bom = bytes.subarray(0, 3).equals(BOM);
   let raw: string;
@@ -37,11 +37,30 @@ export function decodeText(bytes: Buffer): { text: string; format: TextFormat } 
     return { readOnly: "It is not UTF-8 text." };
   }
   if (raw.includes("\0")) return { readOnly: "It holds binary data." };
+  return { raw, bom };
+}
+
+/** The text as the editor gets it, and how to write it back the same way. */
+export function decodeText(bytes: Buffer): { text: string; format: TextFormat } | { readOnly: string } {
+  const read = readable(bytes);
+  if ("readOnly" in read) return read;
+  const { raw, bom } = read;
   const crlf = (raw.match(/\r\n/g) ?? []).length;
   const lf = (raw.match(/\n/g) ?? []).length - crlf;
-  const mixed = crlf > 0 && lf > 0;
+  // A CR alone ends a line for the editor too, which would write it back as the file's line ending.
+  const cr = (raw.match(/\r/g) ?? []).length - crlf;
+  const mixed = cr > 0 || (crlf > 0 && lf > 0);
   const eol = crlf > 0 && !mixed ? "\r\n" : "\n";
   return { text: mixed || eol === "\n" ? raw : raw.replace(/\r\n/g, "\n"), format: { bom, eol, mixed } };
+}
+
+/**
+ * The text exactly as it is on disk: a BOM is its first character and every
+ * line ending stays. What a review compares and puts back, byte for byte.
+ */
+export function exactText(bytes: Buffer): { text: string } | { readOnly: string } {
+  const read = readable(bytes);
+  return "readOnly" in read ? read : { text: read.bom ? `\uFEFF${read.raw}` : read.raw };
 }
 
 export function encodeText(text: string, format: TextFormat): Buffer {
@@ -319,7 +338,8 @@ export async function writeOver(
   expected: DiskVersion,
   text: string,
   keep: string,
-): Promise<{ written: DiskVersion } | { conflict: { bytes: Buffer; version: DiskVersion } | null }> {
+  exact = false,
+): Promise<{ written: DiskVersion; old: Buffer; bytes: Buffer } | { conflict: { bytes: Buffer; version: DiskVersion } | null }> {
   const target = await realpath(path).catch(() => null);
   if (!target) return { conflict: null };
   const old = await readFile(target);
@@ -328,10 +348,11 @@ export async function writeOver(
   if (version.hash !== expected.hash) return { conflict: { bytes: old, version } };
   const decoded = decodeText(old);
   if ("readOnly" in decoded) throw new UserError("not_supported", `Filemark can't save ${path}: ${decoded.readOnly}`);
-  const bytes = encodeText(text, decoded.format);
+  // Exact: `text` is what exactText gave, BOM and line endings included.
+  const bytes = exact ? Buffer.from(text, "utf8") : encodeText(text, decoded.format);
   await writing(path, () => (before.nlink > 1 ? writeInPlace(target, old, bytes, keep) : replaceWith(target, bytes)));
   const after = await stat(target);
-  return { written: versionOf(bytes, after.mtimeMs) };
+  return { written: versionOf(bytes, after.mtimeMs), old, bytes };
 }
 
 /**

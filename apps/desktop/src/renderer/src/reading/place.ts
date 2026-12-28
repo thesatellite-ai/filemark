@@ -37,6 +37,9 @@ const MAX_COMPARED = 400_000;
 
 const anchors = new Map<HTMLElement, Anchor>();
 
+/** How many boxes have a remembered place; for the tests. */
+export const placesKept = (): number => anchors.size;
+
 function blockAt(scroller: HTMLElement): Element | null {
   const box = scroller.getBoundingClientRect();
   const x = box.left + Math.min(box.width / 2, 160);
@@ -89,8 +92,11 @@ export function noteSoon(scroller: HTMLElement): void {
 
 /** Puts the remembered block of these pages back where it was. */
 export function keepPlace(pages: ShownPage[]): void {
-  // Boxes that are gone (a pane closed) forget their place.
-  for (const box of anchors.keys()) if (!box.isConnected) anchors.delete(box);
+  // Boxes that are gone (a pane closed) forget their place, and so do boxes
+  // that show no document any more (its last tab closed): the remembered
+  // block would keep the whole closed document in memory (BIG_FILES.md,
+  // "Memory with many tabs").
+  for (const box of anchors.keys()) if (!box.isConnected || !pageOf(box)) anchors.delete(box);
   for (const page of pages) keepPlaceIn(page);
 }
 

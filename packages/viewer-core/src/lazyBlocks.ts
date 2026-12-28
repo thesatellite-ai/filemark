@@ -19,6 +19,7 @@
  *   place when blocks above it change while it runs.
  */
 import { FIND_OPEN_EVENT, SCROLL_CLAIM_EVENT } from "./find";
+import { drawTo } from "./sections";
 
 export const LAZY_ATTR = "data-fv-lazy";
 export const DRAWN_ATTR = "data-fv-drawn";
@@ -133,8 +134,11 @@ export function drawLazyBlocks(body: HTMLElement): () => void {
 }
 
 /** Before `scroller` scrolls to `top`: draws every block of its lazy bodies
- *  above that place and on the screen there. */
+ *  above that place and on the screen there, and the sections there of a
+ *  document drawn by section. */
 export function drawBlocksTo(scroller: HTMLElement, top: number): void {
+  // A document drawn by section draws the sections there itself.
+  drawTo(scroller, { top });
   const goal = top + scroller.clientHeight * (1 + NEAR_SCREENS);
   for (const body of scroller.querySelectorAll<HTMLElement>(`[${LAZY_ATTR}]`)) {
     const blocks = [...body.children];

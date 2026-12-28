@@ -124,6 +124,10 @@ export interface WindowView {
   lastLine: number | null;
   /** Number of the old revision shown in place of the text, if any. */
   revision: number | null;
+  /** The file is still being read: only its first part is in the page (a
+   *  long file, opened a moment ago), or the version shown is the one before
+   *  a change on disk. Lines in sight and lookups wait for it. */
+  loading: boolean;
 }
 
 /** One note, as the command line shows it. */

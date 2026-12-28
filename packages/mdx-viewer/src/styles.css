@@ -51,6 +51,17 @@
   overflow-wrap: break-word;
 }
 .fv-mdx-body > :first-child { margin-top: 0; }
+/* A long document drawn by section (SectionedBody): the same first margin,
+   and the parts of a list split between two sections read as one list. */
+.fv-sections, .fv-section { display: contents; }
+.fv-mdx-body > .fv-sections:first-child > .fv-section:first-child > :first-child { margin-top: 0; }
+.fv-mdx-body [data-fv-list-cut] { margin-bottom: 0; padding-bottom: 0; }
+/* SectionedBody: the sign that a long file is still being read. At the end
+   of the document, so it stays at the bottom of the screen; takes no room. */
+.fv-reading-sign { position: sticky; bottom: 0; height: 0; display: flex; justify-content: flex-end; align-items: flex-end; pointer-events: none; user-select: none; z-index: 1; }
+.fv-reading-sign > span { transform: translateY(-8px); margin-right: 8px; font-size: 11px; line-height: 1.6; padding: 0 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--muted); color: var(--muted-foreground); white-space: nowrap; }
+@media print { .fv-reading-sign { display: none; } }
+.fv-mdx-body [data-fv-list-cont] { margin-top: 0; padding-top: 0; }
 /* A long document: blocks not drawn yet are laid out only near the screen.
    Drawn ones are laid out as usual; printing lays out all of them.
    See drawLazyBlocks in @filemark/core. */
@@ -99,7 +110,7 @@
    li margins, so every item is evenly spaced regardless of nesting. */
 .fv-mdx-body li > ul,
 .fv-mdx-body li > ol { margin: 0; }
-.fv-mdx-body ul.contains-task-list,
+/* Only the task items: a plain bullet in the same list keeps its mark. */
 .fv-mdx-body li.task-list-item { list-style-type: none; }
 .fv-mdx-body li.task-list-item { margin-left: -1.4em; padding-left: 0.3em; }
 .fv-mdx-body li.task-list-item input { margin-right: 0.5em; transform: translateY(1px); }
@@ -1468,3 +1479,5 @@
   /* Looser row spacing so wrapped chips have visual room. */
   margin-bottom: 6px;
 }
+/* The last version, shown while the new one is read: task boxes wait. */
+.fv-sections[data-fv-stale] input[type="checkbox"] { cursor: progress; }

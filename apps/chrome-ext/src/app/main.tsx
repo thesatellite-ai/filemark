@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { openFilesChanged } from "@filemark/core";
 import App from "./App";
+import { useLibrary } from "./store";
 // Filemark-wide styles shipped with @filemark/mdx (chip + prose + table
 // + callout + TOC + frontmatter + mermaid/schema chrome). See
 // docsi/THEMING.md for the architecture + token catalog.
@@ -15,6 +17,12 @@ import "../styles/index.css";
 import "../../../../examples/themes/neon.css";
 import "../../../../examples/themes/solarized.css";
 import "katex/dist/katex.min.css";
+
+// The viewers drop what they keep for files no longer open in a tab (the
+// finished read of a long file).
+useLibrary.subscribe((now, before) => {
+  if (now.openTabs !== before.openTabs) openFilesChanged(now.openTabs);
+});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

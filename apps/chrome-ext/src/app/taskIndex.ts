@@ -34,9 +34,10 @@
 // also adds all files of the project while the panel is open.
 // ─────────────────────────────────────────────────────────────────────────
 
+import { textHash } from "./textHash";
 import { create } from "zustand";
 import { extractTasks, type Task } from "@filemark/tasks";
-import { extractFrontmatter, frontmatterLineOffset } from "@filemark/mdx";
+import { extractFrontmatter, frontmatterLineOffset, readTasksOffPage, TASKS_OFF_PAGE_FROM_CHARS } from "@filemark/mdx";
 
 export interface CacheCell {
   /** FNV-1a hash of the file content string. */
@@ -106,8 +107,21 @@ export function readTasks(content: string, fileName: string, filePath: string): 
     // with an empty task list rather than crashing the panel.
   }
   const lineOffset = body === content ? 0 : frontmatterLineOffset(content);
-  return { hash: fnv1a(content), tasks, lineOffset, fileName, filePath, parsedAt: Date.now() };
+  return { hash: textHash(content), tasks, lineOffset, fileName, filePath, parsedAt: Date.now() };
 }
+
+/** As readTasks; a long file's tasks are found in a worker, so the page does
+ *  not stop for them (a file with tens of thousands of tasks: about a second). */
+export async function readTasksLater(content: string, fileName: string, filePath: string): Promise<CacheCell> {
+  if (content.length < TASKS_OFF_PAGE_FROM_CHARS) return readTasks(content, fileName, filePath);
+  const { body } = extractFrontmatter(content);
+  const tasks = await readTasksOffPage(body, filePath).catch((): Task[] => []);
+  const lineOffset = body === content ? 0 : frontmatterLineOffset(content);
+  return { hash: textHash(content), tasks, lineOffset, fileName, filePath, parsedAt: Date.now() };
+}
+
+/** The text each file's tasks are being found for, newest only. */
+const reading = new Map<string, string>();
 
 export const useTaskIndex = create<TaskIndexState>((set, get) => ({
   index: {},
@@ -117,8 +131,22 @@ export const useTaskIndex = create<TaskIndexState>((set, get) => ({
   indexFile(fileId, content, fileName, filePath) {
     // No-op when content hasn't changed — protects against useEffect
     // double-fires and auto-refresh ticks with identical bytes.
-    if (get().index[fileId]?.hash === fnv1a(content)) return;
-    get().applyCells(new Map([[fileId, readTasks(content, fileName, filePath)]]));
+    const hash = textHash(content);
+    if (get().index[fileId]?.hash === hash || reading.get(fileId) === hash) return;
+    // A file under the limit is read at once, as before: same tasks, same
+    // timing. A long file read still on its way for an older text is dropped.
+    if (content.length < TASKS_OFF_PAGE_FROM_CHARS) {
+      reading.delete(fileId);
+      get().applyCells(new Map([[fileId, readTasks(content, fileName, filePath)]]));
+      return;
+    }
+    reading.set(fileId, hash);
+    void readTasksLater(content, fileName, filePath).then((cell) => {
+      // A newer text of the file came in the meantime: its tasks win.
+      if (reading.get(fileId) !== hash) return;
+      reading.delete(fileId);
+      get().applyCells(new Map([[fileId, cell]]));
+    });
   },
 
   applyCells(cells, removed = []) {
@@ -167,19 +195,3 @@ export function selectAllTasks(s: TaskIndexState): Task[] {
   }
   return out;
 }
-
-// ─────────────────────────────────────────────────────────────────────────
-// FNV-1a 32-bit hash — same function family used in @filemark/tasks' auto
-// id derivation. Kept local here to avoid importing an internal helper.
-// Short hex digest is plenty of discrimination at library scale.
-// ─────────────────────────────────────────────────────────────────────────
-
-function fnv1a(s: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h.toString(16).padStart(8, "0");
-}
-

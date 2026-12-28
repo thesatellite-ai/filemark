@@ -1,3 +1,4 @@
+import { drawTo, sectionHeadings, stillReading, whenRead, type BlockHeading } from "@filemark/core";
 import { frontmatterLineOffset } from "@filemark/mdx";
 import { anchorIndexOf, domLineRange, getBody, nearestHeading } from "@/app/notes/highlight";
 import type { Note, NotesApi } from "@/app/notes";
@@ -9,7 +10,7 @@ import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, useLibrary } from "@/app/store";
 import type { FileAddress } from "../../../shared/contract";
 import type { ContentWindowRequest, FoldAction, FoldInfo, NoteAction, NoteInfo, WindowView } from "../../../shared/requests/content";
 import { addressOf, fileId } from "../library";
-import { foldableHeadings, foldSections, foldsRead, isFolded } from "../reading/folds";
+import { foldableHeadings, foldKeys, foldSections, foldsRead, isFolded, isKeyFolded } from "../reading/folds";
 import { headingLevel, shownPage } from "../reading/page";
 import { setSidebar, sidebarShown } from "../sidebar";
 import { jumpStarted } from "../jumps";
@@ -144,6 +145,7 @@ async function viewNow(other?: boolean): Promise<WindowView> {
     line: lines?.first ?? null,
     lastLine: lines?.last ?? null,
     revision: which === activeSide() ? shownRevision(revision) : null,
+    loading: stillReading(box),
   };
 }
 
@@ -192,7 +194,7 @@ async function noteAction(file: FileAddress, action: NoteAction): Promise<unknow
       return { removed };
     }
     case "add": {
-      const id = notes.add(anchorAt(action.line));
+      const id = notes.add(await anchorAt(action.line));
       await until(() => notesApi().notes.some((n) => n.id === id));
       notesApi().update(id, action.text);
       await until(() => notesApi().notes.find((n) => n.id === id)?.text === action.text);
@@ -221,6 +223,21 @@ async function foldAction(file: FileAddress, action: FoldAction): Promise<FoldIn
   const id = fileId(file);
   await until(() => shownPage()?.fileId === id);
   await foldsRead(id);
+  // A long document drawn by section: every section, drawn or not, once the
+  // whole file is read.
+  const page = shownPage();
+  if (page?.body && sectionHeadings(page.body)) {
+    await whenRead(page.body);
+    const read = sectionHeadings(page.body);
+    if (read?.known) {
+      const all = read.headings.filter((h) => h.hasSection);
+      if (action.do !== "list") {
+        const named = action.sections.length ? action.sections.map((word) => sectionNamed(all, word)) : all;
+        foldKeys(page, named.map((h) => h.key), action.do === "close");
+      }
+      return all.map((h, i) => ({ number: i + 1, level: h.level, heading: h.text, folded: isKeyFolded(id, h.key) }));
+    }
+  }
   if (action.do !== "list") {
     const all = foldableHeadings();
     foldSections(action.sections.length ? action.sections.map((word) => sectionNamed(all, word)) : all, action.do === "close");
@@ -229,9 +246,11 @@ async function foldAction(file: FileAddress, action: FoldAction): Promise<FoldIn
 }
 
 /** A section by its number in fold list, its heading or its link name. */
-function sectionNamed(all: HTMLElement[], word: string): HTMLElement {
+function sectionNamed<T extends HTMLElement | BlockHeading>(all: T[], word: string): T {
   const wanted = word.trim().toLowerCase();
-  const found = /^\d+$/.test(wanted) ? all[Number(wanted) - 1] : all.find((h) => h.id === word || (h.textContent ?? "").trim().toLowerCase() === wanted);
+  const idOf = (h: T): string => (h instanceof HTMLElement ? h.id : h.key);
+  const textOf = (h: T): string => (h instanceof HTMLElement ? (h.textContent ?? "") : h.text).trim().toLowerCase();
+  const found = /^\d+$/.test(wanted) ? all[Number(wanted) - 1] : all.find((h) => idOf(h) === word || textOf(h) === wanted);
   if (!found) {
     const known = all.length ? `Its sections are 1 to ${all.length}.` : "It has no sections to fold.";
     throw new RequestError("not_found", `There is no section "${word}". ${known} See them: filemark fold list FILE`);
@@ -243,13 +262,16 @@ function sectionNamed(all: HTMLElement[], word: string): HTMLElement {
  * What the notes layer records for a selection, here for the whole of the
  * smallest piece of text that a line of the file belongs to.
  */
-function anchorAt(line: number): Parameters<NotesApi["add"]>[0] {
+async function anchorAt(line: number): Promise<Parameters<NotesApi["add"]>[0]> {
   const body = getBody();
   if (useLibrary.getState().viewMode !== "rendered" || !body) {
     throw new RequestError("invalid", "Notes can be added only in the rendered view. Switch to it: filemark view set mode rendered");
   }
   const offset = frontmatterLineOffset(shownSource());
   const at = line - offset;
+  // A long document drawn by section draws the part with the line first;
+  // past the first part of one still being read, once the read is done.
+  if (!drawTo(body, { line: at }) && (await whenRead(body))) drawTo(body, { line: at });
   let best: { el: HTMLElement; span: number } | null = null;
   for (const el of body.querySelectorAll<HTMLElement>("[data-line]")) {
     const start = Number(el.dataset.line);

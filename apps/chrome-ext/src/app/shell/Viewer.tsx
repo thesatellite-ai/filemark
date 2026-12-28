@@ -1,5 +1,5 @@
 import { type ReactElement, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { SCROLL_CLAIM_EVENT, useKept } from "@filemark/core";
+import { drawTo, SCROLL_CLAIM_EVENT, useKept, whenRead } from "@filemark/core";
 import { useLibrary, type LibraryState, type ScrollTarget } from "../store";
 import { showSource } from "../shownSources";
 import { useTaskIndex } from "../taskIndex";
@@ -18,11 +18,13 @@ import {
   GithubMarkdown,
   BacklinksProvider,
   frontmatterLineOffset,
+  TASKS_OFF_PAGE_FROM_CHARS,
   type Backlink,
 } from "@filemark/mdx";
 import { WELCOME_DOC } from "../welcomeDoc";
 import { AlertCircle, FileText, FileX2 } from "lucide-react";
 import { RawView } from "./RawView";
+import { useLineAcrossViews } from "./viewSwitch";
 import { useSettings } from "../settings";
 import { ensureGithubCss, isGithubCssReady } from "../githubCss";
 import type { ViewerProps } from "@filemark/core";
@@ -82,6 +84,9 @@ export function Viewer({
   // The text the page is drawn from, for finding a line in it.
   const drawnRef = useRef<string | null>(null);
   drawnRef.current = unsaved ?? content;
+  // The drawn view (raw or rendered): a switch between them keeps the line at the top.
+  const viewRef = useRef<HTMLDivElement | null>(null);
+  useLineAcrossViews(activeId ?? null, viewMode, !loading && content !== null && contentFileId === activeId, viewRef, drawnRef);
 
   // Render guard: the file was armed before it became active (store.setActive /
   // guarded hydrate / inject bootstrap). Once its content has committed and
@@ -313,7 +318,14 @@ export function Viewer({
     const ext = file.ext.toLowerCase();
     if (ext !== "md" && ext !== "mdx" && ext !== "markdown") return;
     indexFile(file.id, content, file.name, file.path);
-    indexLinkFile(file.id, content, file.name, file.path);
+    if (content.length < TASKS_OFF_PAGE_FROM_CHARS) {
+      indexLinkFile(file.id, content, file.name, file.path);
+      return;
+    }
+    // A long file's links are read in a task of their own, not in the one
+    // that draws its first screen (5 MB: about 0.1 s; BIG_FILES.md, Findings).
+    const later = window.setTimeout(() => indexLinkFile(file.id, content, file.name, file.path));
+    return () => window.clearTimeout(later);
   }, [file, content, indexFile, indexLinkFile]);
 
   // Compute inbound backlinks for the active file. Recomputes when the
@@ -392,6 +404,8 @@ export function Viewer({
       // The shown pane's box (main once held the only one).
       const root = document.querySelector("[data-fv-viewer-scroll]") ?? document;
       const inSource = (at: { line?: number; heading?: string }) => findSourceElement(root, at, text);
+      // A long document drawn by section draws the task's part first.
+      if (scrollTarget.kind === "task") drawTo(root, { line: scrollTarget.line });
       // The raw and GitHub views have no task rows, only source lines.
       const el =
         scrollTarget.kind === "task"
@@ -410,10 +424,15 @@ export function Viewer({
         flashTimer = window.setTimeout(unmark, 1500);
         return;
       }
-      attempt++;
-      if (attempt < MAX_ATTEMPTS) {
-        window.setTimeout(tryScroll, POLL_MS);
-      }
+      // A long document still being read has only its first part in the
+      // page: look again once the whole file is read (whenRead answers false
+      // at once when nothing is being read). Never the nearest block instead.
+      void whenRead(root).then((waited) => {
+        if (cancelled) return;
+        if (waited) return tryScroll();
+        attempt++;
+        if (attempt < MAX_ATTEMPTS) window.setTimeout(tryScroll, POLL_MS);
+      });
     };
 
     // First tick after the current render; then poll if needed.
@@ -529,7 +548,7 @@ export function Viewer({
   // one document to the next.
   if (viewMode === "raw") {
     return show(
-      <div key={file.id} className="px-6 pb-16 pt-4" data-fv-raw data-fv-file={file.id}>
+      <div key={file.id} ref={viewRef} className="px-6 pb-16 pt-4" data-fv-raw data-fv-file={file.id}>
         <RawView content={drawn} ext={file.ext} />
       </div>,
       file.id,
@@ -573,6 +592,7 @@ export function Viewer({
   return show(
     <div
       key={file.id}
+      ref={viewRef}
       className={bareJson ? "" : "px-6 pb-16 pt-8"}
       data-toc={tocOpen ? "open" : "closed"}
       data-fv-file={file.id}

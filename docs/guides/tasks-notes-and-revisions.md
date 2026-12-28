@@ -48,9 +48,9 @@ filemark view set tasks on
 
 A filter can also be `status not in (done, cancelled)`, `due<=+3d`, `estimate>2h` or `text:"two words"`. `owner=sam` finds every task sam is on, also one with more owners. A filter word that Filemark does not know is an error that lists the ones it knows; so does `filemark help tasks`.
 
-**To finish a task for everybody, change its line in the file:** `- [ ]` becomes `- [x]`. The panel and `filemark tasks` show it as done at once.
+**To finish a task for everybody, change its line in the file:** `- [ ]` becomes `- [x]`. The page, the panel and `filemark tasks` show it as done at once, also while the file is open.
 
-Clicking a task's box ticks it only for you, in Filemark. The file stays as it is, so `filemark tasks` still lists the task as open.
+Clicking a task's box ticks it only for you, in Filemark. The file stays as it is, so `filemark tasks` still lists the task as open. Your tick stays when the file changes elsewhere. When the file itself ticks that task too, your tick is no longer needed and goes; from then on the box shows what the file says.
 
 ## Notes
 
@@ -92,6 +92,7 @@ filemark revision off docs/plan.md
 
 ## Good to know
 
+- The task panel and `filemark tasks` read files up to 16 MB. `filemark tasks` names a larger file in a note.
 - To see what a program changed since you last looked, you need no revisions: see [changes](./work-with-agents.md#see-what-changed).
 - A new version is kept only while a window shows the file.
 - `note clear` and `revision clear` do not ask first.
