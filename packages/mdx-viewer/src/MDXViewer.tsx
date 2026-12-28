@@ -1,20 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { tocIndentLevels, TOC_INDENT_STEP_PX } from "./toc";
-import { drawLazyBlocks, FIND_OPEN_ATTR, LAZY_ATTR, PictureSave, SCROLL_CLAIM_EVENT, useKept } from "@filemark/core";
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import remarkBreaks from "remark-breaks";
-// Standard GitHub emoji shortcodes (~1800) -> Unicode (`:smile:` -> 😄).
-import remarkGemoji from "remark-gemoji";
-// GitHub-proprietary custom emoji (~16, e.g. `:bowtie:`) -> bundled base64 <img>;
-// these have no Unicode equivalent so remark-gemoji leaves them untouched.
-import { remarkGithubEmoji } from "./remarkGithubEmoji";
-import rehypeKatex from "rehype-katex";
-import rehypeSlug from "rehype-slug";
-import rehypeRaw from "./rehypeRawWhenNeeded";
-import rehypeUnclosedTags, { componentTags } from "./rehypeUnclosedTags";
-import remarkClosingTagLine from "./remarkClosingTagLine";
+import { drawLazyBlocks, drawTo, FIND_OPEN_ATTR, LAZY_ATTR, PictureSave, SCROLL_CLAIM_EVENT, useKept } from "@filemark/core";
+import ReactMarkdown from "react-markdown";
+import { componentTags } from "./rehypeUnclosedTags";
+import { SectionedBody, SECTIONS_FROM_CHARS } from "./SectionedBody";
 import type { ViewerProps } from "@filemark/core";
 
 import { Callout } from "./components/Callout";
@@ -46,7 +35,7 @@ import { Cards, DocCard } from "./components/Cards";
 import { Diff } from "./components/Diff";
 import { APIEndpoint } from "./components/APIEndpoint";
 import { Define } from "./components/Glossary";
-import { rehypeGlossary, extractGlossaryTerms } from "./rehypeGlossary";
+import { extractGlossaryTerms } from "./rehypeGlossary";
 import { Heatmap } from "./components/Heatmap";
 import { AnnotatedImage, Hotspot } from "./components/AnnotatedImage";
 import { PullQuote, Testimonials } from "./components/Quote";
@@ -73,7 +62,8 @@ import { TaskList } from "./components/TaskList";
 import { TaskStats } from "./components/TaskStats";
 import { TaskTimeline } from "./components/TaskTimeline";
 import { KanbanFromTasks } from "./components/KanbanFromTasks";
-import { extractTasks, TasksProvider } from "@filemark/tasks";
+import { extractTasks, TasksProvider, type Task } from "@filemark/tasks";
+import { readTasksOffPage, TASKS_OFF_PAGE_FROM_CHARS } from "./readClient";
 import { MDXComponentsProvider } from "./components-context";
 import { CodeBlock } from "./CodeBlock";
 import { TaskCheckbox } from "./TaskCheckbox";
@@ -83,7 +73,6 @@ import { Frontmatter } from "./Frontmatter";
 import { Mermaid } from "./Mermaid";
 import { SchemaBlock } from "./SchemaBlock";
 import { DataBlock } from "./DataBlock";
-import { remarkCodeMeta } from "./remark-code-meta";
 import { normalizeMathFences } from "./normalizeMath";
 import { extractFrontmatter, frontmatterLineOffset } from "./frontmatterParse";
 import { warm } from "./shiki";
@@ -95,10 +84,8 @@ import { warm } from "./shiki";
  * a no-op grammar load). Group 1 is the language id.
  */
 const FENCE_LANG_RE = /^[ \t]*```([a-zA-Z0-9_+-]+)/gm;
-import { remarkSourceLine } from "./remarkSourceLine";
-import { remarkAlerts } from "./remarkAlerts";
-import { remarkTaskStates } from "./remarkTaskStates";
-import { keepsFileUrl, remarkWikilinks, WIKILINK_PROPERTY } from "./fileLinks";
+import { markdownPlugins } from "./pipeline";
+import { urlTransformFor } from "./urlTransform";
 import {
   parseInfoString,
   type DataGridOptions,
@@ -159,12 +146,24 @@ if (typeof window !== "undefined") {
  *  draws the rest just after (see drawLazyBlocks); twice the largest normal
  *  document, so normal ones are drawn as they always were. */
 const LAZY_FROM_CHARS = 200_000;
+/** Rows of the contents list added per frame. */
+const TOC_PART = 300;
 
 export function MDXViewer(props: ViewerProps) {
   const { content, file, storage, assets, onNavigate, fileLinks } = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const [toc, setToc] = useState<TocItem[]>([]);
   const [activeTocId, setActiveTocId] = useState<string | null>(null);
+  // A long contents list comes in parts, one per frame: with the whole list
+  // added at once, the task that swaps in a 5 MB file's read took 1.85 s
+  // instead of 1.0-1.3 s (BIG_FILES.md, Findings). A short one is whole.
+  const [tocShown, setTocShown] = useState(TOC_PART);
+  useEffect(() => setTocShown(TOC_PART), [file.path]);
+  useEffect(() => {
+    if (toc.length <= tocShown) return;
+    const frame = requestAnimationFrame(() => setTocShown((n) => n + TOC_PART));
+    return () => cancelAnimationFrame(frame);
+  }, [toc.length, tocShown]);
   // TOC indent per item, relative to the shallowest heading in this doc — so
   // the outermost heading (h1 OR h2 OR h3, whatever the doc uses) is flush-left
   // and deeper ones nest under it. See tocIndentLevels.
@@ -199,10 +198,27 @@ export function MDXViewer(props: ViewerProps) {
   // Defaults cascade: extractTasks itself reads frontmatter default-owner /
   // default-priority / project / area. Host-level defaults can be passed
   // here if filemark ever wants a global owner/project, but none exist yet.
-  const tasks = useMemo(
-    () => extractTasks(body, { file: file.path }),
-    [body, file.path]
+  //
+  // A long body's tasks are found in a worker (a file with tens of thousands
+  // of tasks took about a second here); until they come, the last ones stay,
+  // or there are none. A short body keeps today's path, found right here.
+  const longBody = body.length >= TASKS_OFF_PAGE_FROM_CHARS;
+  const tasksHere = useMemo(
+    () => (longBody ? null : extractTasks(body, { file: file.path })),
+    [longBody, body, file.path]
   );
+  const [tasksOff, setTasksOff] = useState<{ path: string; tasks: Task[] } | null>(null);
+  useEffect(() => {
+    if (!longBody) return;
+    let live = true;
+    const path = file.path ?? "";
+    void readTasksOffPage(body, path).then((tasks) => live && setTasksOff({ path, tasks }));
+    return () => {
+      live = false;
+    };
+  }, [longBody, body, file.path]);
+  // Another file's tasks never show here, not even for a moment.
+  const tasks = useMemo(() => tasksHere ?? (tasksOff && tasksOff.path === (file.path ?? "") ? tasksOff.tasks : []), [tasksHere, tasksOff, file.path]);
 
   const glossaryTerms = useMemo(() => extractGlossaryTerms(body), [body]);
 
@@ -550,36 +566,19 @@ export function MDXViewer(props: ViewerProps) {
   // Parsing is the slow part of showing a document, so the finished body is
   // made once per text and kept: a re-render (the table of contents follows
   // the scroll) or coming back to the tab reuses it instead of parsing again.
-  const markdown = useKept(`${file.id}:body`, [components, body, fileLinks, lineOffset], () => {
-    // The viewer's own components, for the two plugins that fix how their
-    // tags are read (see remarkClosingTagLine and rehypeUnclosedTags).
-    const ownTags = componentTags(Object.keys(components));
+  // The viewer's own components, for the two plugins that fix how their
+  // tags are read (see remarkClosingTagLine and rehypeUnclosedTags).
+  const ownTags = useMemo(() => componentTags(Object.keys(components)), [components]);
+  // A long document is read off the page and drawn by section (SectionedBody).
+  const sectioned = renderBody.length > SECTIONS_FROM_CHARS;
+  // Bumped when a long document draws more sections: the scroll-spy watches
+  // their headings too.
+  const [drawnSections, setDrawnSections] = useState(0);
+  const markdown = useKept(`${file.id}:body`, [components, body, fileLinks, lineOffset, sectioned], () => {
+    if (sectioned) return null;
     return ReactMarkdown({
-      // remarkSourceLine LAST so positions reflect the final mdast —
-      // stamps data-line via hProperties (host notes read it).
-      // `singleDollarTextMath: false` → a lone `$` is plain text, not
-      // inline math. Currency ("$150k … $500k") is far more common in
-      // docs than inline math and was being parsed as one big formula.
-      // Real math still works with `$$…$$` (and ```math fences).
-      // Wikilinks only when the host follows links itself; before
-      // remark-breaks, which splits text at line ends.
-      remarkPlugins: [remarkGfm, remarkAlerts, remarkTaskStates, ...(fileLinks ? [[remarkWikilinks, fileLinks] as [typeof remarkWikilinks, typeof fileLinks]] : []), remarkGemoji, remarkGithubEmoji, [remarkMath, { singleDollarTextMath: false }], remarkBreaks, [remarkClosingTagLine, { components: ownTags }], remarkCodeMeta, remarkSourceLine],
-      // Default urlTransform strips data: URLs; allow our bundled
-      // base64 emoji images (remarkGithubEmoji) through. A host that
-      // follows file links also keeps those.
-      urlTransform: (url, _key, node) =>
-        url.startsWith("data:image/") ||
-        (fileLinks && (keepsFileUrl(url) || node.properties?.[WIKILINK_PROPERTY] !== undefined))
-          ? url
-          : defaultUrlTransform(url),
-      rehypePlugins: [
-        rehypeRaw,
-        // Right after rehype-raw: brings back text an unclosed tag took in.
-        [rehypeUnclosedTags, { lineOffset, components: ownTags }],
-        rehypeSlug,
-        rehypeKatex,
-        [rehypeGlossary, { terms: glossaryTerms }],
-      ],
+      ...markdownPlugins({ fileLinks, ownTags, lineOffset, glossaryTerms }),
+      urlTransform: urlTransformFor(fileLinks),
       components,
       children: renderBody,
     });
@@ -587,7 +586,7 @@ export function MDXViewer(props: ViewerProps) {
     renderBody.length,
   );
 
-  const lazy = renderBody.length > LAZY_FROM_CHARS;
+  const lazy = !sectioned && renderBody.length > LAZY_FROM_CHARS;
   // Before paint, so the first frame already has the blocks on screen drawn.
   useLayoutEffect(() => (lazy && rootRef.current ? drawLazyBlocks(rootRef.current) : undefined), [lazy, markdown]);
 
@@ -596,7 +595,8 @@ export function MDXViewer(props: ViewerProps) {
     const hs = Array.from(
       rootRef.current.querySelectorAll<HTMLHeadingElement>("h1,h2,h3,h4")
     );
-    setToc(
+    // A long document's contents come from the reading worker (onHeadings).
+    if (!sectioned) setToc(
       hs.map((h) => ({
         id: h.id || slugify(h.textContent ?? ""),
         text: h.textContent ?? "",
@@ -617,6 +617,8 @@ export function MDXViewer(props: ViewerProps) {
         } catch {
           return;
         }
+        // A long document draws the section that holds it first.
+        drawTo(rootRef.current, { id });
         const el = rootRef.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
         if (!el || hashUsed === hash) return;
         hashUsed = hash;
@@ -655,7 +657,7 @@ export function MDXViewer(props: ViewerProps) {
     );
     for (const h of hs) if (h.id) observer.observe(h);
     return () => observer.disconnect();
-  }, [body]);
+  }, [body, drawnSections]);
 
   return (
     <div className="fv-mdx-root">
@@ -664,7 +666,22 @@ export function MDXViewer(props: ViewerProps) {
         <Frontmatter data={frontData as Record<string, unknown>} />
         <MDXComponentsProvider value={components as never}>
           <TasksProvider value={tasks}>
-            {markdown}
+            {sectioned ? (
+              <SectionedBody
+                text={renderBody}
+                lineOffset={lineOffset}
+                ownTags={ownTags}
+                glossaryTerms={glossaryTerms}
+                fileLinks={fileLinks}
+                components={components as never}
+                onHeadings={setToc}
+                onDrawn={() => setDrawnSections((n) => n + 1)}
+                placeKey={file.id}
+                storage={storage}
+              />
+            ) : (
+              markdown
+            )}
           </TasksProvider>
         </MDXComponentsProvider>
       </article>
@@ -672,7 +689,7 @@ export function MDXViewer(props: ViewerProps) {
         <nav className="fv-toc" aria-label="Table of contents">
           <div className="fv-toc-title">On this page</div>
           <ul>
-            {toc.map((t, i) => (
+            {(toc.length > tocShown ? toc.slice(0, tocShown) : toc).map((t, i) => (
               // Indent is applied inline (not by absolute data-depth CSS) because
               // it's RELATIVE to the shallowest heading in THIS doc — see
               // tocIndentLevels. data-depth stays for optional per-tag styling.
@@ -687,6 +704,8 @@ export function MDXViewer(props: ViewerProps) {
                   onClick={(e) => {
                     e.preventDefault();
                     // Its own document: the other side may show the same ids.
+                    // A long document draws the heading's section first.
+                    drawTo(rootRef.current, { id: t.id });
                     const el = rootRef.current?.querySelector<HTMLElement>(`#${CSS.escape(t.id)}`) ?? document.getElementById(t.id);
                     // The reader's own jump: a host restoring a saved place stops.
                     el?.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT, { bubbles: true }));

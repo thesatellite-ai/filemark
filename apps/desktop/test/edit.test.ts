@@ -226,6 +226,12 @@ test("a save keeps the BOM, line endings, permissions, extended attributes and h
   const mixed = await call({ cmd: "read", entry: file("mixed.md") });
   await call({ cmd: "save", entry: file("mixed.md"), text: `${mixed.text}d`, version: mixed.version });
   assert.equal(readFileSync(at("mixed.md"), "utf8"), "a\r\nb\ncd");
+  // A CR alone among CRLF endings is mixed too: written as "\r\n" it would add a line break.
+  writeFileSync(at("lone.md"), "a\r\nb\r more\r\nc\r\n");
+  const lone = await call({ cmd: "read", entry: file("lone.md") });
+  assert.equal(lone.format.mixed, true);
+  await call({ cmd: "save", entry: file("lone.md"), text: `${lone.text}d\r\n`, version: lone.version });
+  assert.equal(readFileSync(at("lone.md"), "utf8"), "a\r\nb\r more\r\nc\r\nd\r\n");
   // A hard link keeps sharing the text.
   linkSync(at("a.md"), at("hard.md"));
   const hard = await call({ cmd: "read", entry: file("a.md") });

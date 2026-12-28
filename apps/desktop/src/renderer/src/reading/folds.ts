@@ -1,3 +1,4 @@
+import { drawTo, topBlocks } from "@filemark/core";
 import { attempt, bridge } from "../bridge";
 import "./reading.css";
 import { keepPlace } from "./place";
@@ -53,7 +54,7 @@ export function applyFolds(page: ShownPage): void {
   forgetHeadings(page.body);
   const keys = folded.get(page.fileId);
   if (!keys) return void load(page.fileId);
-  const blocks = [...page.body.children];
+  const blocks = topBlocks(page.body);
   // Hiding goes on until a heading of this level or higher.
   let hideUntil = 0;
   blocks.forEach((el, i) => {
@@ -77,12 +78,16 @@ function applyFoldsOf(fileId: string): ShownPage[] {
 }
 
 function setFolded(page: ShownPage, headings: Element[], closed: boolean): boolean {
+  return setFoldedKeys(page, headings.map(headingKey), closed);
+}
+
+function setFoldedKeys(page: ShownPage, names: string[], closed: boolean): boolean {
   const keys = folded.get(page.fileId);
   if (!keys) return false;
   const before = keys.size;
-  for (const h of headings) {
-    if (closed) keys.add(headingKey(h));
-    else keys.delete(headingKey(h));
+  for (const key of names) {
+    if (closed) keys.add(key);
+    else keys.delete(key);
   }
   if (keys.size === before) return false;
   // A fold above the top of the box must not move the text being read, in
@@ -94,7 +99,7 @@ function setFolded(page: ShownPage, headings: Element[], closed: boolean): boole
 
 /** Headings that start a section, in their order. */
 export function foldableHeadings(page = shownPage()): HTMLElement[] {
-  return page?.body ? [...page.body.querySelectorAll<HTMLElement>(`:scope > [${FOLD}]`)] : [];
+  return page?.body ? (topBlocks(page.body).filter((el) => el.hasAttribute(FOLD)) as HTMLElement[]) : [];
 }
 
 export const isFolded = (heading: Element): boolean => heading.getAttribute(FOLD) === "closed";
@@ -104,6 +109,15 @@ export function foldSections(headings: Element[], closed: boolean): void {
   const page = headings[0] ? pageOf(headings[0]) : null;
   if (page) setFolded(page, headings, closed);
 }
+
+/** Folds or opens sections by their names (headingKey), drawn or not: a long
+ *  document drawn by section has only some of its headings in the page. */
+export function foldKeys(page: ShownPage, keys: string[], closed: boolean): void {
+  setFoldedKeys(page, keys, closed);
+}
+
+/** Whether the section with this name (headingKey) is folded in the file. */
+export const isKeyFolded = (fileId: string, key: string): boolean => folded.get(fileId)?.has(key) ?? false;
 
 /** The section being read, folded or opened; its heading stays in sight. */
 export function foldReadingSection(closed: boolean): void {
@@ -154,7 +168,10 @@ function onClick(e: MouseEvent): void {
 /** A contents link to a heading in a folded section opens the fold first. */
 function onContentsClick(e: MouseEvent): void {
   const link = (e.target as Element | null)?.closest?.<HTMLAnchorElement>(".fv-toc a[href^='#']");
-  const target = link && document.getElementById(decodeURIComponent(link.hash.slice(1)));
+  const id = link && decodeURIComponent(link.hash.slice(1));
+  // A long document drawn by section: the heading's part first.
+  if (id) drawTo(link.closest("[data-fv-viewer-scroll], [data-fv-pane-scroll]") ?? document, { id });
+  const target = id && document.getElementById(id);
   if (target) revealFolded(target);
 }
 

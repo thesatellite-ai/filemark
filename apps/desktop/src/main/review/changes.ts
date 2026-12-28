@@ -7,12 +7,12 @@ import type { ChangedFile, ChangeKind, DecideAnswer, DecidedInfo, FileChanges, U
 import { type AddressMove, rekey } from "../../shared/rekey";
 import type { CommandContext } from "../commands/handlers";
 import { saveText, trashEntries, unsavedList } from "../edit/actions";
-import { decodeText, versionOf } from "../edit/disk";
+import { exactText, versionOf } from "../edit/disk";
 import { UserError } from "../errors";
 import { log } from "../log";
 import { changed } from "./events";
 import { piecesOf, settlePieces, stepBack, withOwnEdit } from "./pieces";
-import { type Decided, nameOf, type ReviewData, type Seen } from "./store";
+import { type Decided, looseText, nameOf, type ReviewData, type Seen } from "./store";
 import { asWriter, keepsOwnBooks } from "./writer";
 
 /**
@@ -22,7 +22,13 @@ import { asWriter, keepsOwnBooks } from "./writer";
  */
 
 export const LIMITS = {
-  /** A larger file is only told to have changed. */
+  /**
+   * A larger file is only told to have changed. Its pieces are worked out in
+   * the main process at every look: measured on a busy server, a 1 MB file
+   * takes 0.1 s for one changed line and 1 s for 1,000; 5 MB takes 0.25 s and
+   * 1.8 s, and 10 MB 0.5 s and 2.4 s, while every window waits. Each kept text
+   * also counts against projectBytes.
+   */
   fileBytes: 1024 * 1024,
   /** Kept texts of one project. */
   projectBytes: 64 * 1024 * 1024,
@@ -59,18 +65,27 @@ function queued<T>(project: Project, job: () => Promise<T>): Promise<T> {
 const mine = new Map<string, Set<string>>();
 const isMine = (project: Project, id: string): boolean => [...(mine.get(project.id) ?? [])].some((m) => id === m || id.startsWith(`${m}/`));
 
-/** A file's text, or why there is none to compare. */
+/** A file's exact text (BOM and line endings as they are), or why there is none to compare. */
 async function textAt(path: string): Promise<{ text: string; bytes: Buffer; mtimeMs: number } | { why: string } | null> {
   const s = await stat(path).catch(() => null);
   if (!s?.isFile()) return null;
-  if (s.size > LIMITS.fileBytes) return { why: "The file is too large to keep an earlier text of." };
+  if (s.size > LIMITS.fileBytes) return { why: tooLargeToKeep(s.size) };
   const bytes = await readFile(path).catch(() => null);
   if (!bytes) return { why: "The file could not be read." };
-  const decoded = decodeText(bytes);
+  const decoded = exactText(bytes);
   return "readOnly" in decoded ? { why: "The file is not text, so there are no pieces to show." } : { text: decoded.text, bytes, mtimeMs: s.mtimeMs };
 }
 
 const NOT_KEPT = "Filemark has no earlier text of this file.";
+
+const megabytes = (bytes: number): string => `${Math.round((bytes / 1024 / 1024) * 10) / 10} MB`;
+
+/** Why a file's change has no pieces: its size. */
+const tooLargeToKeep = (size: number): string =>
+  `Filemark keeps the earlier text only of files up to ${megabytes(LIMITS.fileBytes)}, and this one is ${megabytes(size)}, so its change can't be shown in pieces or rejected.`;
+
+/** A text in the form a file's kept text has: exact, or loose for one kept by an older Filemark. */
+const formOf = (loose: boolean | undefined, text: string): string => (loose ? looseText(text) : text);
 
 /** The kept text of a name: "" for no file, null when it is not kept. */
 function kept(c: CommandContext, project: Project, name: string | null): string | null {
@@ -109,7 +124,13 @@ async function examine(c: CommandContext, project: Project, id: string, path: st
   seen.size = s.size;
   seen.mtimeMs = s.mtimeMs;
   if ("text" in found) {
-    const name = nameOf(found.text);
+    if (seen.loose && nameOf(looseText(found.text)) === seen.base) {
+      // The text an older Filemark kept, unchanged: kept exactly from now on.
+      seen.base = c.state.reviewTexts(project.id).keep(found.text);
+      delete seen.loose;
+      return settled(seen);
+    }
+    const name = nameOf(formOf(seen.loose, found.text));
     if (name === seen.base) return settled(seen);
     seen.now = name;
   } else delete seen.now;
@@ -240,9 +261,8 @@ async function followMoves(c: CommandContext, project: Project, gone: { id: stri
   for (const a of [...added]) {
     const found = await textAt(a.path);
     if (!found || !("text" in found) || found.text.trim() === "") continue;
-    const name = nameOf(found.text);
     const seen = dataOf(c, project).seen;
-    const from = gone.findIndex(({ id }) => (seen[id]?.now ?? seen[id]?.base) === name);
+    const from = gone.findIndex(({ id }) => (seen[id]?.now ?? seen[id]?.base) === nameOf(formOf(seen[id]?.loose, found.text)));
     if (from < 0) continue;
     const [old] = gone.splice(from, 1);
     added.splice(added.indexOf(a), 1);
@@ -306,12 +326,13 @@ async function acceptNow(c: CommandContext, project: Project, id: string): Promi
   if (!s) return;
   if (!found) return void delete dataOf(c, project).seen[id];
   s.base = "text" in found ? c.state.reviewTexts(project.id).keep(found.text) : null;
+  delete s.loose;
   settled(s);
 }
 
 // ---- what Filemark itself does to files ----
 
-/** Before and after a save in a window: the user's own edit is no change to look at. */
+/** Before and after a save in a window, as exact texts: the user's own edit is no change to look at. */
 export function savedHere(c: CommandContext, project: Project, address: FileAddress, was: string | null, text: string, size: number, mtimeMs: number): void {
   if (keepsOwnBooks()) return;
   const data = dataOf(c, project);
@@ -323,8 +344,10 @@ export function savedHere(c: CommandContext, project: Project, address: FileAddr
   s.size = size;
   s.mtimeMs = mtimeMs;
   // A new file from outside stays new; one without an earlier text has one from now on.
-  if (s.base !== "") s.base = !fits ? null : base === null || was === null ? texts.keep(text) : texts.keep(withOwnEdit(base, was, text));
-  const now = nameOf(text);
+  const loose = s.loose === true && fits && base !== null && was !== null;
+  if (s.base !== "") s.base = !fits ? null : base === null || was === null ? texts.keep(text) : texts.keep(withOwnEdit(base, formOf(loose, was), formOf(loose, text)));
+  if (!loose) delete s.loose;
+  const now = nameOf(formOf(loose, text));
   if (s.base === null || s.base === now) settled(s);
   else {
     // Also when nobody had looked yet: the save went over an edit from outside.
@@ -436,8 +459,8 @@ interface Sides {
   seen: Seen & { kind: ChangeKind };
   /** null: not kept. */
   before: string | null;
-  /** null: the file is not there, or not text (`why`). */
-  now: { text: string; bytes: Buffer; mtimeMs: number } | null;
+  /** null: the file is not there, or not text (`why`). `text` is in the form of `before`, `exact` as on disk. */
+  now: { text: string; exact: string; bytes: Buffer; mtimeMs: number } | null;
   why: string | null;
 }
 
@@ -451,7 +474,7 @@ async function sidesOf(c: CommandContext, project: Project, id: string): Promise
   if (!seen?.kind) return null;
   const found = await textAt(path);
   const before = kept(c, project, seen.base);
-  const now = found && "text" in found ? found : null;
+  const now = found && "text" in found ? { ...found, text: formOf(seen.loose, found.text), exact: found.text } : null;
   return { seen: seen as Sides["seen"], before, now, why: found && "why" in found ? found.why : before === null ? NOT_KEPT : null };
 }
 
@@ -517,6 +540,7 @@ async function decideOnce(c: CommandContext, project: Project, address: FileAddr
   const whole = left === 0;
   let from: string;
   let to: string;
+  const loose = seen.loose;
   if (action === "accept") {
     from = seen.base!;
     to = whole ? (now ? texts.keep(now.text) : "") : texts.keep(taken.text);
@@ -524,6 +548,11 @@ async function decideOnce(c: CommandContext, project: Project, address: FileAddr
     else {
       seen.base = to;
       if (whole) settled(seen);
+      // All taken: the text now is the kept one, and it is kept exactly from now on.
+      if (whole && now && loose) {
+        seen.base = texts.keep(now.exact);
+        delete seen.loose;
+      }
     }
   } else {
     if (unsavedList(c, project).some((u) => fileId(u.file) === id)) {
@@ -532,7 +561,8 @@ async function decideOnce(c: CommandContext, project: Project, address: FileAddr
     from = now ? texts.keep(now.text) : "";
     to = whole ? seen.base! : texts.keep(taken.text);
     // "" is both an empty file and no file; the name of the text before tells them apart.
-    if (!(await write(c, project, address, to === "" ? null : taken.text, now && versionOf(now.bytes, now.mtimeMs)))) return null;
+    // A loose text has lost its line endings: it is written in the file's own, as before version 2.
+    if (!(await write(c, project, address, to === "" ? null : taken.text, now && versionOf(now.bytes, now.mtimeMs), !loose))) return null;
     const data = dataOf(c, project);
     if (to === "") delete data.seen[id];
     else await examine(c, project, id, path, seen.since ?? 0);
@@ -546,6 +576,7 @@ async function decideOnce(c: CommandContext, project: Project, address: FileAddr
     to,
     pieces: taken.done.map((p) => ({ line: p.line, before: cutLines(p.before), after: cutLines(p.after) })),
   };
+  if (loose) entry.loose = true;
   const data = dataOf(c, project);
   data.decided = [...data.decided, entry].slice(-LIMITS.decided);
   save(c, project);
@@ -554,9 +585,9 @@ async function decideOnce(c: CommandContext, project: Project, address: FileAddr
 }
 
 /** Puts a text on disk (null: the file goes to the Trash), only over the version given. False when that is not there. */
-function write(c: CommandContext, project: Project, address: FileAddress, text: string | null, version: ReturnType<typeof versionOf> | null): Promise<boolean> {
+function write(c: CommandContext, project: Project, address: FileAddress, text: string | null, version: ReturnType<typeof versionOf> | null, exact: boolean): Promise<boolean> {
   return asWriter("settling", async () => {
-    if (text !== null) return (await saveText(c, project, address, text, version)).kind === "saved";
+    if (text !== null) return (await saveText(c, project, address, text, version, exact)).kind === "saved";
     const path = c.pathOf(project, address);
     const now = path ? await textAt(path) : null;
     if (!now || !("text" in now) || versionOf(now.bytes, now.mtimeMs).hash !== version?.hash) return false;
@@ -582,18 +613,24 @@ export function undoDecided(c: CommandContext, project: Project, id: string | nu
     };
     const texts = c.state.reviewTexts(project.id);
     if (entry.action === "accepted") {
-      const seen = data.seen[entry.file] ?? { base: "", size: 0, mtimeMs: 0 };
+      const seen: Seen = data.seen[entry.file] ?? { base: "", size: 0, mtimeMs: 0 };
       const gone = data.seen[entry.file] === undefined;
-      const base = seen.base === entry.to || gone ? entry.from! : entry.from === "" ? "" : texts.keep(stepBack(kept(c, project, seen.base) ?? cant(), from, to) ?? cant());
+      const baseNow = kept(c, project, seen.base);
+      // An accept of a loose text keeps the text exactly; it is still the same text.
+      const same = seen.base === entry.to || (entry.loose === true && !seen.loose && baseNow !== null && nameOf(looseText(baseNow)) === entry.to);
+      if (!same && !gone && entry.from !== "" && entry.loose !== seen.loose) cant();
+      const base = same || gone ? entry.from! : entry.from === "" ? "" : texts.keep(stepBack(baseNow ?? cant(), from, to) ?? cant());
       data.seen[entry.file] = { ...seen, base };
+      if (entry.loose && base !== "") data.seen[entry.file]!.loose = true;
+      else delete data.seen[entry.file]!.loose;
       await examine(c, project, entry.file, path, Date.now());
     } else {
       if (unsavedList(c, project).some((u) => fileId(u.file) === entry.file)) throw new UserError("invalid", `The window has unsaved text for ${path}. Save it or undo it first. Nothing was written.`);
       const found = await textAt(path);
-      const now = found && "text" in found ? found : null;
+      const now = found && "text" in found ? { ...found, text: formOf(entry.loose, found.text) } : null;
       if ((entry.to === "") !== (now === null)) cant();
       const text = entry.from === "" ? (now!.text === to ? null : cant()) : now ? (stepBack(now.text, from, to) ?? cant()) : from;
-      if (!(await write(c, project, address, text, now && versionOf(now.bytes, now.mtimeMs)))) cant();
+      if (!(await write(c, project, address, text, now && versionOf(now.bytes, now.mtimeMs), !entry.loose))) cant();
       data.seen[entry.file] ??= { base: "", size: 0, mtimeMs: 0 };
       await examine(c, project, entry.file, path, Date.now());
     }

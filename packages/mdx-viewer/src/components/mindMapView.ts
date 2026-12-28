@@ -61,3 +61,30 @@ export function drawMindMap(Markmap: MindMapClass, svg: SVGSVGElement, options: 
   void map.setData(root).then(() => map.fit());
   return map;
 }
+
+/** A markmap plugin, as far as offlinePlugins reads it. */
+export interface MindMapPlugin {
+  name: string;
+  config?: { preloadScripts?: unknown[] };
+}
+
+/** The page global each script-loading plugin looks for first. Filemark sets
+ *  `window.katex` itself (MindMap.tsx) before it reads a map. */
+const OWN_GLOBAL: Record<string, string> = { katex: "katex" };
+
+/**
+ * markmap's plugins that never fetch a script from the web. In the browser,
+ * markmap's code-colour (hljs) and maths (katex) plugins load their library
+ * from cdn.jsdelivr.net the first time a map has code or maths, unless it is
+ * already on the page. Filemark loads nothing from the web (its content rules
+ * block it, and the failed load ends as "Uncaught (in promise) #<Event>"), so
+ * such a plugin is kept only when its library is already there. Without
+ * hljs, code in a map is shown plain.
+ */
+export function offlinePlugins<P extends MindMapPlugin>(plugins: readonly P[], page: object): P[] {
+  return plugins.filter((p) => {
+    if (!p.config?.preloadScripts?.length) return true;
+    const own = OWN_GLOBAL[p.name];
+    return own !== undefined && (page as Record<string, unknown>)[own] != null;
+  });
+}

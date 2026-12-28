@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { SaveMenu, VISUAL_SVG_ATTR, visualProps } from "@filemark/core";
-import { drawMindMap, type MindMapClass, type MindMapView } from "./mindMapView";
+import { drawMindMap, offlinePlugins, type MindMapClass, type MindMapView } from "./mindMapView";
 
 interface Node {
   text: ReactNode;
@@ -92,7 +92,8 @@ export function MindMap(
         ]);
         if (cancelled) return;
 
-        const transformer = new libMod.Transformer();
+        // Only plugins that load nothing from the web (see offlinePlugins).
+        const transformer = new libMod.Transformer(offlinePlugins(libMod.builtInPlugins, window));
         const transformed = transformer.transform(markdownSource);
         const { root } = transformed;
         // Frontmatter `markmap:` block carries author-controlled

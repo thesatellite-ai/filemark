@@ -3,6 +3,7 @@ import type { ChangedFile, ChangePiece, CheckAnswer, DecideAnswer, DecidedInfo, 
 import { columns, plural, short } from "../render";
 import type { ArgSpec, CommandSpec, OptionSpec } from "../spec";
 import { FILE_ARG, NO_PROJECT, PROJECT_ARG, PROJECT_OPTION } from "./core";
+import { MAX_READ_TEXT } from "../../shared/readLimit";
 
 const NO_FILE = "The file is in no project, or is not there.";
 const REVIEW_ARG: ArgSpec = { name: "REVIEW", summary: "Its id, as review request and review list print it." };
@@ -234,6 +235,7 @@ export const reviewCommands: CommandSpec[] = [
     summary: "Show the waiting changes of a file, piece by piece, and what was decided before",
     args: [FILE_ARG],
     output: "Each piece with its id, line, heading, old (-) and new (+) lines. --json: {path, file, project, kind, at, together, pieces: [{id, heading, line, oldLine, before, after}] or null, why, decided: [{id, action, path, at, undone, canUndo, pieces}]}. pieces is null when no earlier text is kept; why says so.",
+    details: ["Filemark keeps the earlier text of files up to 1 MB that are not binary. A change to a larger file is listed, but has no pieces and can't be rejected: accept marks it as seen. Working out the pieces of larger files would make every window wait."],
     errors: [NO_FILE],
     examples: ["filemark changes show docs/plan.md", "filemark changes show docs/plan.md --json"],
     request: (typed) => ({ cmd: "changes.show", path: toPath(typed.args[0]!) }),
@@ -265,7 +267,7 @@ export const reviewCommands: CommandSpec[] = [
     options: { project: PROJECT_OPTION },
     details: [
       "Finds: links and pictures that lead to nothing, headings that are not there, mermaid diagrams that can't be drawn, unknown components, tags that are not closed (also HTML's own, such as <details>, but not those HTML lets you leave open, such as <li>, <p> or <br>) or lack an empty line, tables that are not drawn, code blocks and front matter that never end, task ids used twice or missing, and task labels written a way Filemark does not read, such as due:2026-12-20 for ~2026-12-20, with the right way.",
-      "Exits with 1 when it finds something or skips a document, 0 when all is well. A document over 5 MB is not read: it is listed as skipped. Shows no window and works the same with Filemark closed. Web links are not tried.",
+      `Exits with 1 when it finds something or skips a document, 0 when all is well. A document over ${MAX_READ_TEXT} is not read: it is listed as skipped. Shows no window and works the same with Filemark closed. Web links are not tried.`,
       "Diagrams are read by mermaid without drawing them. A diagram that reads well but fails while it is laid out is not found.",
     ],
     output: "path:line, rule and reason; then the skipped documents and a count. --json: {project, documents, diagrams, problemCount, problems: [{path, file, line, rule (link, heading, picture, diagram, block, code, table, frontmatter, task), message}], skipped: [{path, reason}]}.",

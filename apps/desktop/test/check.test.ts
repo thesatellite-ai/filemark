@@ -95,7 +95,7 @@ test("filemark check with the app closed: links, pictures, diagrams, tasks; exit
   write("shot.png", "x");
   write("docs/good.md", "# Good", "", "[a](bad.md#here) ![p](../shot.png)", "", `${T}mermaid`, "graph TD", "  A --> B", T, "", "- [ ] One ^task-one", "- [ ] Two after:task-one");
   write("docs/bad.md", "---", "title: Bad", "---", "## Here", "[x](none.md)", "[y](good.md#nowhere)", "![p](none.png)", "", `${T}mermaid`, "graph TD", "  A --> --> B", T, "", "- [ ] A ^task-one", "- [ ] B ^task-one", "- [ ] C after:task-none", "", "<!-- [gone](nothing.md) -->", "- [ ] D due:2026-12-20 @alice", "- [ ] E !important");
-  write("docs/big.md", "# Big", "x".repeat(5 * 1024 * 1024));
+  write("docs/big.md", "# Big", "x".repeat(16 * 1024 * 1024));
   const state = new AppState(join(root, "home"));
   state.addProject([site], "Site");
   state.settings.close();
@@ -124,12 +124,12 @@ test("filemark check with the app closed: links, pictures, diagrams, tasks; exit
   assert.match(all.problems.at(-1)!.message, /due:2026-12-20 is not read as a due date\. Write it as ~2026-12-20/);
   assert.equal(spec.exitCode!(all as never), 1);
   assert.equal((await run(join(site, "docs"))).documents, 2);
-  // Over 5 MB: named as skipped, and no all-clear.
+  // Over 16 MB: named as skipped, and no all-clear.
   const big = await run(join(site, "docs/big.md"));
   assert.deepEqual([big.documents, big.problemCount, big.skipped.map((s) => s.path.slice(site.length + 1))], [0, 0, ["docs/big.md"]]);
-  assert.match(big.skipped[0]!.reason, /5\.0 MB, over the 5 MB/);
+  assert.match(big.skipped[0]!.reason, /16\.0 MB, over the 16 MB/);
   assert.equal(spec.exitCode!(big as never), 1);
-  assert.match(String(spec.render!(big as never)), /Not checked: .*big\.md, 5\.0 MB/);
+  assert.match(String(spec.render!(big as never)), /Not checked: .*big\.md, 16\.0 MB/);
   // tasks: a note names the file it skipped; asked for alone, it is an error.
   const ask = async (...words: string[]) => {
     const parsed = parseCommandLine(["tasks", ...words]) as Extract<ReturnType<typeof parseCommandLine>, { kind: "request" }>;
@@ -138,7 +138,42 @@ test("filemark check with the app closed: links, pictures, diagrams, tasks; exit
   const listed = await ask("Site");
   assert.ok(listed.ok);
   assert.equal(listed.notes?.length, 1);
-  assert.match(listed.notes![0]!, /^Not read: .*docs\/big\.md, 5\.0 MB, over the 5 MB Filemark reads\.$/);
+  assert.match(listed.notes![0]!, /^Not read: .*docs\/big\.md, 16\.0 MB, over the 16 MB Filemark reads\.$/);
   const alone = await ask("--file", join(site, "docs/big.md"));
-  assert.ok(!alone.ok && alone.error.code === "not_supported" && /big\.md, 5\.0 MB[^]*not listed/.test(alone.error.message), JSON.stringify(alone));
+  assert.ok(!alone.ok && alone.error.code === "not_supported" && /big\.md, 16\.0 MB[^]*not listed/.test(alone.error.message), JSON.stringify(alone));
+});
+
+test("a 10 MB document is checked, searched and found in, and its tasks are listed", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "filemark-ten-")));
+  const site = join(root, "site");
+  mkdirSync(site, { recursive: true });
+  // Just over 10 MB, as the 10 MB sample is, with what is asked for at the far end.
+  const filler = Array.from({ length: 11 * 1024 }, (_, i) => `Line ${i} ${"words ".repeat(160)}`).join("\n");
+  writeFileSync(join(site, "ten.md"), `# Ten\n\n${filler}\n\n[far](none.md)\n\n- [ ] Far task FARTASK\n\nFARNEEDLE at the end\n`);
+  writeFileSync(join(site, "huge.md"), `# Huge\n\n${"x".repeat(16 * 1024 * 1024)}\nFARNEEDLE\n`);
+  const state = new AppState(join(root, "home"));
+  state.addProject([site], "Site");
+  state.settings.close();
+  const ask = async (...words: string[]) => {
+    const parsed = parseCommandLine(words) as Extract<ReturnType<typeof parseCommandLine>, { kind: "request" }>;
+    return answerOffline(parsed.request, join(root, "home"));
+  };
+  const ten = join(site, "ten.md");
+  const checked = await ask("check", ten);
+  assert.ok(checked.ok, JSON.stringify(checked));
+  const check = checked.data as CheckAnswer;
+  assert.deepEqual([check.documents, check.skipped, check.problems.map((p) => p.rule)], [1, [], ["link"]]);
+  const tasks = await ask("tasks", "--file", ten);
+  assert.ok(tasks.ok, JSON.stringify(tasks));
+  assert.deepEqual((tasks.data as { text: string }[]).map((t) => t.text), ["Far task FARTASK"]);
+  const found = await ask("find", ten, "FARNEEDLE");
+  assert.ok(found.ok, JSON.stringify(found));
+  assert.equal((found.data as { count: number }).count, 1);
+  const searched = await ask("search", "FARNEEDLE", "--project", "Site");
+  assert.ok(searched.ok, JSON.stringify(searched));
+  const hits = searched.data as { hits: { path: string }[]; skipped: string[] };
+  assert.deepEqual([hits.hits.map((h) => h.path), hits.skipped], [[ten], [join(site, "huge.md")]]);
+  // Too large is not "not found".
+  const huge = await ask("find", join(site, "huge.md"), "FARNEEDLE");
+  assert.ok(!huge.ok && huge.error.code === "not_supported" && /16\.0 MB, over the 16 MB/.test(huge.error.message), JSON.stringify(huge));
 });

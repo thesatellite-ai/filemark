@@ -153,7 +153,7 @@ export interface CheckAnswer {
   diagrams: number;
   problemCount: number;
   problems: CheckProblem[];
-  /** Documents not read, each with why (over 5 MB). */
+  /** Documents not read, each with why (over the size limit, readLimit.ts). */
   skipped: { path: string; reason: string }[];
 }
 

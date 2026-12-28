@@ -95,6 +95,7 @@ function stateText(s: StateAnswer): string {
     ...(s.focus ? [`The keyboard is in: ${s.focus}`] : []),
     ...bullets("Messages", s.messages),
     `Parts now: ${s.regions.join(", ")}`,
+    ...(s.loading ? ["A file is still loading: only its first part is in the window, or the version before a change."] : []),
   ].join("\n");
 }
 
@@ -155,7 +156,7 @@ export const uiCommands: CommandSpec[] = [
     summary: "What a window shows: project, files, sides, dialogs, messages, theme and size",
     options: WINDOW,
     output:
-      "--json: {window: {id, project, title, focused, visible, minimized, fullScreen, bounds, zoom}, project, sides (as side show, null for the start window), unsaved: [path], title, dialogs, messages, focus, theme, size, regions}.",
+      "--json: {window: {id, project, title, focused, visible, minimized, fullScreen, bounds, zoom}, project, sides (as side show, null for the start window), unsaved: [path], title, dialogs, messages, focus, theme, size, regions, loading (a file is still loading)}.",
     errors: ["No window is open."],
     examples: ["filemark ui state", "filemark ui state --project site --json"],
     request: (typed) => ({ cmd: "ui.state", ...which(typed) }),

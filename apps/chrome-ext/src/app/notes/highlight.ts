@@ -65,37 +65,48 @@ export function anchorIndexOf(body: HTMLElement, range: Range): number {
   const target = range.startContainer;
   for (const seg of segs) {
     if (seg.node === target) return seg.start + range.startOffset;
+    // A range that starts on an element (a whole block) starts at its first text.
+    if (target.nodeType !== Node.TEXT_NODE && range.comparePoint(seg.node, 0) >= 0) return seg.start;
   }
   return 0;
 }
 
 /**
- * Re-resolve a fresh Range for `quote` in the current `body`, choosing the
- * occurrence whose start is closest to `anchorIndex` (disambiguates repeated
- * text). Returns null if the text can't be found (e.g. it spanned block
+ * How far a place in the page is from a line of the body: 0 inside the block
+ * that has it, else the lines between. Null when the place has no line.
+ */
+function linesAway(node: Node, line: number): number | null {
+  const block = (node instanceof Element ? node : node.parentElement)?.closest(`[${DATA_LINE_ATTR}]`);
+  const start = Number(block?.getAttribute(DATA_LINE_ATTR) ?? NaN);
+  if (Number.isNaN(start)) return null;
+  const end = Math.max(start, Number(block!.getAttribute(DATA_LINE_END_ATTR) ?? start) || start);
+  return line < start ? start - line : line > end ? line - end : 0;
+}
+
+/**
+ * Re-resolve a fresh Range for `quote` in the current `body`. Of repeated
+ * text, the occurrence in the block with `line` (numbered as `data-line`,
+ * from the body after the front matter) wins, then the one nearest to it,
+ * then the one whose start is closest to `anchorIndex`. The line is the
+ * stronger hint: the flat index moves when a long document draws more of
+ * itself. Returns null if the text can't be found (e.g. it spanned block
  * boundaries — selection.toString() inserts newlines the DOM text doesn't).
  */
 export function resolveRange(
   body: HTMLElement,
   quote: string,
   anchorIndex: number,
+  line?: number,
 ): Range | null {
   if (!quote) return null;
   const { text, segs } = buildFlat(body);
+  const found: { start: number; length: number }[] = [];
 
-  // 1) Exact match — fast path, with anchor disambiguation for repeated text.
-  let best = -1;
-  let bestDist = Infinity;
-  let bestLen = quote.length;
-  let from = 0;
-  for (;;) {
+  // 1) Exact match.
+  for (let from = 0; ; ) {
     const i = text.indexOf(quote, from);
     if (i < 0) break;
-    const d = Math.abs(i - anchorIndex);
-    if (d < bestDist) {
-      bestDist = d;
-      best = i;
-    }
+    found.push({ start: i, length: quote.length });
     from = i + 1;
   }
 
@@ -107,31 +118,36 @@ export function resolveRange(
   //    on the whitespace-STRIPPED skeleton of both and map the hit back to real
   //    flat indices. (Stripping all whitespace — not collapsing to a space —
   //    is what makes the zero-separator block boundary match.)
-  if (best < 0) {
+  if (!found.length) {
     const proj = stripWhitespace(text);
     const needle = quote.replace(/\s+/g, "");
     if (needle) {
-      let nFrom = 0;
-      for (;;) {
+      for (let nFrom = 0; ; ) {
         const ni = proj.norm.indexOf(needle, nFrom);
         if (ni < 0) break;
         const origStart = proj.map[ni]!;
-        const d = Math.abs(origStart - anchorIndex);
-        if (d < bestDist) {
-          bestDist = d;
-          best = origStart;
-          // End maps from the last matched skeleton char back to the original.
-          const lastOrig = proj.map[ni + needle.length - 1]!;
-          bestLen = lastOrig - origStart + 1;
-        }
+        // End maps from the last matched skeleton char back to the original.
+        found.push({ start: origStart, length: proj.map[ni + needle.length - 1]! - origStart + 1 });
         nFrom = ni + 1;
       }
     }
   }
 
-  if (best < 0) return null;
-  const a = pointAt(segs, best);
-  const b = pointAt(segs, best + bestLen);
+  let best: { start: number; length: number } | null = null;
+  let bestScore: [number, number] = [Infinity, Infinity];
+  for (const f of found) {
+    const at = line === undefined || found.length === 1 ? null : pointAt(segs, f.start);
+    const away = at ? linesAway(at.node, line!) : null;
+    const score: [number, number] = [away ?? Infinity, Math.abs(f.start - anchorIndex)];
+    if (score[0] < bestScore[0] || (score[0] === bestScore[0] && score[1] < bestScore[1])) {
+      best = f;
+      bestScore = score;
+    }
+  }
+
+  if (!best) return null;
+  const a = pointAt(segs, best.start);
+  const b = pointAt(segs, best.start + best.length);
   if (!a || !b) return null;
   try {
     const range = document.createRange();

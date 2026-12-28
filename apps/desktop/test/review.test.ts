@@ -163,6 +163,76 @@ test("an accept can be undone and writes nothing to the file", async () => {
   assert.equal(statSync(plan).mtimeMs, before);
 });
 
+test("reject and undo put back the exact bytes, whatever line endings the file has", async () => {
+  const s = await setUp();
+  const rows = Array.from({ length: 40 }, (_, i) => `row ${i + 1}`);
+  const bom = "\uFEFF";
+  const starts: Record<string, string> = {
+    crlf: `${rows.join("\r\n")}\r\n`,
+    "crlf without a last line break": rows.join("\r\n"),
+    "crlf and lf": rows.map((r, i) => `${r}${i % 3 ? "\r\n" : "\n"}`).join(""),
+    "cr alone": `${rows.join("\r")}\r`,
+    "crlf with a bom": `${bom}${rows.join("\r\n")}\r\n`,
+    "lf with a bom and a cr inside a line": `${bom}${rows.join("\n").replace("row 5", "row\r5")}`,
+  };
+  for (const [name, start] of Object.entries(starts)) {
+    const rel = `docs/${name.replaceAll(" ", "-")}.md`;
+    const path = s.at(rel);
+    outside(path, start);
+    await s.decide("accept", rel);
+    // As the report found it: another program put text between a "\r" and its "\n", so one CR is left alone.
+    const changed = start.includes("row 35\r\n") ? start.replace("row 35\r\n", "row 35\r CHANGEDFAR\n") : start.replace("row 35", "row 35 CHANGEDFAR");
+    outside(path, changed);
+    const pieces = (await s.show(rel)).pieces!;
+    assert.equal(pieces.length, 1, `${name}: one piece`);
+    assert.equal(pieces[0]!.before.length, 1, `${name}: of one line`);
+    assert.doesNotMatch(pieces[0]!.after.join(""), /\r/, `${name}: shown without a CR`);
+    await s.decide("reject", rel);
+    assert.ok(readFileSync(path).equals(Buffer.from(start)), `${name}: the reject put back every byte`);
+    await s.undo();
+    assert.ok(readFileSync(path).equals(Buffer.from(changed)), `${name}: the undo put back every byte`);
+    await s.decide("accept", rel);
+  }
+});
+
+test("a save in a window keeps a CRLF file's later change to one piece", async () => {
+  const s = await setUp();
+  const path = s.at("docs/win.md");
+  const start = "one\r\ntwo\r\nthree\r\nfour\r\n";
+  outside(path, start);
+  await s.decide("accept", "docs/win.md");
+  await s.save("docs/win.md", "one\ntwo, mine\nthree\nfour\n");
+  assert.equal(readFileSync(path, "utf8"), "one\r\ntwo, mine\r\nthree\r\nfour\r\n");
+  assert.deepEqual(await s.list(), []);
+  outside(path, "one\r\ntwo, mine\r\nthree\r\nfour, theirs\r\n");
+  assert.deepEqual((await s.show("docs/win.md")).pieces!.map((p) => [p.before, p.after]), [[["four"], ["four, theirs"]]]);
+  await s.decide("reject", "docs/win.md");
+  assert.equal(readFileSync(path, "utf8"), "one\r\ntwo, mine\r\nthree\r\nfour\r\n");
+});
+
+test("texts kept by an older version without their line endings are no change, and are kept exactly after", async () => {
+  const s = await setUp();
+  const path = s.at("docs/old.md");
+  const start = "# Old\r\n\r\none\r\ntwo\r\n";
+  outside(path, start);
+  await s.decide("accept", "docs/old.md");
+  s.state.flush();
+  // As before version 2: the kept text had "\n" for "\r\n".
+  const file = join(s.home, "review", `${s.project.id}.json`);
+  const raw = JSON.parse(readFileSync(file, "utf8")) as { version: number; seen: Record<string, { base: string }> };
+  const id = `${s.project.folders[0]!.id}:docs/old.md`;
+  const loose = s.state.reviewTexts(s.project.id).keep(start.replaceAll("\r\n", "\n"));
+  s.state.close();
+  writeFileSync(file, JSON.stringify({ ...raw, version: 1, seen: { ...raw.seen, [id]: { ...raw.seen[id], base: loose } } }));
+  s.restart();
+  outside(path, start);
+  assert.deepEqual(await s.list(), [], "the same text is no change");
+  outside(path, "# Old\r\n\r\none\r\ntwo\r CHANGEDFAR\n");
+  assert.equal((await s.show("docs/old.md")).pieces!.length, 1);
+  await s.decide("reject", "docs/old.md");
+  assert.equal(readFileSync(path, "utf8"), start);
+});
+
 test("text saved in a window is no change; a change that waits stays one", async () => {
   const s = await setUp();
   await s.save("docs/plan.md", edited({ 5: "mine" }));
@@ -236,13 +306,14 @@ test("everything is still there after a restart, also edits made while closed", 
 
 test("a large or binary file is only told to have changed", async () => {
   const s = await setUp();
-  outside(s.at("a.md"), "x".repeat(LIMITS.fileBytes + 1));
+  outside(s.at("a.md"), "x".repeat(LIMITS.fileBytes + 200 * 1024));
   outside(s.at("docs/plan.md"), Buffer.from([0x23, 0, 1, 2, 0, 0xff]));
   for (const rel of ["a.md", "docs/plan.md"]) {
     const shown = await s.show(rel);
     assert.equal(shown.kind, "changed");
     assert.equal(shown.pieces, null);
     assert.ok(shown.why);
+    if (rel === "a.md") assert.equal(shown.why, "Filemark keeps the earlier text only of files up to 1 MB, and this one is 1.2 MB, so its change can't be shown in pieces or rejected.");
     await assert.rejects(s.decide("reject", rel), /can't be put back/);
     await s.decide("accept", rel);
   }

@@ -5,7 +5,9 @@ import type { FileResult, FindRequest, SearchBatch, SearchCall, SearchFolder, Se
 import { keeps, makeFilter, words, type FileFilter } from "../../shared/searchFilter";
 import { PLAIN } from "../../shared/textMatch";
 import { UserError } from "../errors";
-import { fairShare, runSearch, searchFiles, type SearchHit, type SearchRun } from "../search";
+import { MAX_READ_TEXT } from "../../shared/readLimit";
+import { fairShare, MAX_SEARCH_BYTES, runSearch, searchFiles, type SearchHit, type SearchRun } from "../search";
+import { tooLarge } from "../tasks";
 import type { AppWindow } from "../windows";
 import { folderScope, inFolder, isFolder, openFile, sidebarNames } from "./core";
 import type { CommandContext, Handlers } from "./handlers";
@@ -88,12 +90,15 @@ export const findHandlers: Handlers<FindRequest> = {
     const { project, address } = c.locate(r.path);
     // Says clearly when the file is missing or of a kind Filemark can't show.
     if (r.show) await openFile(c, r.path, {}, !r.background);
+    const size = statSync(r.path, { throwIfNoEntry: false });
+    if (!size?.isFile()) throw new UserError("not_found", `Can't read ${r.path}: it is missing or not a file.`);
+    if (size.size > MAX_SEARCH_BYTES) throw new UserError("not_supported", `Can't search ${r.path}: ${tooLarge(size.size)}. The find bar (⌘F) in its window finds text in it.`);
     const lines: FileResult["lines"] = [];
     const run = runSearch([{ entry: { relPath: address.relPath }, path: r.path }], r.query, r.options, { maxLines: FIND_MAX_LINES, names: false }, (results) => {
       for (const f of results) lines.push(...f.lines);
     });
     const { skipped, truncated } = await run.done;
-    if (skipped.length) throw new UserError("not_found", `Can't read ${r.path}: it is missing, not a file, or larger than 5 MB.`);
+    if (skipped.length) throw new UserError("not_found", `Can't read ${r.path}: it is missing, not a file, or larger than ${MAX_READ_TEXT}.`);
     const count = lines.reduce((n, l) => n + l.count, 0);
     const shown = r.show ? ((await c.ask(project, { ask: "find.show", file: address, query: r.query, options: r.options })) as PageFind) : null;
     return { path: r.path, count, truncated, lines, shown };

@@ -4,6 +4,7 @@ import type { MatchOptions } from "../../shared/textMatch";
 import { plural } from "../render";
 import type { CommandSpec, OptionSpec, Typed } from "../spec";
 import { BACKGROUND, FILE_ARG, NO_PROJECT, PROJECT_OPTION } from "./core";
+import { MAX_READ_TEXT } from "../../shared/readLimit";
 
 const DEFAULT_LIMIT = 50;
 
@@ -46,6 +47,7 @@ export const findCommands: CommandSpec[] = [
       ...MATCH_DETAILS,
       "With --all, --limit is shared fairly: each project with hits gets a part, then each of its files, so no project with hits looks empty. The end says how many hits each project has and the option that shows them all. The search only reads: no project is opened or changed. --project, --folder and --show are for one project.",
       "A hit is a line (or a file name): a line with the text three times counts once. The end says how many hits there are when some are left out, for one project as for --all.",
+      `A file over ${MAX_READ_TEXT} is not read; the end names it under "Not searched" (skipped in --json).`,
     ],
     output:
       "path:line: text per hit; with --all, [project] first, then how many hits each project has when some are left out. --json: {hits: [{path, line (null for a file name), column, text}], truncated, skipped, total (every hit, counted up to 100,000), totalExact (false when there were more to count), more (the option that shows the rest, or null)}; with --all, each hit also has project and projectId, and the answer has projects (how many searched), missing: [{project, path}] and byProject: [{project, projectId, hits, shown, files}].",
@@ -127,9 +129,10 @@ export const findCommands: CommandSpec[] = [
     details: [
       ...MATCH_DETAILS,
       "Lists the matching lines of the file as it is on disk. With --show, the window counts the matches in what it shows: the rendered view can differ from the text (no markdown signs, no hidden parts).",
+      `A file over ${MAX_READ_TEXT} is not read: that is an error, not_supported. The find bar in its window still finds text in it.`,
     ],
     output: "line: text per matching line, then the count. --json: {path, count, truncated, lines: [{line, column, text, spans, count}], shown: {count, current, view, error} or null}.",
-    errors: ["FILE is in no project, is missing, or Filemark can't show it.", "TEXT is not a valid regular expression, or takes too long."],
+    errors: ["FILE is in no project, is missing, or Filemark can't show it.", `FILE is larger than ${MAX_READ_TEXT} (not_supported).`, "TEXT is not a valid regular expression, or takes too long."],
     examples: ['filemark find docs/PLAN.md "open question"', "filemark find notes/today.md todo --word --show", 'filemark find data.json "v[0-9]+\\.[0-9]+" --regex --json'],
     request: (typed) => ({
       cmd: "find",

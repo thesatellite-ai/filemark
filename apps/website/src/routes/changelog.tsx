@@ -46,6 +46,22 @@ interface Release {
 // from the repo's RELEASES.md (or GitHub API) at build time.
 const RELEASES: Release[] = [
   {
+    version: "0.1.20",
+    date: "2026-12-28",
+    tag: "Very large files",
+    notes: [
+      "Markdown files of 0.5 MB and more show their first page at once and stay usable while the rest is read in the background. A small sign shows until the whole file is ready",
+      "In a very large file, links to a heading, a jump to a line, notes, tasks and find reach every part, and coming back to a tab shows the place you were reading",
+      "Switching between the raw and the rendered view keeps your place",
+      "A task ticked in the file by another program shows as ticked in the open page",
+      "Fixed: ticks made in two tabs of the same file could overwrite each other",
+      "Fixed: a note on text that occurs several times jumped to the first copy instead of its own line",
+      "Fixed: plain bullets lost their mark in a list that also has tasks",
+      "Filemark for VS Code 0.1.6 has the same work on very large files, and the fixes for ticks and lists",
+      "Filemark Desktop: rejecting a change puts back the exact bytes of the file, whatever its line endings; find, search, tasks and check read files up to 16 MB",
+    ],
+  },
+  {
     version: "0.1.19",
     date: "2026-12-27",
     tag: "Tasks and file icons",

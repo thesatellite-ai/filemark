@@ -1,4 +1,5 @@
 import type { PageAim, PageFinish, PageState, ScrollTo, UiAim, UiRegion, UiWindowRequest } from "../../../shared/requests/ui";
+import { stillReading } from "@filemark/core";
 import { didYouMean } from "../../../shared/nearest";
 import { watchAttempts, type AttemptWatch } from "../bridge";
 import { RequestError } from "../requests/handlers";
@@ -442,6 +443,7 @@ export function state(from: Ask<"ui.state">): PageState {
     theme: document.documentElement.dataset.theme ?? "light",
     size: { width: innerWidth, height: innerHeight },
     regions: [...new Set(lines.map((l): UiRegion => l.region))],
+    loading: stillReading(document),
     next: nextNumber(),
   };
 }

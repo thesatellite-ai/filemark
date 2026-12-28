@@ -12,7 +12,7 @@ import "../../../../../examples/themes/solarized.css";
 import "katex/dist/katex.min.css";
 import type { WindowEvent } from "../../shared/contract";
 import { bridge } from "./bridge";
-import { rememberClosedTabs } from "./closedTabs";
+import { rememberClosedTabs, tellOpenFiles } from "./closedTabs";
 import { keepPanesFilled, keepSideViews, openBeside } from "./split";
 import { trackTabUse } from "./TabSwitcher";
 import { watchUnread } from "./unread";
@@ -145,6 +145,7 @@ async function start(): Promise<void> {
     collapseNewFolders(useLibrary.getState().files);
     keepSessionSaved();
     rememberClosedTabs();
+    tellOpenFiles();
     keepPanesFilled();
     keepSideViews();
     trackTabUse();

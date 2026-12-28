@@ -54,7 +54,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { SCROLL_CLAIM_EVENT } from "@filemark/core";
+import { drawTo, SCROLL_CLAIM_EVENT, UNDRAWN_ATTR, whenRead } from "@filemark/core";
 import { getBody, resolveRange } from "./highlight";
 import {
   ACTIVE_HIGHLIGHT_NAME,
@@ -97,13 +97,15 @@ export function noteFileMoved(from: string, to: string): void {
   renamed.set(to, from);
 }
 
-export function NotesProvider({ fileId, fileName, store, children }: NotesProviderProps) {
+export function NotesProvider({ fileId, fileName, store, lineOffset = 0, children }: NotesProviderProps) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const fileNameRef = useRef(fileName);
   fileNameRef.current = fileName;
   const notesRef = useRef(notes);
   notesRef.current = notes;
+  const offsetRef = useRef(lineOffset);
+  offsetRef.current = lineOffset;
   // With a store: the file whose kept notes are here. Nothing is saved before
   // they are, so a slow load can't wipe them.
   const loadedFor = useRef<string | null>(null);
@@ -119,7 +121,9 @@ export function NotesProvider({ fileId, fileName, store, children }: NotesProvid
     const ranges: Range[] = [];
     if (body) {
       for (const n of notesRef.current) {
-        const r = resolveRange(body, n.quote, n.anchorIndex);
+        // The note's first line, as the page numbers it.
+        const line = parseInt(n.line, 10);
+        const r = resolveRange(body, n.quote, n.anchorIndex, Number.isNaN(line) ? undefined : line - offsetRef.current);
         if (r) {
           map.set(n.id, r);
           if (!n.resolved) ranges.push(r);
@@ -259,9 +263,24 @@ export function NotesProvider({ fileId, fileName, store, children }: NotesProvid
   }, []);
 
   const scrollTo: NotesApi["scrollTo"] = useCallback(
-    (id) => {
-      const range = rangeMap.current.get(id);
-      if (!range) return;
+    function go(id: string) {
+      let range = rangeMap.current.get(id);
+      if (!range) {
+        // A long document still being read has only its first part in the
+        // page: the note is found once the read is done.
+        const body = getBody();
+        if (body) void whenRead(body).then((waited) => waited && (rebuild(), rangeMap.current.has(id) && go(id)));
+        return;
+      }
+      // A long document drawn by section: a note in a part not drawn yet
+      // draws that part, then is found again in it.
+      const holder = range.startContainer.parentElement?.closest(`[${UNDRAWN_ATTR}]`);
+      if (holder?.parentElement) {
+        drawTo(holder.parentElement, { node: holder });
+        rebuild();
+        range = rangeMap.current.get(id);
+        if (!range) return;
+      }
       const el =
         range.startContainer.nodeType === Node.TEXT_NODE
           ? range.startContainer.parentElement
@@ -271,7 +290,7 @@ export function NotesProvider({ fileId, fileName, store, children }: NotesProvid
       el?.scrollIntoView({ behavior: "smooth", block: "center" });
       flash(range);
     },
-    [flash],
+    [flash, rebuild],
   );
 
   const locateAt: NotesApi["locateAt"] = useCallback(

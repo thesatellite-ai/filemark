@@ -5,7 +5,8 @@ import type { ChangePiece } from "../../shared/requests/review";
 
 /**
  * Texts cut into pieces, and pieces put into texts. Lines are what is between
- * line breaks, so a text is always exactly its lines joined again.
+ * "\n"s, so a text is always exactly its lines joined again: a "\r" stays
+ * part of its line, and a BOM part of the first.
  */
 
 /** Past this many differing lines the comparison stops and the rest is one piece. */
@@ -22,6 +23,9 @@ interface Cut {
 }
 
 const linesOf = (text: string): string[] => text.split("\n");
+
+/** A line as a person reads it: no BOM or "\r" at its end, and a "\r" inside shown as a sign. */
+const shown = (line: string, i: number): string => (i === 0 ? line.replace(/^\uFEFF/, "") : line).replace(/\r$/, "").replace(/\r/g, "\u240D");
 
 function cuts(a: readonly string[], b: readonly string[]): Cut[] {
   let start = 0;
@@ -74,7 +78,7 @@ function cutPieces(before: string, after: string): { cut: Cut; piece: ChangePiec
     names.set(name, n);
     let heading = "";
     for (const h of headings) if (h.line <= cut.at + 1) heading = (b[h.line - 1] ?? "").replace(/^\s{0,3}#{1,6}\s+|\s+#+\s*$/g, "").trim();
-    return { cut, piece: { id: n === 1 ? name : `${name}-${n}`, heading, line: Math.min(cut.at + 1, b.length), oldLine: cut.oldAt + 1, before: cut.before, after: cut.after } };
+    return { cut, piece: { id: n === 1 ? name : `${name}-${n}`, heading, line: Math.min(cut.at + 1, b.length), oldLine: cut.oldAt + 1, before: cut.before.map((l, i) => shown(l, cut.oldAt + i)), after: cut.after.map((l, i) => shown(l, cut.at + i)) } };
   });
 }
 

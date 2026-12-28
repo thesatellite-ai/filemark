@@ -12,6 +12,7 @@ import { columns, plural, short } from "../render";
 import type { ArgSpec, CommandSpec, OptionSpec, Typed } from "../spec";
 import { settingsFileCommands } from "./settingsFile";
 import { FILE_ARG, NO_PROJECT, NOT_OPEN, PROJECT_ARG, PROJECT_OPTION } from "./core";
+import { MAX_READ_TEXT } from "../../shared/readLimit";
 
 /* The answers of src/main/commands/content.ts. */
 interface ViewData {
@@ -34,6 +35,7 @@ interface ViewData {
   line: number | null;
   lastLine: number | null;
   revision: number | null;
+  loading: boolean;
   zoom: number;
   fullScreen: boolean;
 }
@@ -71,7 +73,7 @@ const onOff = (on: boolean): string => (on ? "on" : "off");
 
 function viewText(v: ViewData): string {
   const sight = v.line === null || v.lastLine === null ? "" : v.line === v.lastLine ? ` (line ${v.line} in sight)` : ` (lines ${v.line}–${v.lastLine} in sight)`;
-  const at = v.path ? `${short(v.path)}${sight}` : "no file";
+  const at = v.path ? `${short(v.path)}${sight}${v.loading ? ", still loading" : ""}` : "no file";
   return columns([
     ["Project", v.project],
     ["Side", v.side],
@@ -187,7 +189,7 @@ export const contentCommands: CommandSpec[] = [
       "It answers once the view has stopped scrolling (at most 2 seconds), so right after open FILE:LINE or view scroll the lines are where the jump left them. A jump puts its line in the middle of the view, so check that it is between line and lastLine.",
     ],
     output:
-      "One line each. --json: {project, side, path, line, lastLine, revision, mode, sidebar, contents, tasks, notes, history, reading, bars, breadcrumbs, folders (expanded, collapsed or mixed), starredList, recentList, sidebarWidth (points), zoom (percent), fullScreen}. line and lastLine are the first and last line of the file in sight, as lines on disk, in the rendered and raw views (null in the GitHub view); revision is the old revision shown, or null.",
+      "One line each. --json: {project, side, path, line, lastLine, revision, loading, mode, sidebar, contents, tasks, notes, history, reading, bars, breadcrumbs, folders (expanded, collapsed or mixed), starredList, recentList, sidebarWidth (points), zoom (percent), fullScreen}. line and lastLine are the first and last line of the file in sight, as lines on disk, in the rendered and raw views (null in the GitHub view); revision is the old revision shown, or null; loading is true while a long file is still being read (only its first part is in the page) or a newer version of it is.",
     errors: [NO_PROJECT, NOT_OPEN, "--side with one side, or with the other side hidden for lack of room: it says what to do."],
     examples: ["filemark view show", "filemark view show --side", "filemark view show --project site --json"],
     request: (typed) => ({ cmd: "view.show", project: toProject(option(typed, "project")), ...sideOption(typed) }),
@@ -545,7 +547,7 @@ export const contentCommands: CommandSpec[] = [
       sort: { value: "S", summary: `Keys with :asc or :desc, such as due:asc,priority:asc. Default: priority, then due date, then text, as in the panel. Keys: ${SORT_KEYS.join(", ")}.` },
     },
     details: [
-      "Works with the window closed. Reads Markdown files (md, mdx, markdown) the Settings page has on, up to 5 MB, as the panel does. A larger file is named in a note (on stderr, and as notes in --json) and the exit code stays 0; with --file it is an error, not_supported, with exit code 1.",
+      `Works with the window closed. Reads Markdown files (md, mdx, markdown) the Settings page has on, up to ${MAX_READ_TEXT}, as the panel does. A larger file is named in a note (on stderr, and as notes in --json) and the exit code stays 0; with --file it is an error, not_supported, with exit code 1.`,
       "To finish a task, change [ ] to [x] in the file, at the path and line printed here; there is no command for it, any editor will do. Other marks: [/] in progress, [!] blocked, [?] question, [-] cancelled. Clicking the box in the window is only a mark Filemark keeps for the user: the file and this list stay as they are.",
       `Labels go at the end of a task line, after the last plain word: - [ ] Write the intro @alice !p1 ~2026-12-20 &2h. Reading starts at the end and stops at the first word that is no label, so a label before such a word stays in the text. A word Filemark does not know, such as est:3h, stays in the text too, and labels written the way of other tools, such as due:2026-12-20, are listed under problems with the right way. Every label, how to write it, and a filter that finds it: ${taskLabelLines().join(". ")}.`,
       "Priorities run from p0, the highest, to p3, the lowest. In a file !high is p0, !med is p1 and !low is p2; !p0 to !p3 work too. A filter takes p0 to p3 only: priority<=p1 is everything marked !high or !med.",

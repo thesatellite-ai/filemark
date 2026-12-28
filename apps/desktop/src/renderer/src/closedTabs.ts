@@ -1,3 +1,4 @@
+import { openFilesChanged } from "@filemark/core";
 import { useLibrary } from "@/app/store";
 import type { PaneSide } from "../../shared/contract";
 import { appViewOfId, pathOfId } from "../../shared/pages";
@@ -52,6 +53,22 @@ export function rememberClosedTabs(): void {
     closed.push(...gone);
     keep();
   });
+}
+
+/** Tells the viewers which files are open in a tab, on either side, whenever
+ *  that changes: they drop what they keep for the others (the finished read
+ *  of a long file, BIG_FILES.md "Kept reads"). */
+export function tellOpenFiles(): void {
+  let last = "";
+  const tell = (): void => {
+    const ids = [...new Set([...useLibrary.getState().openTabs, ...otherTabIds()])];
+    const key = ids.join("\n");
+    if (key === last) return;
+    last = key;
+    openFilesChanged(ids);
+  };
+  useLibrary.subscribe((now, before) => now.openTabs !== before.openTabs && tell());
+  useSplit.subscribe(tell);
 }
 
 /** Tabs the window closed on the side that is not active (their file was

@@ -18,7 +18,7 @@ import { shownAs } from "../files";
 import { realPath } from "../match";
 import { headless, moveToTrash } from "../screen";
 import { StateFile } from "../stateFile";
-import { copyEntry, createFolder, decodeText, encodeText, exists, freeCopyName, isEmptyFolder, makeFolders, moveEntry, placeNewFile, taken, versionOf, writeOver } from "./disk";
+import { copyEntry, createFolder, decodeText, encodeText, exactText, exists, freeCopyName, isEmptyFolder, makeFolders, moveEntry, placeNewFile, taken, versionOf, writeOver } from "./disk";
 import { noteOwnMove, noteOwnWrite } from "./ownWrites";
 import { showsAll } from "./view";
 import { checkName, child, entryOf, type Place, placeOf, requireEntry } from "./places";
@@ -767,29 +767,33 @@ export async function readForEdit(c: CommandContext, project: Project | null, re
   return { file, text: decoded.text, version, format: decoded.format };
 }
 
-/** Saves only over the version the text was typed on; a new file only where none is. */
-export async function saveText(c: CommandContext, project: Project | null, ref: EntryRef, text: string, version: DiskVersion | null): Promise<SaveAnswer> {
+/**
+ * Saves only over the version the text was typed on; a new file only where none is.
+ * `exact`: the text is the file's bytes as exactText reads them (a review's reject
+ * or undo), written as they are; otherwise it is the editor's, in the file's format.
+ */
+export async function saveText(c: CommandContext, project: Project | null, ref: EntryRef, text: string, version: DiskVersion | null, exact = false): Promise<SaveAnswer> {
   const place = placeOf(c, ref, project);
   // settings.jsonc: one save at a time, and the app's own setting changes wait for it.
   if (place.appFile) return c.state.settings.exclusive(() => saveAppFile(c, place, text, version));
   if (version === null) {
     if (await exists(place.path)) return { kind: "conflict", file: entryOf(place), disk: await diskText(place) };
     await makeFolders(dirname(place.path), place.folder.path);
-    await placeNewFile(place.path, encodeText(text, { bom: false, eol: "\n", mixed: false }));
+    const bytes = exact ? Buffer.from(text, "utf8") : encodeText(text, { bom: false, eol: "\n", mixed: false });
+    await placeNewFile(place.path, bytes);
     const written = await stat(place.path);
-    await wrote(c, place, null, text, written.size, written.mtimeMs);
+    await wrote(c, place, null, exactOf(bytes) ?? text, written.size, written.mtimeMs);
     await finish(c, place.project, [{ op: "created", to: entryOf(place) }], null);
     return { kind: "saved", file: entryOf(place), version: versionOf(await readFile(place.path), written.mtimeMs) };
   }
   requireEntry(c, place);
-  const was = await diskText(place);
   const keep = join(c.state.home, "save-backup", `${Date.now()}-${basename(place.path)}`);
-  const result = await writeOver(place.path, version, text, keep);
+  const result = await writeOver(place.path, version, text, keep, exact);
   if ("conflict" in result) {
     return { kind: "conflict", file: entryOf(place), disk: result.conflict ? textOf(result.conflict.bytes, result.conflict.version) : null };
   }
-  // writeOver has checked that the disk still had the version typed on, so `was` counts when it was that.
-  await wrote(c, place, was?.version.hash === version.hash ? was.text : null, text, result.written.size, result.written.mtimeMs);
+  // writeOver has checked that the disk still had the version typed on, so its old bytes are that version.
+  await wrote(c, place, exactOf(result.old), exactOf(result.bytes) ?? text, result.written.size, result.written.mtimeMs);
   return { kind: "saved", file: entryOf(place), version: result.written };
 }
 
@@ -825,7 +829,13 @@ function textOf(bytes: Buffer, version: DiskVersion): { text: string; version: D
   return { text: "readOnly" in decoded ? "" : decoded.text, version };
 }
 
-/** Our own save: not unread, and the watcher's report of it does not reload the text. */
+/** Bytes Filemark read or wrote as exact text; they were text when it read or made them. */
+function exactOf(bytes: Buffer): string | null {
+  const exact = exactText(bytes);
+  return "text" in exact ? exact.text : null;
+}
+
+/** Our own save: not unread, and the watcher's report of it does not reload the text. `was` and `text` are exact texts. */
 async function wrote(c: CommandContext, place: Place, was: string | null, text: string, size: number, mtimeMs: number): Promise<void> {
   const writer = writtenBy();
   // An open editor takes over what the command line or a reject wrote, like any change from outside.

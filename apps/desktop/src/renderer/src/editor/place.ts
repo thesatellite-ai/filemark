@@ -1,4 +1,4 @@
-import { SCROLL_CLAIM_EVENT } from "@filemark/core";
+import { READ_ATTR, SCROLL_CLAIM_EVENT, SECTIONS_ATTR, whenRead } from "@filemark/core";
 import { frontmatterLineOffset } from "@filemark/mdx";
 import { findSourceElement } from "@/app/sourceTarget";
 
@@ -63,6 +63,9 @@ export function showLineWhenDrawn(findBox: () => HTMLElement | null, fileId: str
     const box = findBox();
     const page = box?.querySelector(`[data-fv-file="${CSS.escape(fileId)}"]`);
     if (box && page && page.querySelector(LINE) && scrollPageTo(box, line, text())) return;
+    // A long file still being read has only its first part in the page:
+    // look again once it is read, however long that takes.
+    if (box && page?.querySelector(`[${SECTIONS_ATTR}]:not([${READ_ATTR}])`)) return void whenRead(box).then(() => requestAnimationFrame(tick));
     if (performance.now() < until) requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);

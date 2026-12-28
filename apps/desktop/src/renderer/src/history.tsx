@@ -1,4 +1,4 @@
-import { SCROLL_CLAIM_EVENT } from "@filemark/core";
+import { drawTo, SCROLL_CLAIM_EVENT } from "@filemark/core";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { create } from "zustand";
 import { useLibrary } from "@/app/store";
@@ -151,6 +151,8 @@ export async function go(step: 1 | -1): Promise<boolean> {
     } else if (place.top !== null) {
       const scroller = document.querySelector<HTMLElement>("[data-fv-viewer-scroll]");
       scroller?.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT));
+      // A long document drawn by section draws the part there first.
+      drawTo(scroller, { top: place.top });
       if (scroller) scroller.scrollTop = place.top;
     }
   } finally {

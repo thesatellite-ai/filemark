@@ -1,5 +1,6 @@
 import { FIND_OPEN_EVENT } from "../find";
 import { LAZY_ATTR } from "../lazyBlocks";
+import { drawTo, stillDrawing } from "../sections";
 import { drawVisual, type Drawing } from "./draw";
 import { drawAllParts } from "./exporting";
 import { fileSlug, nameFromAddress, UniqueNames } from "./names";
@@ -27,7 +28,12 @@ const QUIET_POLLS = 3;
 const STUCK_MS = 20_000;
 /** Bars that grow and mind maps that unfold are given this long to finish. */
 const MOVING_MS = 5_000;
-/** Smaller pictures are icons and emoji in the text. */
+/** A very long file is read in the background (10 MB: about 30 s on a slow
+ *  machine); export waits this long at most for the read to finish. */
+const READ_MS = 120_000;
+/** Smaller pictures that the document does not name (no PICTURE_SRC_ATTR) are
+ *  icons in the text; they are listed as skipped. A picture the document names
+ *  is saved at any size, and emoji are never saved. */
 const MIN_PICTURE = 32;
 /** Smaller SVGs written in the document are icons. */
 const MIN_SVG = { width: 80, height: 48 };
@@ -57,7 +63,7 @@ interface Found {
   kind: ImageKind;
   /** File name without its ending; may be empty. */
   name: string;
-  state: "loading" | "ready" | "error";
+  state: "loading" | "ready" | "error" | "small";
 }
 
 const attr = (el: Element, name: string): string => el.getAttribute(name) ?? "";
@@ -100,12 +106,14 @@ function find(root: HTMLElement): Found[] {
       const state = attr(el, VISUAL_STATE_ATTR);
       found.push({ el, kind: mark === "chart" ? "chart" : "diagram", name: nameOf(el, heading), state: state === "loading" || state === "error" ? state : "ready" });
     } else if (isPicture(el)) {
+      if (el.classList.contains("emoji")) continue;
       const loading = pictureLoading(el);
-      if (!loading && el.naturalWidth) {
+      let small = false;
+      if (!loading && el.naturalWidth && !attr(el, PICTURE_SRC_ATTR)) {
         const box = el.getBoundingClientRect();
-        if (Math.max(el.naturalWidth, box.width) <= MIN_PICTURE && Math.max(el.naturalHeight, box.height) <= MIN_PICTURE) continue;
+        small = Math.max(el.naturalWidth, box.width) <= MIN_PICTURE && Math.max(el.naturalHeight, box.height) <= MIN_PICTURE;
       }
-      found.push({ el, kind: "picture", name: nameOf(el, heading), state: loading ? "loading" : "ready" });
+      found.push({ el, kind: "picture", name: nameOf(el, heading), state: loading ? "loading" : small ? "small" : "ready" });
     } else if (el instanceof SVGSVGElement && !el.parentElement?.closest("svg,button,.katex")) {
       const box = el.getBoundingClientRect();
       if (box.width >= MIN_SVG.width && box.height >= MIN_SVG.height) found.push({ el, kind: "diagram", name: nameOf(el, heading), state: "ready" });
@@ -120,6 +128,8 @@ async function drawEverything(root: HTMLElement): Promise<() => void> {
   const undo: (() => void)[] = [];
   const bodies = [...(root.matches(`[${LAZY_ATTR}]`) ? [root] : []), ...root.querySelectorAll(`[${LAZY_ATTR}]`)];
   for (const body of bodies) body.dispatchEvent(new CustomEvent(FIND_OPEN_EVENT));
+  // A document drawn by section: every section (they stay drawn after).
+  drawTo(root, { all: true });
   root.setAttribute(DRAW_ALL_ATTR, "");
   undo.push(() => root.removeAttribute(DRAW_ALL_ATTR));
   undo.push(drawAllParts());
@@ -151,10 +161,13 @@ async function drawEverything(root: HTMLElement): Promise<() => void> {
     const loading = all.filter((f) => f.state === "loading").length;
     const now = `${all.length} ${loading}`;
     if (now !== before) moved = performance.now();
-    quiet = now === before && loading === 0 && !drawing ? quiet + 1 : 0;
+    // A sectioned document still reading its file has only its first part in
+    // the page; drawTo({all}) above draws the rest once the read is done.
+    const reading = stillDrawing(root);
+    quiet = now === before && loading === 0 && !drawing && !reading ? quiet + 1 : 0;
     before = now;
     drawing = false;
-    if (performance.now() - moved > (loading ? STUCK_MS : MOVING_MS)) break;
+    if (performance.now() - moved > (reading ? READ_MS : loading ? STUCK_MS : MOVING_MS)) break;
   }
   watcher.disconnect();
   return () => undo.reverse().forEach((step) => step());
@@ -274,6 +287,7 @@ export async function exportImages(root: HTMLElement, options: ExportOptions = {
       options.onProgress?.(i, wanted.length);
       const base = name || kind;
       try {
+        if (state === "small" && isPicture(el)) throw new Error(`It is ${el.naturalWidth} × ${el.naturalHeight} pixels: a picture this small that the document does not name is taken for an icon.`);
         if (state !== "ready") throw new Error(state === "loading" ? STILL_LOADING : NOT_DRAWN);
         if (isPicture(el)) {
           const address = attr(el, PICTURE_SRC_ATTR) || el.currentSrc || el.src;

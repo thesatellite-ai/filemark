@@ -30,3 +30,4 @@ Without `--out` the images go to a folder named after the file, `plan-images`, w
 - PNG is best for sending, SVG for editing or printing.
 - Other apps can draw the text of an SVG a little differently, for example without italics. If it looks wrong there, save a PNG.
 - An image that can't be drawn or found is skipped, and the end says which.
+- A picture the document shows is saved at any size, even a tiny one. A picture of 32 × 32 pixels or less that the document does not name itself (an icon a part of the page adds) is skipped, and the end lists it with its size. Emoji are never saved.

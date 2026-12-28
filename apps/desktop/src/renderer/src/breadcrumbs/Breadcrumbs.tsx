@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { ChevronRight, CornerLeftUp, Hash } from "lucide-react";
 import { FileIcon } from "@/app/shell/fileIcons";
 import { create } from "zustand";
+import { topBlocks } from "@filemark/core";
 import { cn } from "@/lib/utils";
 import { getHost } from "@/app/host";
 import { useSettings } from "@/app/settings";
@@ -50,7 +51,7 @@ function headingsOf(fileId: string, box: HTMLElement | null | undefined): HTMLEl
   // The pane's own document; one pane: the shown one.
   const page = box ? pageOf(box) : shownPage();
   if (!page?.body || page.fileId !== fileId) return [];
-  return [...page.body.children].filter((el): el is HTMLElement => headingLevel(el) > 0);
+  return topBlocks(page.body).filter((el): el is HTMLElement => headingLevel(el) > 0);
 }
 
 /** The file or folder a part stands for, for its file actions menu. */
