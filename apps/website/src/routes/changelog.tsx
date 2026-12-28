@@ -46,6 +46,17 @@ interface Release {
 // from the repo's RELEASES.md (or GitHub API) at build time.
 const RELEASES: Release[] = [
   {
+    version: "0.1.21",
+    date: "2026-12-28",
+    tag: "Reload in a large file",
+    notes: [
+      "Fixed: after a reload far down in a very large Markdown file, the page stayed empty until the whole file was read. The text at your place now shows at once",
+      "The same when you scroll down before a very large file is fully read",
+      "The loading sign is near the top of the page, with a spinner, and is easy to see",
+      "Filemark for VS Code 0.1.7 and Filemark Desktop have the same fix",
+    ],
+  },
+  {
     version: "0.1.20",
     date: "2026-12-28",
     tag: "Very large files",
