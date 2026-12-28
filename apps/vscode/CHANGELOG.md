@@ -2,6 +2,16 @@
 
 All notable changes to the Filemark VS Code extension are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## 0.1.7 — 2026-12-28
+
+### Changed
+
+- **Loading sign** — while a very large file is read, the sign is near the top of the preview, with a spinner.
+
+### Fixed
+
+- **Empty preview in a very large file** — far down in a Markdown file of 0.5 MB or more, the preview stayed empty until the whole file was read. The text at that place now shows at once.
+
 ## 0.1.6 — 2026-12-28
 
 ### Changed
