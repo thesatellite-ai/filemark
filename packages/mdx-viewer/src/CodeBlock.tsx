@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { highlight, getCachedHighlight, highlightSync } from "./shiki";
 import { isDarkTheme, useTheme } from "@filemark/core";
+import { PIECE_LINE_ATTR, PIECE_LINE_END_ATTR } from "./pieceMarks";
 
 const IconCopy = () => (
   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -30,6 +31,10 @@ const lineOf = (props: object, name: "line" | "lineEnd"): string | undefined => 
   const v = all[name === "line" ? "data-line" : "data-line-end"] ?? all[name === "line" ? "dataLine" : "dataLineEnd"];
   return v === undefined || v === null ? undefined : String(v);
 };
+
+/** The same of a piece of a document still being read (pieceMarks.ts). */
+const pieceLines = (props: object): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(props).filter(([k]) => k === PIECE_LINE_ATTR || k === PIECE_LINE_END_ATTR));
 
 export function CodeBlock({
   inline,
@@ -95,7 +100,7 @@ export function CodeBlock({
 
   return (
     // The source lines it came from, so a jump to a line of the code finds it.
-    <div className="fv-code-block" data-lang={lang || "text"} data-wrap={wrap ? "on" : "off"} data-line={lineOf(rest, "line")} data-line-end={lineOf(rest, "lineEnd")}>
+    <div className="fv-code-block" data-lang={lang || "text"} data-wrap={wrap ? "on" : "off"} data-line={lineOf(rest, "line")} data-line-end={lineOf(rest, "lineEnd")} {...pieceLines(rest)}>
       <div className="fv-code-toolbar">
         {lang && <span className="fv-code-lang">{lang}</span>}
         <div className="fv-code-actions">

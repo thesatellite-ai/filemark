@@ -43,6 +43,13 @@ export const READ_ATTR = "data-fv-read";
  *  old version's, and a tick would land on the wrong line of the new one. */
 export const STALE_ATTR = "data-fv-stale";
 
+/** On a small piece of the document shown at the reader's place while the
+ *  file is still read (mdx-viewer's UnreadRest). It is a picture of the text,
+ *  not the text: what looks for words or headings in the page skips it. */
+export const PIECE_ATTR = "data-fv-piece";
+/** On the sign that a long file is still being read: not a block of it. */
+export const READING_SIGN_ATTR = "data-fv-reading-sign";
+
 /**
  * Waits until every sectioned body in `root` has read its whole file (true),
  * or answers false at once when none is still reading. A lookup that found
@@ -191,6 +198,7 @@ export function drawTo(root: ParentNode | null | undefined, target: DrawTarget):
 export function topBlocks(body: Element): Element[] {
   const out: Element[] = [];
   for (const el of body.children) {
+    if (el.hasAttribute(READING_SIGN_ATTR)) continue;
     if (el.hasAttribute(SECTIONS_ATTR) || (el.hasAttribute(SECTION_ATTR) && !el.hasAttribute(UNDRAWN_ATTR))) out.push(...topBlocks(el));
     else out.push(el);
   }

@@ -54,13 +54,24 @@
 /* A long document drawn by section (SectionedBody): the same first margin,
    and the parts of a list split between two sections read as one list. */
 .fv-sections, .fv-section { display: contents; }
-.fv-mdx-body > .fv-sections:first-child > .fv-section:first-child > :first-child { margin-top: 0; }
+.fv-mdx-body > .fv-sections:first-child > .fv-section:is(:first-child, .fv-reading-sign + *) > :first-child { margin-top: 0; }
 .fv-mdx-body [data-fv-list-cut] { margin-bottom: 0; padding-bottom: 0; }
-/* SectionedBody: the sign that a long file is still being read. At the end
-   of the document, so it stays at the bottom of the screen; takes no room. */
-.fv-reading-sign { position: sticky; bottom: 0; height: 0; display: flex; justify-content: flex-end; align-items: flex-end; pointer-events: none; user-select: none; z-index: 1; }
-.fv-reading-sign > span { transform: translateY(-8px); margin-right: 8px; font-size: 11px; line-height: 1.6; padding: 0 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--muted); color: var(--muted-foreground); white-space: nowrap; }
-@media print { .fv-reading-sign { display: none; } }
+/* SectionedBody: the sign that a long file is still being read. First in the
+   document, so it stays near the top of the screen; takes no room. */
+.fv-reading-sign { position: sticky; top: 12px; height: 0; display: flex; justify-content: center; align-items: flex-start; pointer-events: none; user-select: none; z-index: 5; }
+.fv-reading-sign > span, .fv-rest-wait > span { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; line-height: 1.5; padding: 5px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--popover, var(--background)); color: var(--foreground); box-shadow: 0 2px 10px rgb(0 0 0 / 0.18); white-space: nowrap; }
+.fv-spinner { width: 14px; height: 14px; flex: none; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--primary, currentColor); animation: fv-spin 0.8s linear infinite; }
+@keyframes fv-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .fv-spinner { animation: none; } }
+/* UnreadRest: the space of the text not read yet, and the piece of it shown
+   at the reader's place. Clipped, not hidden: the message inside must stick
+   to the screen. The browser must not take the piece as its scroll anchor. */
+.fv-rest { position: relative; overflow: clip; overflow-anchor: none; }
+.fv-piece { position: absolute; left: 0; right: 0; }
+.fv-piece > :first-child { margin-top: 0; }
+.fv-rest-wait { position: sticky; top: 40vh; height: 0; display: flex; justify-content: center; pointer-events: none; user-select: none; }
+.fv-rest[data-fv-covered] > .fv-rest-wait { display: none; }
+@media print { .fv-reading-sign, .fv-rest-wait { display: none; } }
 .fv-mdx-body [data-fv-list-cont] { margin-top: 0; padding-top: 0; }
 /* A long document: blocks not drawn yet are laid out only near the screen.
    Drawn ones are laid out as usual; printing lays out all of them.
