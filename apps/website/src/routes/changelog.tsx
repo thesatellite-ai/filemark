@@ -46,6 +46,16 @@ interface Release {
 // from the repo's RELEASES.md (or GitHub API) at build time.
 const RELEASES: Release[] = [
   {
+    version: "0.1.24",
+    date: "2026-12-29",
+    tag: "Each file keeps its own view",
+    notes: [
+      "Rendered, raw and GitHub view now belong to the file. Before, it was one setting: switching one tab to raw source switched every other tab too.",
+      "A file opens in the view you last gave it, also after a reload. A file you have not switched opens rendered. The old setting for all files is not carried over.",
+      "In Filemark Desktop the same file can have another view on each side, and a renamed or moved file keeps its view.",
+    ],
+  },
+  {
     version: "0.1.23",
     date: "2026-12-29",
     tag: "Same place in both views",

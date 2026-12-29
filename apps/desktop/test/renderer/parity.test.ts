@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KEYS, useLibrary } from "@/app/store";
-import { RECENT_KEY } from "../../src/shared/shelfKeys";
+import { RECENT_KEY, VIEWS_KEY } from "../../src/shared/shelfKeys";
 import type { Project } from "../../src/shared/contract";
 import type { EditCall, EditCallAnswer } from "../../src/shared/requests/edit";
 import type { CoreWindowRequest, EntryChoices, PaletteEntry, RunResult } from "../../src/shared/requests/core";
@@ -110,4 +110,5 @@ describe("every palette entry can be used from the command line", () => {
 
 it("the recent list is kept under the key the window uses", () => {
   expect(RECENT_KEY).toBe(KEYS.recent);
+  expect(VIEWS_KEY).toBe(KEYS.views);
 });

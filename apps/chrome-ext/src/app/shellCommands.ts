@@ -6,7 +6,7 @@ import {
   type ShortcutId,
 } from "./settings";
 import { useShellUi } from "./shellUi";
-import { useLibrary } from "./store";
+import { activeView, useLibrary } from "./store";
 
 /** The keys of a command. */
 export interface KeyBinding {
@@ -79,7 +79,7 @@ export const SHELL_COMMANDS = {
   toggleRaw: {
     shortcut: "toggleRaw",
     when: hasFile,
-    run: () => lib().setViewMode(lib().viewMode === "raw" ? "rendered" : "raw"),
+    run: () => lib().setViewMode(activeView(lib()) === "raw" ? "rendered" : "raw"),
   },
   focusFilter: {
     shortcut: "focusFilter",

@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { useLibrary } from "@/app/store";
-import { fileId, type FileAddress, type FileChange, type FileEntry, type FolderSnapshot } from "../../src/shared/contract";
+import { useLibrary, viewOfFile } from "@/app/store";
+import { fileId, type FileAddress, type FileChange, type FileEntry, type FolderSnapshot, type ViewMode } from "../../src/shared/contract";
 import type { EditResult, EntryKind, EntryPlace } from "../../src/shared/requests/edit";
 import { bridge } from "../../src/renderer/src/bridge";
 // Before history, which it and the window load in this order.
@@ -166,6 +166,34 @@ describe("a file renamed in Filemark", () => {
     applySnapshots([snapshot(["Doc.md", "dir/a.md", "dir/B.md", "dir/sub/C.md"])], { all: false, changes: watcher(["dir/A.md"], ["dir/a.md"]) });
     expect(useLibrary.getState().activeFileId).toBe(id("dir/a.md"));
     expect(gone).toEqual([]);
+  });
+});
+
+describe("the view of a renamed file", () => {
+  const view = (relPath: string) => viewOfFile(useLibrary.getState(), id(relPath));
+  const views = (fileViews: Record<string, ViewMode>): void => useLibrary.setState({ fileViews });
+
+  it("goes with it, on both sides", () => {
+    start();
+    views({ [id("dir/A.md")]: "raw" });
+    useSplit.setState((s) => ({ split: { ...s.split!, other: { ...s.split!.other, views: { [id("dir/B.md")]: "github" } } } }));
+    filesEdited(moved("dir", "docs", "folder"));
+    expect([view("docs/A.md"), view("dir/A.md")]).toEqual(["raw", "rendered"]);
+    expect(useSplit.getState().split?.other.views).toEqual({ [id("docs/B.md")]: "github" });
+  });
+
+  it("is not the one an older file left under the new name", () => {
+    start();
+    views({ [id("Old.md")]: "raw" });
+    filesEdited(moved("Doc.md", "Old.md"));
+    expect(view("Old.md")).toBe("rendered");
+  });
+
+  it("is right when one takes the name another one had", () => {
+    start();
+    views({ [id("Doc.md")]: "raw", [id("dir/A.md")]: "github" });
+    filesEdited({ changes: [...moved("Doc.md", "New.md").changes, ...moved("dir/A.md", "Doc.md").changes], undo: null, redo: null });
+    expect([view("New.md"), view("Doc.md"), view("dir/A.md")]).toEqual(["raw", "github", "rendered"]);
   });
 });
 

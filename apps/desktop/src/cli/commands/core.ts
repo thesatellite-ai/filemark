@@ -24,7 +24,7 @@ const SIDE_ACTIONS: { name: string; summary: string; args?: ArgSpec[]; details: 
     name: "focus",
     summary: "Make the other side (or SIDE) the active one, the one keys and commands act on",
     args: [{ name: "SIDE", summary: "left or right. Left out: the other side.", optional: true }],
-    details: ["view set acts on the active side, so to change one side's view: filemark side focus right, then filemark view set mode raw"],
+    details: ["view set acts on the active side, on the file it shows, so to change it on one side: filemark side focus right, then filemark view set mode raw"],
     examples: ["filemark side focus", "filemark side focus left"],
     action(arg) {
       if (arg === undefined) return { kind: "focus" };
@@ -430,7 +430,7 @@ export const coreCommands: CommandSpec[] = [
     summary: "Show both sides of the window: each side's tabs, and which is active",
     options: { project: PROJECT_OPTION },
     details: ["Works with the window closed: it reads the saved tabs."],
-    output: "Each side's shown file and tabs, the active one marked, and its view when not rendered. --json: {project, split, active (left or right), leftShare (percent), left: {tabs, active, view}, right: {tabs, active, view} or null, hidden (the side not shown because the window has no room for both, or null), together (the sides scroll together)}. view is rendered, raw or github, or null with one side. A hidden side keeps its tabs and place.",
+    output: "Each side's shown file and tabs, the active one marked, and its view when not rendered. --json: {project, split, active (left or right), leftShare (percent), left: {tabs, active, view}, right: {tabs, active, view} or null, hidden (the side not shown because the window has no room for both, or null), together (the sides scroll together)}. view is how that side's shown file is drawn: rendered, raw or github, or null when it shows none. A hidden side keeps its tabs and place.",
     errors: [NO_PROJECT],
     examples: ["filemark side show", "filemark side show --project site --json"],
     request: (typed) => ({ cmd: "side.show", project: toProject(option(typed, "project")) }),

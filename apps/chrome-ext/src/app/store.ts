@@ -5,6 +5,15 @@ import * as renderGuard from "./renderGuard";
 import type { ThemeSettings } from "@filemark/core";
 import { DEFAULT_THEME } from "@filemark/core";
 
+/**
+ * How a file is shown:
+ *  - "rendered": filemark's rich MDX viewer (default)
+ *  - "raw": syntax-highlighted source
+ *  - "github": GitHub-flavored preview (plain GFM, github-markdown-css) —
+ *    markdown files only; falls back to "rendered" for other types.
+ */
+export type ViewMode = "rendered" | "raw" | "github";
+
 export interface LibraryFile {
   id: string;
   name: string;
@@ -91,14 +100,9 @@ export interface LibraryState {
   /** Incremented whenever live FSA handles come online or go away.
    *  Subscribers (Viewer, Sidebar) include this in their deps to retry. */
   sessionRev: number;
-  /**
-   * How the active file is rendered:
-   *  - "rendered": filemark's rich MDX viewer (default)
-   *  - "raw": syntax-highlighted source
-   *  - "github": GitHub-flavored preview (plain GFM, github-markdown-css) —
-   *    markdown files only; falls back to "rendered" for other types.
-   */
-  viewMode: "rendered" | "raw" | "github";
+  /** How each file is shown, by id: only the files that are not "rendered",
+   *  the last one changed at the end. Read it with `viewOfFile`. */
+  fileViews: Record<string, ViewMode>;
   /** Hides sidebar + topbar + TOC so the viewer fills the window. */
   fullscreen: boolean;
   /** Reading mode — hides Sidebar + TaskPanel; keeps TopBar + TabStrip.
@@ -187,9 +191,9 @@ export interface LibraryState {
   setTheme(patch: Partial<ThemeSettings>): Promise<void>;
   resetTheme(): Promise<void>;
   hydrateTheme(): Promise<void>;
-  /** Restore the persisted view mode (rendered/raw/github) — used by the
-   *  injected file:// viewer, which seeds state directly and skips full hydrate. */
-  hydrateViewMode(): Promise<void>;
+  /** Restore how each file was shown — used by the injected file:// viewer,
+   *  which seeds state directly and skips full hydrate. */
+  hydrateFileViews(): Promise<void>;
   /** In a narrow window, while the setting is on, only opens or closes the drawer. */
   toggleSidebar(): void;
   /** The saved setting itself; also opens a closed drawer. */
@@ -227,7 +231,10 @@ export interface LibraryState {
    *  expands every parent folder along the path, and bumps revealRequest
    *  so Sidebar can scroll the row into view + flash. */
   revealActiveInSidebar(): void;
-  setViewMode(mode: "rendered" | "raw" | "github"): void;
+  /** Changes how the active file is shown; other files keep their view. */
+  setViewMode(mode: ViewMode): void;
+  /** Changes how these files are shown, by id. */
+  setFileViews(patch: Record<string, ViewMode>): void;
   removeFolder(folderId: string): Promise<void>;
   removeFile(fileId: string): Promise<void>;
   clearAll(): Promise<void>;
@@ -253,6 +260,7 @@ export const KEYS = {
   active: "lib:active",
   tabs: "lib:tabs",
   ui: "lib:ui",
+  views: "lib:views",
 };
 
 interface UIPrefs {
@@ -266,7 +274,6 @@ interface UIPrefs {
   sidebarSections?: Record<string, boolean>;
   sidebarTreeCollapsed?: Record<string, boolean>;
   tasksOpen?: boolean;
-  viewMode?: "rendered" | "raw" | "github";
 }
 
 function persistUI(s: {
@@ -280,7 +287,6 @@ function persistUI(s: {
   sidebarSections: Record<string, boolean>;
   sidebarTreeCollapsed: Record<string, boolean>;
   tasksOpen: boolean;
-  viewMode: "rendered" | "raw" | "github";
 }) {
   hostStorage
     .set(KEYS.ui, {
@@ -294,7 +300,37 @@ function persistUI(s: {
       sidebarSections: s.sidebarSections,
       sidebarTreeCollapsed: s.sidebarTreeCollapsed,
       tasksOpen: s.tasksOpen,
-      viewMode: s.viewMode,
+    })
+    .catch(() => {});
+}
+
+/** Files whose view is kept; the ones changed longest ago go first. */
+const VIEWS_KEPT = 500;
+
+/** How a file is shown. */
+export const viewOfFile = (s: Pick<LibraryState, "fileViews">, id: string | null | undefined): ViewMode =>
+  (id && s.fileViews[id]) || "rendered";
+/** How the active file is shown. */
+export const activeView = (s: Pick<LibraryState, "fileViews" | "activeFileId">): ViewMode => viewOfFile(s, s.activeFileId);
+
+function withViews(views: Record<string, ViewMode>, patch: Record<string, ViewMode>): Record<string, ViewMode> {
+  const next = { ...views };
+  for (const [id, view] of Object.entries(patch)) {
+    // Taken out first, so it goes to the end as the newest.
+    delete next[id];
+    if (view !== "rendered") next[id] = view;
+  }
+  return Object.fromEntries(Object.entries(next).slice(-VIEWS_KEPT));
+}
+
+/** One write after the other, each on top of what is stored: other tabs of the
+ *  browser keep their files' views in the same place. */
+let viewsSaved: Promise<void> = Promise.resolve();
+function persistViews(patch: Record<string, ViewMode>): void {
+  viewsSaved = viewsSaved
+    .then(async () => {
+      const stored = await hostStorage.get<Record<string, ViewMode>>(KEYS.views);
+      await hostStorage.set(KEYS.views, withViews(stored ?? {}, patch));
     })
     .catch(() => {});
 }
@@ -328,7 +364,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   hydrated: false,
   skippedFile: null,
   sessionRev: 0,
-  viewMode: "rendered",
+  fileViews: {},
   fullscreen: false,
   readingMode: false,
   autoRefresh: false,
@@ -358,7 +394,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   },
 
   async hydrate(opts) {
-    const [files, folders, recent, theme, active, tabs, ui] = await Promise.all([
+    const [files, folders, recent, theme, active, tabs, ui, views] = await Promise.all([
       hostStorage.get<Record<string, LibraryFile>>(KEYS.files),
       hostStorage.get<Record<string, LibraryFolder>>(KEYS.folders),
       hostStorage.get<string[]>(KEYS.recent),
@@ -366,6 +402,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
       hostStorage.get<string>(KEYS.active),
       hostStorage.get<string[]>(KEYS.tabs),
       hostStorage.get<UIPrefs>(KEYS.ui),
+      hostStorage.get<Record<string, ViewMode>>(KEYS.views),
     ]);
     // Filter saved tabs to those whose file still exists, or a page of the host.
     const allFiles = files ?? {};
@@ -411,9 +448,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
       sidebarSections: ui?.sidebarSections ?? {},
       sidebarTreeCollapsed: ui?.sidebarTreeCollapsed ?? {},
       tasksOpen: ui?.tasksOpen ?? false,
-      // Persisted view mode — so turning on GitHub (or raw) preview sticks
-      // across reloads and applies to every file opened next.
-      viewMode: ui?.viewMode ?? "rendered",
+      fileViews: views ?? {},
       hydrated: true,
     });
   },
@@ -834,9 +869,10 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     if (stored) set({ theme: { ...DEFAULT_THEME, ...stored } });
   },
 
-  async hydrateViewMode() {
-    const ui = await hostStorage.get<UIPrefs>(KEYS.ui).catch(() => null);
-    if (ui?.viewMode) set({ viewMode: ui.viewMode });
+  async hydrateFileViews() {
+    const views = await hostStorage.get<Record<string, ViewMode>>(KEYS.views).catch(() => null);
+    // What was switched while this was read stays.
+    if (views) set((s) => ({ fileViews: { ...views, ...s.fileViews } }));
   },
 
   toggleSidebar() {
@@ -977,10 +1013,15 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   },
 
   setViewMode(mode) {
-    set({ viewMode: mode });
-    // Persist so the chosen mode (esp. GitHub preview) sticks across reloads
-    // and applies to every file opened afterwards.
-    persistUI(get());
+    const id = get().activeFileId;
+    if (id) get().setFileViews({ [id]: mode });
+  },
+
+  setFileViews(patch) {
+    const changed = Object.fromEntries(Object.entries(patch).filter(([id, view]) => viewOfFile(get(), id) !== view));
+    if (Object.keys(changed).length === 0) return;
+    set((s) => ({ fileViews: withViews(s.fileViews, changed) }));
+    persistViews(changed);
   },
 
   async removeFolder(folderId) {
@@ -1029,8 +1070,10 @@ export const useLibrary = create<LibraryState>((set, get) => ({
       recentIds: [],
       openTabs: [],
       activeFileId: null,
+      fileViews: {},
     });
     await Promise.all([
+      hostStorage.set(KEYS.views, {}),
       hostStorage.set(KEYS.files, {}),
       hostStorage.set(KEYS.folders, {}),
       hostStorage.set(KEYS.recent, []),

@@ -86,7 +86,7 @@ filemark group unlock Research
 2. Click a side to make it active. Files you open go there.
 3. Drag the line between the sides to share the width.
 
-You can also drag a tab onto the other side. `⌥⌘\` goes to the other side. Each side has its own view, so one file can be drawn on the left and raw on the right.
+You can also drag a tab onto the other side. `⌥⌘\` goes to the other side. Each file has its own view, and it can differ on the two sides, so one file can be drawn on the left and raw on the right.
 
 To scroll both together, choose **View › Scroll the Sides Together**. Headings that both files have line up.
 
@@ -103,7 +103,7 @@ filemark view set mode raw
 filemark side close
 ```
 
-`side share 60` gives the left side 60 percent. `view set` acts on the active side; `view scroll` with `--side` scrolls the other one.
+`side share 60` gives the left side 60 percent. `view set mode` changes the file shown on the active side; `view scroll` with `--side` scrolls the other one.
 
 ## Back and forward
 

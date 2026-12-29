@@ -4,7 +4,7 @@ import { drawBlocksTo, SCROLL_CLAIM_EVENT } from "@filemark/core";
 import { frontmatterLineOffset, MDXViewer } from "@filemark/mdx";
 import { cn } from "@/lib/utils";
 import { attachSide, setScrollTogether, sideChangedFile } from "./scrollTogether";
-import { DRAWER_QUERY, isDrawerWidth, useLibrary, type LibraryState } from "../store";
+import { DRAWER_QUERY, isDrawerWidth, useLibrary, viewOfFile, type ViewMode } from "../store";
 import { getHost, hostStorage, type Host, type PaneSide, type ScrollStore } from "../host";
 import { createFSAAssetResolver } from "../adapters/fsaAssets";
 import { sessionHandles } from "../sessionHandles";
@@ -435,9 +435,9 @@ function Pane({
   // The box that scrolls this pane, for the line above the document.
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const scroll = split ? host.split!.scrollOf(side) : host.scroll;
-  // The active pane shows files as the view mode says; the other keeps its own.
-  const setting = useLibrary((s) => s.viewMode);
-  const view = active || !split ? setting : split.otherView;
+  // Each file has its own view; the same file can have another one on the other side.
+  const own = useLibrary((s) => viewOfFile(s, fileId));
+  const view = active || !split ? own : split.otherView;
   // A side that cannot be drawn closes; a single pane closes its tab.
   const close = split ? () => host.split!.close(side) : activeId ? () => void useLibrary.getState().closeTab(activeId) : undefined;
   // The host never changes while the page runs, so the hook is always or never called.
@@ -493,7 +493,7 @@ const PaneDocument = memo(function PaneDocument({
 }: {
   fileId: string | null;
   active: boolean;
-  view: LibraryState["viewMode"];
+  view: ViewMode;
 }) {
   return (
     <DocumentGuard fileId={fileId} view={view}>

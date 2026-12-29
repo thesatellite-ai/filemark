@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { getHost } from "../host";
-import { useLibrary, type LibraryFile } from "../store";
+import { useLibrary, viewOfFile, type LibraryFile } from "../store";
 import { getImageSaver } from "@filemark/core";
 import { exportShownImages } from "../imageExport";
 import { openInPlayground, type ShareResult } from "../playground";
@@ -43,7 +43,7 @@ const FAILED_NOTE_MS = 2500;
  *  - Reveal in Finder (requires file:// source; opens parent dir in new tab)
  */
 export function FileActions({ file }: { file: LibraryFile }) {
-  const viewMode = useLibrary((s) => s.viewMode);
+  const viewMode = useLibrary((s) => viewOfFile(s, file.id));
   const setViewMode = useLibrary((s) => s.setViewMode);
   const folder = useLibrary((s) =>
     file.folderId ? s.folders[file.folderId] : null

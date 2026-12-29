@@ -1,6 +1,6 @@
 import { type ReactElement, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { drawTo, SCROLL_CLAIM_EVENT, useKept, whenRead } from "@filemark/core";
-import { useLibrary, type LibraryState, type ScrollTarget } from "../store";
+import { useLibrary, viewOfFile, type ScrollTarget, type ViewMode } from "../store";
 import { showSource } from "../shownSources";
 import { useTaskIndex } from "../taskIndex";
 import { useLinkIndex } from "../linkIndex";
@@ -37,12 +37,12 @@ const usedTargets = new WeakSet<ScrollTarget>();
 
 /** Draws one file: `fileId`, or the shown tab. Only the `active` pane's viewer
  *  speaks for the window: it publishes its text and takes go-to requests.
- *  `view`: how this pane shows it; left out, the view mode setting. */
+ *  `view`: how this pane shows it; left out, the file's own view. */
 export function Viewer({
   fileId,
   active = true,
   view,
-}: { fileId?: string | null; active?: boolean; view?: LibraryState["viewMode"] } = {}) {
+}: { fileId?: string | null; active?: boolean; view?: ViewMode } = {}) {
   const shownTab = useLibrary((s) => s.activeFileId);
   const activeId = fileId === undefined ? shownTab : fileId;
   const githubWidth = useLibrary((s) => s.theme.githubWidth);
@@ -52,8 +52,8 @@ export function Viewer({
   );
   const sessionRev = useLibrary((s) => s.sessionRev);
   const fileRev = useLibrary((s) => (activeId ? (s.fileRevs[activeId] ?? 0) : 0));
-  const setting = useLibrary((s) => s.viewMode);
-  const viewMode = view ?? setting;
+  const own = useLibrary((s) => viewOfFile(s, activeId));
+  const viewMode = view ?? own;
   const tocOpen = useLibrary((s) => s.tocOpen);
   const autoRefresh = useLibrary((s) => s.autoRefresh);
   const autoRefreshMs = useLibrary((s) => s.autoRefreshMs);

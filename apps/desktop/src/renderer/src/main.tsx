@@ -13,7 +13,7 @@ import "katex/dist/katex.min.css";
 import type { WindowEvent } from "../../shared/contract";
 import { bridge } from "./bridge";
 import { rememberClosedTabs, tellOpenFiles } from "./closedTabs";
-import { keepPanesFilled, keepSideViews, openBeside } from "./split";
+import { keepPanesFilled, fillOtherViews, openBeside } from "./split";
 import { trackTabUse } from "./TabSwitcher";
 import { watchUnread } from "./unread";
 import { commandById, runCommand } from "./commands";
@@ -147,7 +147,7 @@ async function start(): Promise<void> {
     rememberClosedTabs();
     tellOpenFiles();
     keepPanesFilled();
-    keepSideViews();
+    fillOtherViews();
     trackTabUse();
     void watchUnread();
     keepTasksIndexed();

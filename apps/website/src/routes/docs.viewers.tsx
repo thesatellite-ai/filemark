@@ -114,7 +114,8 @@ function Viewers(): React.ReactElement {
       <p>
         Every file has a raw view — press <kbd>R</kbd> (or use the file actions)
         to flip between the rendered output and syntax-highlighted source, with a
-        soft-wrap toggle and one-click copy.
+        soft-wrap toggle and one-click copy. Each file keeps its own view
+        (rendered, raw or GitHub), also after a reload.
       </p>
 
       <h2 id="turning-off">Turning a format off</h2>

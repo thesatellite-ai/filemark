@@ -222,12 +222,13 @@ export const contentCommands: CommandSpec[] = [
     ],
     options: { project: PROJECT_OPTION },
     details: [
+      "mode is the view of the shown file on the active side. Each file keeps its own, also after a restart, and the others stay as they are.",
       "bars off is the window's \"Hide all bars\". breadcrumbs is the line above the document (folder, file, heading); it is the same for every window. history is the revision history panel; it needs revisions on for the shown file.",
       "folders opens or closes every folder of the sidebar; for one folder: folder expand, folder collapse. starred-list and recent-list are the two lists above them.",
       "full-screen is the Mac's full screen. It can't change while Filemark runs hidden.",
     ],
     output: "The window afterwards, as view show prints it. --json: the same fields.",
-    errors: ["NAME or VALUE is not one it knows: it says what is allowed.", NO_PROJECT, NOT_OPEN],
+    errors: ["NAME or VALUE is not one it knows: it says what is allowed.", "mode while no document is shown: it says to open one first.", NO_PROJECT, NOT_OPEN],
     examples: ["filemark view set mode raw", "filemark view set zoom 120", "filemark view set sidebar off --project site"],
     request(typed) {
       const { name, value } = viewSetting(typed.args[0]!, typed.args[1]!);

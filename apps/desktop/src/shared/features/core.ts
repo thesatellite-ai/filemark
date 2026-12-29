@@ -20,7 +20,7 @@ export const coreFeatures: Feature[] = [
     guide: "tabs-groups-and-sides#two-sides",
     area: "Side by side",
     title: "A view for each side",
-    text: "Each side shows its files rendered, raw or as GitHub would, on its own, so one file can be rendered on the left and raw on the right. The view buttons, keys, palette and command line change the active side's view. Both sides keep their views after a restart.",
+    text: "Each file has its own view, and each side keeps its own for the files it has, so one file can be rendered on the left and raw on the right. The view buttons, keys, palette and command line change the view of the file on the active side. Both sides keep their files' views after a restart.",
     mouse: "Click a side, then use its view buttons.",
     commands: ["raw", "github"],
     cli: ["view set", "side show"],

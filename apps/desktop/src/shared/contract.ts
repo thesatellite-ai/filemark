@@ -104,11 +104,15 @@ export interface PaneTabs {
   pinned: FileAddress[];
   preview: FileAddress | null;
   scroll: Record<string, number>;
+  /** How this pane shows each of its files, by id. Only the pane that is not
+   *  active has them; the active one's are the project's (`lib:views`). A file
+   *  left out (an older session) is shown as there. */
+  views?: Record<string, ViewMode>;
 }
 
 export type PaneSide = "left" | "right";
 
-/** How a pane shows its files, as the view mode setting says. */
+/** How a file is shown. */
 export type ViewMode = "rendered" | "raw" | "github";
 
 /**
@@ -122,9 +126,6 @@ export interface Split {
   side: PaneSide;
   /** The left pane's share of the width. */
   ratio: number;
-  /** How each side shows its files; the active side's is the view mode
-   *  setting. Absent (an older session): both use the setting. */
-  views?: Record<PaneSide, ViewMode>;
   /** Scrolling one side scrolls the other: matching headings line up. */
   together?: boolean;
 }

@@ -5,8 +5,9 @@ import { lineAtTop, lineTop, stuckHeight } from "../lineAt";
 /*
  * A switch between the rendered and the raw view keeps the line the reader
  * was at: the new view opens with that line at its top. So does a file that
- * was left in one view and comes back in the other, the view having been
- * switched in another tab: its scroll position fits only the view it was left in.
+ * was left in one view and comes back in the other, its view having been
+ * switched meanwhile (by the other side, which can have the same file in
+ * another view): its scroll position fits only the view it was left in.
  */
 
 interface Switch {

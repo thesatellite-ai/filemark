@@ -21,7 +21,7 @@ import {
   LifeBuoy,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useLibrary } from "../store";
+import { activeView, useLibrary } from "../store";
 import { useRevision } from "../revision";
 import { getHost } from "../host";
 import { isInjectMode } from "../urlSync";
@@ -57,7 +57,7 @@ export function TopBar({ onOpenSearch }: { onOpenSearch: () => void }) {
   const { tracked: revisionTracked, toggleTracked: toggleRevision } = useRevision();
   const toggleReadingMode = useLibrary((s) => s.toggleReadingMode);
   const readingMode = useLibrary((s) => s.readingMode);
-  const viewMode = useLibrary((s) => s.viewMode);
+  const viewMode = useLibrary(activeView);
   const setViewMode = useLibrary((s) => s.setViewMode);
   const revealActiveInSidebar = useLibrary((s) => s.revealActiveInSidebar);
   const tasksOpen = useLibrary((s) => s.tasksOpen);

@@ -276,9 +276,8 @@ function showSkippedNotice(name: string) {
   // IDB — is extension-global and survives across origins and sandboxed pages.
   void useLibrary.getState().hydrateTheme();
 
-  // Restore the persisted view mode too, so if the user turned on GitHub (or
-  // raw) preview it applies to every injected file:// doc they open next.
-  void useLibrary.getState().hydrateViewMode();
+  // And how this file was shown last (rendered, raw or GitHub).
+  void useLibrary.getState().hydrateFileViews();
 
   // Inject CSS into <head> (safer than replacing — keep host meta tags).
   const style = document.createElement("style");

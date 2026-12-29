@@ -112,7 +112,7 @@ export const appFeatures: Feature[] = [
     guide: "read-documents#rendered-raw-or-as-on-github",
     area: "Reading",
     title: "Rendered, raw and GitHub view",
-    text: "See a document drawn, as its plain source text with colours, or the way GitHub shows it.",
+    text: "See a document drawn, as its plain source text with colours, or the way GitHub shows it. Each file keeps its own view, also after a restart; a file you have not switched is rendered.",
     mouse: "Use the buttons at the top right of the document.",
     commands: ["raw", "github"],
     cli: ["view show", "view set"],
