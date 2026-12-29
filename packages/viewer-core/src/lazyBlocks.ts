@@ -18,7 +18,7 @@
  *   guessed heights would be wrong, and a smooth scroll would end in the wrong
  *   place when blocks above it change while it runs.
  */
-import { FIND_OPEN_EVENT, SCROLL_CLAIM_EVENT } from "./find";
+import { FIND_OPEN_EVENT, SCROLL_CLAIM_EVENT, type ScrollClaim } from "./find";
 import { drawTo } from "./sections";
 
 export const LAZY_ATTR = "data-fv-lazy";
@@ -50,8 +50,9 @@ function boxAt(blocks: Element[], i: number): DOMRect | null {
   return null;
 }
 
-/** The first block that ends below `y` (in window coordinates). */
-function firstEndingBelow(blocks: Element[], y: number): number {
+/** The place of the first block that ends below `y` (in window coordinates);
+ *  `blocks.length` when none does. */
+export function blockEndingBelow(blocks: Element[], y: number): number {
   let lo = 0;
   let hi = blocks.length;
   while (lo < hi) {
@@ -70,7 +71,7 @@ const drawn = (el: Element): boolean => el.hasAttribute(DRAWN_ATTR);
  *  stays where it is. Otherwise the browser lays them out with the frame. */
 function draw(scroller: HTMLElement | null, blocks: Element[], at: number[]): void {
   if (!at.length) return;
-  const top = scroller ? firstEndingBelow(blocks, scroller.getBoundingClientRect().top) : 0;
+  const top = scroller ? blockEndingBelow(blocks, scroller.getBoundingClientRect().top) : 0;
   const anchor = at.some((i) => i < top) ? blocks[top] : undefined;
   const before = anchor?.getBoundingClientRect().top;
   for (const i of at) blocks[i]!.setAttribute(DRAWN_ATTR, "");
@@ -85,8 +86,8 @@ function nearScreen(scroller: HTMLElement | null, blocks: Element[]): number[] {
   const box = scroller.getBoundingClientRect();
   const margin = box.height * NEAR_SCREENS;
   const at: number[] = [];
-  const to = Math.min(firstEndingBelow(blocks, box.bottom + margin), blocks.length - 1);
-  for (let i = firstEndingBelow(blocks, box.top - margin); i <= to; i++) if (!drawn(blocks[i]!)) at.push(i);
+  const to = Math.min(blockEndingBelow(blocks, box.bottom + margin), blocks.length - 1);
+  for (let i = blockEndingBelow(blocks, box.top - margin); i <= to; i++) if (!drawn(blocks[i]!)) at.push(i);
   return at;
 }
 
@@ -104,7 +105,7 @@ export function drawLazyBlocks(body: HTMLElement): () => void {
   const stop = (): void => {
     cancelAnimationFrame(frame);
     scroller?.removeEventListener("scroll", onScroll);
-    scroller?.removeEventListener(SCROLL_CLAIM_EVENT, drawAll, true);
+    scroller?.removeEventListener(SCROLL_CLAIM_EVENT, onClaim, true);
     body.removeEventListener(FIND_OPEN_EVENT, drawAll);
   };
   function drawAll(): void {
@@ -112,9 +113,13 @@ export function drawLazyBlocks(body: HTMLElement): () => void {
     draw(scroller, blocks, blocks.flatMap((el, i) => (drawn(el) ? [] : [i])));
     stop();
   }
+  // A place put back is held while blocks are drawn: no need for all at once.
+  function onClaim(e: Event): void {
+    if (!(e as CustomEvent<ScrollClaim | null>).detail?.keepsPlace) drawAll();
+  }
   scroller?.addEventListener("scroll", onScroll, { passive: true });
   // In the capture phase: the jump measures right after it claims the scroll.
-  scroller?.addEventListener(SCROLL_CLAIM_EVENT, drawAll, true);
+  scroller?.addEventListener(SCROLL_CLAIM_EVENT, onClaim, true);
   body.addEventListener(FIND_OPEN_EVENT, drawAll);
   frame = requestAnimationFrame(function step(now) {
     const blocks = [...body.children];

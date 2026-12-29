@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "tsup";
-import { highlight, setHighlightWorkerFactory } from "./shiki";
+import { highlight, highlightRuns, setHighlightWorkerFactory } from "./shiki";
 import type { WorkerLike } from "./shikiPool";
 import type { FromWorker as FromWorkerMsg } from "./shikiProtocol";
 
@@ -130,6 +130,43 @@ describe("shiki highlighting off the main thread", () => {
     const out = await Promise.all(FREEZE.map((code) => highlight(code, "go", false)));
     expect(performance.now() - t0).toBeLessThan(5000);
     for (const html of out) expect(isColoured(html)).toBe(true);
+  }, 30_000);
+
+  it("answers where the colours are, the same ones as in the HTML", async () => {
+    const [html, colours] = await Promise.all([highlight(GOOD_GO, "go", true), highlightRuns(GOOD_GO, "go", true)]);
+    const { fg, styles, runs } = colours!;
+    // Every coloured piece of the HTML, by its text, in order.
+    const spans = [...html.matchAll(/<span style="color:(#\w+)[^"]*">([^<]*)<\/span>/g)]
+      .map(([, color, text]) => [color.toLowerCase(), text.replace(/&#x3C;/g, "<").replace(/&#x26;/g, "&").trim()])
+      .filter(([color, text]) => text && color !== fg.toLowerCase());
+    const pieces: string[][] = [];
+    for (let i = 0; i < runs.length; i += 3) pieces.push([styles[runs[i + 2]].color.toLowerCase(), GOOD_GO.slice(runs[i], runs[i + 1]).trim()]);
+    expect(pieces.length).toBeGreaterThan(5);
+    expect(pieces).toEqual(spans);
+  }, 30_000);
+
+  it("answers what is bold and what is underlined, also in the normal colour", async () => {
+    const code = "Plain and **bold** and [here](https://example.com)\n";
+    const { styles, runs } = (await highlightRuns(code, "markdown", false))!;
+    const texts = (look: "bold" | "underline"): string => {
+      let out = "";
+      for (let i = 0; i < runs.length; i += 3) if (styles[runs[i + 2]][look]) out += `${code.slice(runs[i], runs[i + 1])} `;
+      return out;
+    };
+    expect(texts("bold")).toContain("bold");
+    expect(texts("bold")).not.toContain("here");
+    expect(texts("underline")).toBe("here https://example.com ");
+  }, 30_000);
+
+  it("a piece of a code fence is not coloured as Markdown when the fence's first line goes before it", async () => {
+    const fence = "```sh\n";
+    const code = "# a comment, not a heading\n";
+    const coloured = async (text: string, from: number): Promise<number> => {
+      const { runs } = (await highlightRuns(text, "markdown", false))!;
+      return runs.filter((end, i) => i % 3 === 1 && end > from).length;
+    };
+    expect(await coloured(code, 0)).toBeGreaterThan(0);
+    expect(await coloured(fence + code, fence.length)).toBe(0);
   }, 30_000);
 
   it("falls back to plain text for blocks that never finish, and colours the ones behind them", async () => {

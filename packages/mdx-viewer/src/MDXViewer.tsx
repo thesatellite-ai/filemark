@@ -4,6 +4,7 @@ import { drawLazyBlocks, drawTo, FIND_OPEN_ATTR, LAZY_ATTR, PictureSave, SCROLL_
 import ReactMarkdown from "react-markdown";
 import { componentTags } from "./rehypeUnclosedTags";
 import { SectionedBody, SECTIONS_FROM_CHARS } from "./SectionedBody";
+import { useWholePlace } from "./useWholePlace";
 import type { ViewerProps } from "@filemark/core";
 
 import { Callout } from "./components/Callout";
@@ -589,6 +590,8 @@ export function MDXViewer(props: ViewerProps) {
   const lazy = !sectioned && renderBody.length > LAZY_FROM_CHARS;
   // Before paint, so the first frame already has the blocks on screen drawn.
   useLayoutEffect(() => (lazy && rootRef.current ? drawLazyBlocks(rootRef.current) : undefined), [lazy, markdown]);
+  // A long document keeps the reader's place itself.
+  useWholePlace(rootRef, sectioned ? null : file.id, storage);
 
   useEffect(() => {
     if (!rootRef.current) return;

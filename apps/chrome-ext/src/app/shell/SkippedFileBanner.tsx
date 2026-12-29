@@ -1,4 +1,4 @@
-import { TriangleAlert, X } from "lucide-react";
+import { FileWarning, TriangleAlert, X } from "lucide-react";
 import { useLibrary } from "../store";
 import { Button } from "@/components/ui/button";
 
@@ -54,6 +54,33 @@ export function SkippedFileBanner() {
       >
         <X className="size-3.5" />
       </button>
+    </div>
+  );
+}
+
+/** In place of the document, so the page under the bar is not an empty one or
+ *  the welcome page: why nothing is shown, and the way to open the file. */
+export function SkippedFileView() {
+  const skipped = useLibrary((s) => s.skippedFile);
+  const setActive = useLibrary((s) => s.setActive);
+  const dismiss = useLibrary((s) => s.dismissSkipped);
+  if (!skipped) return null;
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-12 text-center text-sm" data-fv-skipped>
+      <FileWarning className="text-muted-foreground size-6" />
+      <p className="text-foreground font-medium">{skipped.name} is not open</p>
+      <p className="text-muted-foreground max-w-md">
+        The page stopped answering while it opened this file last time, so Filemark did not open it again by itself. The file is not changed.
+      </p>
+      <Button
+        size="sm"
+        onClick={() => {
+          dismiss();
+          void setActive(skipped.id);
+        }}
+      >
+        Open {skipped.name}
+      </Button>
     </div>
   );
 }

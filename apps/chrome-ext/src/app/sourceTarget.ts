@@ -1,5 +1,6 @@
 import { drawTo, SCROLL_CLAIM_EVENT } from "@filemark/core";
 import { frontmatterLineOffset } from "@filemark/mdx";
+import { RAW_PART_ATTR, rawLineRange, rawPartOf, rawPartsIn } from "./rawParts";
 
 /** A heading's slug, the way rehype-slug builds ids closely enough to match. */
 function slug(text: string): string {
@@ -45,7 +46,9 @@ export function findSourceElement(
     // there before the read is done: nothing yet; the caller waits (whenRead).
     const headingAt = headingLine(content, want);
     if (!drawTo(root, headingAt === null ? { id: want } : { line: headingAt - frontmatterLineOffset(content) })) return null;
-    // Raw view: the heading's line in the source.
+    // Raw view: the heading's line in the source, or the part it is in.
+    const parts = rawPartsIn(root);
+    if (parts.length > 0) return headingAt === null ? null : rawPartOf(parts, headingAt);
     const raw = root.querySelectorAll<HTMLElement>("[data-fv-raw] .line");
     if (raw.length > 0) {
       const line = headingLine(content, want);
@@ -60,6 +63,9 @@ export function findSourceElement(
   }
   if (at.line === undefined) return null;
 
+  // Raw view of a big file: the part with the line (sourceLineRange finds the line in it).
+  const parts = rawPartsIn(root);
+  if (parts.length > 0) return rawPartOf(parts, at.line);
   // Raw view: one span per source line.
   const rawLines = root.querySelectorAll<HTMLElement>("[data-fv-raw] .line");
   if (rawLines.length > 0) {
@@ -96,9 +102,14 @@ export function findSourceElement(
  * The part of `el` drawn for source line `at.line`, when `el` holds more than
  * one: a line of a paragraph (with line breaks on, each source line ends in a
  * <br>) or of a code block. Null when the line is the block's first one, or
- * the block has no separate lines (then the whole block is the target).
+ * the block has no separate lines (then the whole block is the target). In a
+ * part of a big file's raw view: the line, also of a heading.
  */
-export function sourceLineRange(el: HTMLElement, at: { line?: number }, content: string): Range | null {
+export function sourceLineRange(el: HTMLElement, at: { line?: number; heading?: string }, content: string): Range | null {
+  if (el.hasAttribute(RAW_PART_ATTR)) {
+    const line = at.line ?? (at.heading ? headingLine(content, slug(at.heading)) : null);
+    return line === null ? null : rawLineRange(el, line);
+  }
   if (at.line === undefined || el.dataset.line === undefined) return null;
   const offset = Math.max(1, at.line - frontmatterLineOffset(content)) - Number(el.dataset.line);
   if (offset <= 0) return null;

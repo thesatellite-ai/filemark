@@ -1,4 +1,5 @@
 import { frontmatterLineOffset } from "@filemark/mdx";
+import { rawLineRange, rawPartOf, rawPartsIn, rawPartsLineAt } from "./rawParts";
 import { findSourceElement } from "./sourceTarget";
 
 /*
@@ -34,6 +35,8 @@ function plainRaw(box: HTMLElement): { pre: HTMLElement; top: number; height: nu
 
 /** Raw view: the line at height y; undefined when the box shows no raw view. */
 export function rawViewLineAt(box: HTMLElement, y: number): number | null | undefined {
+  const parts = rawPartsIn(box);
+  if (parts.length) return rawPartsLineAt(parts, y);
   const raw = box.querySelectorAll<HTMLElement>("[data-fv-raw] .line");
   if (raw.length) return rawLineAt(raw, y);
   const plain = plainRaw(box);
@@ -53,13 +56,27 @@ export function renderedLineAt(box: HTMLElement, y: number, between: "down" | "u
   let crossing: HTMLElement | null = null;
   let below: HTMLElement | null = null;
   let above: HTMLElement | null = null;
-  for (const el of box.querySelectorAll<HTMLElement>("[data-line]")) {
-    const r = el.getBoundingClientRect();
-    if (r.height === 0) continue;
-    if (r.top <= y && r.bottom > y) crossing = el;
-    else if (r.top > y) below ??= el;
-    else above = el;
-  }
+  // From the top down, only into what is at y. Off screen a block's inside has
+  // no layout yet, and asking where each part of it is makes the browser do
+  // them all (5 s for 500 KB, packages/mdx-viewer/BIG_FILES.md).
+  const look = (parent: Element): void => {
+    for (const el of parent.children) {
+      if (!(el instanceof HTMLElement)) continue;
+      const marked = el.dataset.line !== undefined ? el : el.querySelector<HTMLElement>("[data-line]");
+      if (!marked) continue;
+      const r = el.getBoundingClientRect();
+      // No height of its own (its parts may have one), or at y: look inside.
+      if (r.height === 0) look(el);
+      else if (r.top > y) below ??= marked;
+      else if (r.bottom <= y) above = el;
+      else {
+        if (marked === el) crossing = el;
+        look(el);
+      }
+    }
+  };
+  look(box);
+  if (above) above = lastMarked(above);
   const el = crossing ?? (between === "down" ? below : above) ?? below ?? above;
   if (!el) return null;
   const start = Number(el.dataset.line);
@@ -67,6 +84,11 @@ export function renderedLineAt(box: HTMLElement, y: number, between: "down" | "u
   // Nothing at y: the block below starts in sight, the one above ends in sight.
   if (!crossing) return el === above && between === "up" ? end : start;
   return lineInside(el, y);
+}
+
+/** The last block marked with its lines in an element that has one, or is one. */
+function lastMarked(el: HTMLElement): HTMLElement {
+  return [...el.querySelectorAll<HTMLElement>("[data-line]")].at(-1) ?? el;
 }
 
 /** The line of a block that crosses y. */
@@ -109,6 +131,8 @@ export function lineAtTop(box: HTMLElement, text: string): number | null {
  * the page yet (a long document still being read, the raw view not drawn).
  */
 export function lineTop(box: HTMLElement, line: number, text: string): number | null {
+  const part = rawPartOf(rawPartsIn(box), line);
+  if (part) return rawLineRange(part, line).getBoundingClientRect().top;
   const plain = plainRaw(box);
   if (plain) return plain.top + (line - 1) * plain.height;
   const el = findSourceElement(box, { line }, text);

@@ -18,7 +18,7 @@ import { createHighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import githubLight from "shiki/themes/github-light.mjs";
 import githubDark from "shiki/themes/github-dark.mjs";
-import type { ShikiTheme } from "./shikiProtocol";
+import type { ColourRuns, RunStyle, ShikiTheme } from "./shikiProtocol";
 
 type LangLoader = () => Promise<{ default: unknown }>;
 
@@ -108,7 +108,7 @@ export async function ensureLang(lang: string): Promise<string> {
 export async function prepare(
   lang: string,
   theme: ShikiTheme,
-): Promise<{ tokenize: (code: string) => string; firstUseMs?: number }> {
+): Promise<{ tokenize: (code: string) => string; runs: (code: string) => ColourRuns; firstUseMs?: number }> {
   const hl = await getHighlighter();
   const resolved = await ensureLang(lang);
   const tokenize = (code: string): string => {
@@ -118,9 +118,38 @@ export async function prepare(
       return hl.codeToHtml(code, { lang: PLAINTEXT, theme });
     }
   };
-  if (used.has(resolved)) return { tokenize };
+  const runs = (code: string): ColourRuns => colourRuns(hl, code, resolved, theme);
+  if (used.has(resolved)) return { tokenize, runs };
   used.add(resolved);
   const before = performance.now();
   tokenize("x");
-  return { tokenize, firstUseMs: performance.now() - before };
+  return { tokenize, runs, firstUseMs: performance.now() - before };
+}
+
+/** Shiki's bits in a token's fontStyle. */
+const BOLD = 2;
+const UNDERLINE = 4;
+
+/** The same colours as codeToHtml, as places in the code. */
+function colourRuns(hl: HighlighterCore, code: string, lang: string, theme: ShikiTheme): ColourRuns {
+  const { tokens, fg = "" } = hl.codeToTokens(code, { lang, theme });
+  const styles: RunStyle[] = [];
+  const indexes = new Map<string, number>();
+  const runs: number[] = [];
+  for (const line of tokens) {
+    for (const token of line) {
+      const color = token.color ?? fg;
+      const bold = ((token.fontStyle ?? 0) & BOLD) !== 0;
+      const underline = ((token.fontStyle ?? 0) & UNDERLINE) !== 0;
+      if (!token.content.trim() || (!bold && !underline && color.toLowerCase() === fg.toLowerCase())) continue;
+      const key = `${color}:${bold}:${underline}`;
+      let index = indexes.get(key);
+      if (index === undefined) {
+        index = styles.push({ color, bold, underline }) - 1;
+        indexes.set(key, index);
+      }
+      runs.push(token.offset, token.offset + token.content.length, index);
+    }
+  }
+  return { fg, styles, runs: Uint32Array.from(runs) };
 }

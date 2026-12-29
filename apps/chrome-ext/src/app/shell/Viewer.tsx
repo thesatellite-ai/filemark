@@ -13,6 +13,7 @@ import { isInjectMode } from "../urlSync";
 import { readFileAsText } from "../fs";
 import { settle, settleLater } from "../renderGuard";
 import { ShownDocument } from "./shownDocument";
+import { afterPaint, drawnText, keepDrawnText, WAIT_FOR_PAINT_FROM_CHARS } from "./opening";
 import {
   MDXViewer,
   GithubMarkdown,
@@ -24,6 +25,7 @@ import {
 import { WELCOME_DOC } from "../welcomeDoc";
 import { AlertCircle, FileText, FileX2 } from "lucide-react";
 import { RawView } from "./RawView";
+import { SkippedFileView } from "./SkippedFileBanner";
 import { useLineAcrossViews } from "./viewSwitch";
 import { useSettings } from "../settings";
 import { ensureGithubCss, isGithubCssReady } from "../githubCss";
@@ -62,31 +64,46 @@ export function Viewer({
   const linkIndex = useLinkIndex((s) => s.index);
   const backlinksFor = useLinkIndex((s) => s.backlinksFor);
   const setActive = useLibrary((s) => s.setActive);
+  const skipped = useLibrary((s) => s.skippedFile);
   const cacheFileContent = useLibrary((s) => s.cacheFileContent);
   const [content, setContent] = useState<string | null>(null);
   // Typed and not saved: the page shows it; tasks, links and revisions keep the disk's text.
   const unsaved = (getHost().editor?.useUnsavedText ?? noUnsavedText)(activeId);
   // Tracks which file the current `content` state is actually for.
-  // Needed because file switches keep the previous file's `content`
-  // mounted until async load completes (to avoid a "Loading…" flash).
-  // Without this, the scroll-to-line effect can't tell whether the DOM
-  // it's querying is the target file or the previous one. Updated
-  // whenever setContent() is called with new bytes.
+  // Needed because after a file switch `content` is still the previous
+  // file's text until the new one is read. It is never drawn under the new
+  // tab. Updated whenever setContent() is called with new bytes.
   const [contentFileId, setContentFileId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  // On a switch, in the same frame: the text this file had when last drawn, if
+  // it is short (then read again below), and no error of the file before.
+  const [openedId, setOpenedId] = useState<string | null>(null);
+  if (openedId !== activeId) {
+    setOpenedId(activeId);
+    if (error !== null) setError(null);
+    const last = activeId && contentFileId !== activeId ? drawnText(activeId) : undefined;
+    if (last !== undefined) {
+      setContent(last);
+      setContentFileId(activeId);
+    }
+  }
   // Keep the latest content in a ref so the poll callback can compare without
   // re-binding the interval on every render.
   const contentRef = useRef<string | null>(null);
   useEffect(() => {
     contentRef.current = content;
   }, [content]);
+  const contentFileIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    contentFileIdRef.current = contentFileId;
+    if (contentFileId && content !== null) keepDrawnText(contentFileId, content);
+  }, [content, contentFileId]);
   // The text the page is drawn from, for finding a line in it.
   const drawnRef = useRef<string | null>(null);
   drawnRef.current = unsaved ?? content;
   // The drawn view (raw or rendered): a switch between them keeps the line at the top.
   const viewRef = useRef<HTMLDivElement | null>(null);
-  useLineAcrossViews(activeId ?? null, viewMode, !loading && content !== null && contentFileId === activeId, viewRef, drawnRef);
+  useLineAcrossViews(activeId ?? null, viewMode, content !== null && contentFileId === activeId, viewRef, drawnRef);
 
   // Render guard: the file was armed before it became active (store.setActive /
   // guarded hydrate / inject bootstrap). Once its content has committed and
@@ -130,6 +147,16 @@ export function Viewer({
     if (file.missing) return;
     let cancelled = false;
 
+    // A long text blocks the page while it is drawn, so the sign that the
+    // file is opening is painted first.
+    const show = async (text: string) => {
+      if (contentFileIdRef.current !== file.id && text.length >= WAIT_FOR_PAINT_FROM_CHARS) await afterPaint();
+      if (cancelled) return;
+      setContent(text);
+      setContentFileId(file.id);
+      setError(null);
+    };
+
     const load = async () => {
       // Prefer folder handle when available (freshest content from disk).
       if (file.folderId) {
@@ -137,10 +164,8 @@ export function Viewer({
         if (handle) {
           try {
             const text = await readFileAsText(handle);
+            await show(text);
             if (!cancelled) {
-              setContent(text);
-              setContentFileId(file.id);
-              setError(null);
               // Refresh the offline cache with the freshest bytes so a reload
               // renders this file without needing a re-grant (and so files
               // added before offline-caching existed get cached on first view).
@@ -161,12 +186,7 @@ export function Viewer({
         const looseHandle = sessionHandles.getLoose(file.id);
         if (looseHandle) {
           try {
-            const text = await readFileAsText(looseHandle);
-            if (!cancelled) {
-              setContent(text);
-              setContentFileId(file.id);
-              setError(null);
-            }
+            await show(await readFileAsText(looseHandle));
             return;
           } catch {
             /* fall through to other intake paths */
@@ -180,12 +200,7 @@ export function Viewer({
         try {
           const r = await fetch(file.sourceUrl);
           if (r.ok) {
-            const text = await r.text();
-            if (!cancelled) {
-              setContent(text);
-              setContentFileId(file.id);
-              setError(null);
-            }
+            await show(await r.text());
             return;
           }
         } catch {
@@ -196,11 +211,7 @@ export function Viewer({
       // Fallback: cached in-memory content if we already have it.
       // (Drop files with no handle land here — frozen at drop time.)
       if (file.content !== undefined) {
-        if (!cancelled) {
-          setContent(file.content);
-          setContentFileId(file.id);
-          setError(null);
-        }
+        await show(file.content);
         return;
       }
 
@@ -213,25 +224,16 @@ export function Viewer({
       }
     };
 
-    // Only flash the "Loading…" placeholder on a **genuine first load**
-    // (no content yet). A re-load triggered by sessionRev bump (e.g.
-    // session handles re-registered, folder rescan) keeps the existing
-    // content mounted — load() will swap content silently via setContent
-    // only if the new bytes differ, preserving scroll position + avoiding
-    // flicker. This is the single biggest UX win for auto-refresh:
-    // previously every tick showed the loading screen briefly and
-    // unmounted the MDX body, scrolling the page to the top.
-    if (content === null) setLoading(true);
-    load().finally(() => !cancelled && setLoading(false));
+    // A re-load of the file on screen (session handles registered again, a
+    // folder rescan) keeps its text drawn and swaps it only if the bytes
+    // differ, so the page keeps its place and does not flicker.
+    void load();
     return () => {
       cancelled = true;
     };
     // Key by file.id (not the whole file object) so re-activating the same
     // tab — which mutates the files map's object identity for lastOpenedAt —
-    // doesn't force a reload and the accompanying "Loading…" flash. The
-    // `content` dep is intentionally omitted: we read it inside the effect
-    // (`content === null ? setLoading(true)`) but don't want an infinite
-    // loop re-running whenever content changes.
+    // doesn't force a reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file?.id, file?.missing, sessionRev, fileRev]);
 
@@ -378,10 +380,8 @@ export function Viewer({
     // makes a new target (its rev goes up), so it jumps again.
     if (usedTargets.has(scrollTarget)) return;
     // Critical gate: wait until the RENDERED content is actually from
-    // the target file. Viewer deliberately keeps the previous file's
-    // content mounted during a file switch to avoid a Loading… flash,
-    // so `content !== null` alone would let the querySelector hit the
-    // old file's DOM. contentFileId only updates when setContent() is
+    // the target file. After a file switch `content` is the previous
+    // file's until the new one is read. contentFileId only updates when setContent() is
     // called with bytes for a specific file, so this check correctly
     // waits for the new file's markdown to mount.
     if (contentFileId !== scrollTarget.fileId) return;
@@ -407,19 +407,22 @@ export function Viewer({
       // A long document drawn by section draws the task's part first.
       if (scrollTarget.kind === "task") drawTo(root, { line: scrollTarget.line });
       // The raw and GitHub views have no task rows, only source lines.
-      const el =
+      const row =
         scrollTarget.kind === "task"
-          ? (root.querySelector<HTMLElement>(
-              `[data-fv-task-line="${scrollTarget.line}"]`
-            ) ??
-            inSource({ line: scrollTarget.line + frontmatterLineOffset(text) }))
-          : inSource(scrollTarget);
+          ? root.querySelector<HTMLElement>(`[data-fv-task-line="${scrollTarget.line}"]`)
+          : null;
+      const at =
+        scrollTarget.kind === "task"
+          ? { line: scrollTarget.line + frontmatterLineOffset(text) }
+          : scrollTarget;
+      const el = row ?? inSource(at);
       if (el) {
         usedTargets.add(scrollTarget);
         // A jump the reader asked for: with the sides scrolling together, the other follows.
         el.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT, { bubbles: true }));
-        // A line inside a block (a paragraph, a code block) is shown and marked itself.
-        const part = scrollTarget.kind === "task" ? null : sourceLineRange(el, scrollTarget, text);
+        // A line inside a block (a paragraph, a code block, a part of a big
+        // file's raw view) is shown and marked itself; a task's row is the target.
+        const part = row ? null : sourceLineRange(el, at, text);
         const unmark = revealSourceTarget(root instanceof HTMLElement ? root : null, el, part);
         flashTimer = window.setTimeout(unmark, 1500);
         return;
@@ -474,20 +477,15 @@ export function Viewer({
         : null,
   );
 
-  // Between two documents the one on screen stays until the next is ready, so
-  // a tab switch never flashes an empty page. It is the very same element, so
-  // nothing in it renders again.
-  const lastView = useRef<ReactElement | null>(null);
   const shownId = useRef<string | null>(null);
   const setShown = useContext(ShownDocument);
   useLayoutEffect(() => setShown(shownId.current));
   const show = (view: ReactElement, id: string | null = null): ReactElement => {
-    lastView.current = id ? view : null;
     shownId.current = id;
     return view;
   };
 
-  if (!file) return show(<WelcomeView />);
+  if (!file) return show(active && skipped ? <SkippedFileView /> : <WelcomeView />);
 
   if (file.missing) {
     return show(
@@ -519,15 +517,12 @@ export function Viewer({
     );
   }
 
-  // Block render when the in-state `content` belongs to the previously
-  // active file. Without this, switching files mounts the OLD file's
-  // markdown body inside the NEW file's frame for the few ms of the
-  // async load — TaskCheckboxes mount with the wrong line numbers but
-  // the correct file.id, then write/restore against the wrong file's
-  // storage map (visible as "tasks unchecking themselves" when bouncing
-  // between two TASKS.md files). The previous document, unchanged, is fine.
-  if (loading || content === null || contentFileId !== file.id) {
-    return lastView.current ?? show(<StateBlock>Loading…</StateBlock>);
+  // `content` can still be the previous file's. Drawn here it would show
+  // another file's text under this tab, and its task boxes would write to
+  // this file's storage. The old document goes at once, too: reading and
+  // drawing a long file takes seconds.
+  if (content === null || contentFileId !== file.id) {
+    return show(<OpeningSign key={file.id} name={file.name} />);
   }
 
   // An empty file would draw a blank page. Said only where the host reports
@@ -653,6 +648,22 @@ function WelcomeView() {
         file={{ id: "__welcome__", name: "welcome.md", ext: "md", path: "welcome.md" }}
         storage={hostStorage}
       />
+    </div>
+  );
+}
+
+/** Between the click on a file and its first text. The sign fades in after a
+ *  moment, so a file that opens at once never flashes it, and by CSS alone, so
+ *  it shows and turns while a long text is being drawn. */
+function OpeningSign({ name }: { name: string }) {
+  return (
+    <div className="px-6 pt-8" data-fv-opening>
+      <div className="fv-reading-sign animate-in fade-in fill-mode-both delay-150 duration-150" role="status">
+        <span>
+          <i className="fv-spinner" />
+          Opening {name}…
+        </span>
+      </div>
     </div>
   );
 }

@@ -16,7 +16,7 @@
  * the worker's other queued blocks to a fresh worker.
  */
 
-import type { FromWorker, ShikiTheme, ToWorker } from "./shikiProtocol";
+import type { ColourRuns, FromWorker, ShikiTheme, ToWorker } from "./shikiProtocol";
 
 /** The subset of the DOM `Worker` API the pool uses (lets tests plug in node workers). */
 export interface WorkerLike {
@@ -42,10 +42,12 @@ export interface PoolOptions {
 
 interface Job {
   id: number;
+  /** What the worker is asked for: HTML, or where the colours are. */
+  type: "highlight" | "runs";
   code: string;
   lang: string;
   theme: ShikiTheme;
-  resolve: (html: string | null) => void;
+  resolve: (answer: string | ColourRuns | null) => void;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -103,9 +105,18 @@ export class HighlightPool {
 
   /** Highlight one block. Resolves `null` on timeout/failure → render plain. */
   highlight(code: string, lang: string, theme: ShikiTheme): Promise<string | null> {
+    return this.run("highlight", code, lang, theme) as Promise<string | null>;
+  }
+
+  /** The same as places in the code, no HTML (see ColourRuns). */
+  runs(code: string, lang: string, theme: ShikiTheme): Promise<ColourRuns | null> {
+    return this.run("runs", code, lang, theme) as Promise<ColourRuns | null>;
+  }
+
+  private run(type: Job["type"], code: string, lang: string, theme: ShikiTheme): Promise<string | ColourRuns | null> {
     if (this.broken) return Promise.resolve(null);
     return new Promise((resolve) => {
-      const job: Job = { id: this.nextId++, code, lang, theme, resolve, timer: null };
+      const job: Job = { id: this.nextId++, type, code, lang, theme, resolve, timer: null };
       // Least-loaded slot; ties go to the lowest index so a second worker is only
       // spawned when the first is already busy.
       let slot = this.slots[0];
@@ -126,7 +137,7 @@ export class HighlightPool {
       .then((w) => {
         if (slot.jobs.get(job.id) !== job) return; // settled while booting
         w.postMessage({
-          type: "highlight",
+          type: job.type,
           id: job.id,
           code: job.code,
           lang: job.lang,
@@ -167,13 +178,13 @@ export class HighlightPool {
       this.arm(job, this.opts.deadlineMs(job.code) + firstUse, slot);
       return;
     }
-    this.settle(slot, job, msg.type === "done" ? msg.html : null);
+    this.settle(slot, job, msg.type === "done" ? msg.html : msg.type === "doneRuns" ? msg.runs : null);
   }
 
-  private settle(slot: Slot, job: Job, html: string | null): void {
+  private settle(slot: Slot, job: Job, answer: string | ColourRuns | null): void {
     if (job.timer) clearTimeout(job.timer);
     slot.jobs.delete(job.id);
-    job.resolve(html);
+    job.resolve(answer);
   }
 
   /** A block blew its deadline: kill its worker, render it plain, requeue the rest. */

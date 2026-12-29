@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { arm, settle, settleLater, takeFrozen, SETTLE_MS } from "./renderGuard";
+import { arm, settle, settleLater, takeFrozen, SETTLE_MS, STUCK_MS } from "./renderGuard";
 
 // In-memory stand-in for chrome.storage.local — only the calls renderGuard makes.
 function fakeChrome() {
@@ -77,5 +77,46 @@ describe("renderGuard", () => {
     vi.stubGlobal("chrome", undefined);
     await expect(arm("k", "k.md")).resolves.toBeUndefined();
     expect(await takeFrozen("k")).toBeNull();
+  });
+
+  describe("a page reloaded or closed before it settled", () => {
+    let now = 0;
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      vi.stubGlobal("window", new EventTarget());
+      vi.stubGlobal("performance", { now: () => now });
+    });
+    const hide = () => window.dispatchEvent(new Event("pagehide"));
+
+    it("is not a frozen one: it could still run its pagehide", async () => {
+      await arm("a", "a.md");
+      await arm("b", "b.md");
+      now += STUCK_MS - 1;
+      hide();
+      expect(await takeFrozen("a")).toBeNull();
+      expect(await takeFrozen("b")).toBeNull();
+    });
+
+    it("stays one that answers, however long the file is read", async () => {
+      await arm("a", "a.md");
+      for (let i = 0; i < 100; i++) {
+        now += 500;
+        vi.advanceTimersByTime(500);
+      }
+      hide();
+      expect(await takeFrozen("a")).toBeNull();
+    });
+
+    it("is reported when it answered nothing for long", async () => {
+      await arm("a", "a.md");
+      now += STUCK_MS + 1;
+      hide();
+      expect((await takeFrozen("a"))?.name).toBe("a.md");
+    });
+
+    it("is reported when it was killed and ran nothing", async () => {
+      await arm("a", "a.md");
+      expect((await takeFrozen("a"))?.name).toBe("a.md");
+    });
   });
 });

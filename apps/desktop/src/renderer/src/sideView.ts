@@ -119,7 +119,7 @@ export async function scrollSide(side: PaneSide, to: ScrollTo): Promise<void> {
     // once the whole file is read (whenRead answers false when none is).
     if (!el && !past && (await whenRead(box))) el = findSourceElement(box, at, text);
     // A heading is a heading element, or its line in the raw view.
-    if (!el || (to.kind === "heading" && !el.matches("h1,h2,h3,h4,h5,h6,[data-fv-raw] .line"))) {
+    if (!el || (to.kind === "heading" && !el.matches("h1,h2,h3,h4,h5,h6,[data-fv-raw] .line,[data-fv-raw-part]"))) {
       throw new RequestError("not_found", to.kind === "line" ? `The ${side} side has nothing at line ${to.line}.` : `The ${side} side's file has no heading "${to.heading}". See them: filemark run go-to-heading --choices`);
     }
     if (side === activeSide()) await useLibrary.getState().openLocation(id, at);

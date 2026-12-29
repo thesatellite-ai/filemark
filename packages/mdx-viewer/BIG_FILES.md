@@ -97,7 +97,7 @@ Targets: `{ id }`, `{ line }`, `{ node }`, `{ top }` (a scroll position) and `{ 
 
 ## Size limit and the proof
 
-- `SECTIONS_FROM_CHARS = 500_000`. Below it, nothing changes: same code path, same HTML.
+- `SECTIONS_FROM_CHARS = 500_000`. Below it, the drawing does not change: same code path, same HTML.
 - The same limit is used for reading tasks off the page (`TASKS_OFF_PAGE_FROM_CHARS`).
 - The proof that sections give the same document is `src/readSections.test.ts` (above). Run it with `pnpm exec vitest run` in this package.
 
@@ -126,6 +126,8 @@ Before each of these, `placeOf` notes the first drawn block on screen and how fa
   - Example: a saved place restored on open, then a jump to the end before the read is done, ends at the end.
 - **The reading place, by block.** Hosts keep a document's place as a scroll position. Before the read is done, everything past the first part is one box, so that position cannot show the same text; once read, the boxes not drawn yet have guessed heights, so it can point at another line. So the body also notes the place as a block: its line and how far from the top of the screen it was (`ReadingPlace`), once the scrolling stops and only when the whole file is read. It is kept per file in memory and in the host's storage, so it lasts over a restart. When the host later asks for that same scroll position (a tab shown again, history back, a reload, a restart), the body shows a piece of the text with that block where it was at once ("A place not read yet"), puts the block itself back there once the read is done, and ends the host's pinning (`SCROLL_CLAIM_EVENT`). A place inside the first part is put back at once (`restoreEarly`). A move by the reader in between wins.
   - A block can be longer than many screens. So the note also has the same place finer (`at`, `src/spot.ts`): the table row, the list item or the line of code at the top of the screen.
+- **The place is noted again as the document goes** (another tab, another view), while it is still in the page: a jump followed at once by a tab switch is left before the scrolling has stopped for 250 ms, and a document can be left before it is read. Its `top` is the position at the last scroll event, because that is the one the host saved: code coloured above the reader moves the page a moment before the event for it comes.
+- **Documents under the limit keep their place the same way** (`src/useWholePlace.ts`; both use `src/readingPlace.ts`). They are drawn whole, but their code gets its colours and their diagrams are drawn after the first screen, and each changes the height of the page above the reader. See "Coming back to a tab", third fault.
 - **A place on a box not drawn yet.** If the block at the top of the screen is still a box (a jump has just landed there), the place is noted again a moment later, up to 20 times (`PLACE_NOTE_TRIES`), from the first block with a line inside it. Without this, `open FILE:LINE` followed by a tab switch noted no place, and the return landed elsewhere.
 - **The host page itself scrolls (VS Code webview):** `scrollerOf` falls back to `document.scrollingElement`, and the window is the frame (`frameOf`, `rootOf`).
 
@@ -139,7 +141,59 @@ The finished read of the last few long documents stays in memory (`src/keptReads
 - **Place:** a body drawn from a kept read waits up to 3 s (`PLACE_WAIT_MS`) for the host to put back its scroll position. When the host sets the same position the place was noted at, the body puts the noted block back at its height (`restorePlace`) and ends the host's pinning.
 - **Test:** `src/keptReads.test.ts` (limits, newest last to go, closed tabs dropped).
 
-**Raw and rendered.** Switching between the raw and the rendered view keeps the line at the top, on files of every size (`apps/chrome-ext/src/app/shell/viewSwitch.ts`, lines from `src/app/lineAt.ts`). `main` kept the scroll position in pixels, so on a big file the raw view opened thousands of lines away. Before the raw view's colours are ready (several seconds on a 5 MB file) it is plain text with one line per line height; the line is found from that, and the colours keep it. A view without source lines (JSON, CSV, the GitHub view) keeps the pixels, as before.
+**From one file to another.** From the frame in which the tab changes, the page shows the new file's own text or the sign "Opening NAME…" with its spinner, never the file before (`Viewer.tsx`, `opening.ts` in `apps/chrome-ext/src/app/shell`). Until then the old document stayed until the new one was read and drawn: 0.7 to 3.5 s under the wrong tab on a busy 4-core container **[measured]**.
+
+- The sign fades in after 150 ms by CSS alone, so a file that opens at once shows none, and it goes on turning while the page is blocked by a long draw.
+- A text of 50,000 characters or more is drawn only after that sign had its chance to be painted (`afterPaint`; at most 100 ms in a window that paints nothing).
+- A shorter text seen before is kept (30 files) and drawn in the same frame as the tab change, then read again from the disk.
+
+**The guard against a file that freezes the page** (`renderGuard.ts`). A file is noted before it is drawn and forgotten 1 s after its first part is on the page; reading the rest in the worker does not count. A page reloaded or closed within that second takes its note back, because it still answers. A page that answered nothing for 15 s (`STUCK_MS`; a 390 KB file took up to 6 s to draw in the busy container **[measured]**), or was killed, keeps it, and the file is not opened again by itself; the page then says so, with a button to open it.
+
+**Raw and rendered.** Switching between the raw and the rendered view keeps the line at the top, on files of every size (`apps/chrome-ext/src/app/shell/viewSwitch.ts`, lines from `src/app/lineAt.ts`). `main` kept the scroll position in pixels, so on a big file the raw view opened thousands of lines away. A small raw view is plain text with one line per line height until its colours are ready; the line is found from that, and the colours keep it. A big one (next section) finds a line in its parts. A view without source lines (JSON, CSV, the GitHub view) keeps the pixels, as before.
+
+## The raw view
+
+The raw view shows a file's source. From 100,000 characters (`RAW_PARTS_FROM_CHARS` in `apps/chrome-ext/src/app/rawParts.ts`) it is drawn in parts (`shell/RawParts.tsx`); below that it is the highlighter's HTML in one block, as before. The extension and the desktop app share this code.
+
+**Causes of the freeze [measured].**
+
+1. The whole file was laid out as one block, then replaced by HTML with an element per coloured word: 70,542 elements at 1 MB, 700,655 at 10 MB. The highlighter already ran in a worker; reading and laying out its HTML was the cost on the page.
+2. Finding the reader's line before the switch (`renderedLineAt` in `lineAt.ts`) asked every block of the rendered page where it is, which made the browser lay out each one: 3.9 s at 500 KB. It now goes from the top down, only into what is at that height.
+
+**How it works.**
+
+- **All of the text stays in the page**, as plain text, cut into parts of 100 to 200 whole lines with `content-visibility: auto`. The browser lays out only the parts near the screen, while find in page, select and copy see everything. A part's height is known before it is laid out: its lines times the line height; with wrapping on, a guess from its characters.
+- **Colours are painted, not built.** The highlighter's worker answers with places in the text (`highlightRuns`, `ColourRuns`), only for parts within one screen of the view, two at a time. They are painted with the browser's custom highlights (`rawColours.ts`), so there are no extra elements. The colours of 60 parts are kept. Where a browser has no custom highlights the text stays plain.
+- **A part knows what it starts in.** Inside a code fence the fence's opening line goes before the part when it is coloured, inside JSON the open brackets do (`RawPart.before`).
+- **A very long line** (over 16,000 characters) is a part of its own, cut into pieces of 8,000, without colours.
+- **Looks:** a highlight can set a colour and an underline, but no weight or slant. Bold is imitated with a text shadow of 0.4 px; next to real bold it looks almost the same, in light and dark. Italic is not shown.
+- **Wrapping on or off, and another width while wrapped,** keeps the line at the top (`holdLine` in `viewSwitch.ts`, as a switch between views does): the parts above only have guessed heights, so the browser's own scroll anchoring lost 1,700 lines of a 1 MB file **[measured]**.
+- **Jumps:** a part is one element for many lines, so a jump asks `sourceLineRange` for the line inside it. Without that it marks and centres the whole part.
+
+**Why not something else.**
+
+- *A list that removes lines off screen:* find in page, select all and copy would miss them.
+- *The same HTML in parts:* still an element per coloured word for everything ever drawn; the highlights cost none **[judgement]**.
+- *Always, also for small files:* they open fast already, and real bold and italic look better.
+
+**Measured**, extension, `main` → this method, on a busy server (load about 60). The longest task on the page after the switch, elements in the raw view, and the highest memory of the page (it includes the rendered view being left):
+
+| File | longest task | elements | memory |
+|---|---:|---:|---:|
+| 21 KB | under 50 ms, the same | 1,447, the same | 306 MB, the same |
+| 100 KB | 92 → 56 ms | 6,790 → 40 | 368 → 355 MB |
+| 250 KB | 1.8 s → 100 ms | 16,858 → 76 | 473 → 374 MB |
+| 500 KB | 6.5 s → 167 ms | not counted → 137 | not measured → 521 MB |
+| 1 MB | 0.83 s → 81 ms | 70,542 → 269 | 492 → 385 MB |
+| 5 MB | 4.8 s → 153 ms | 350,692 → 1,278 | 2,282 → 1,099 MB |
+| 10 MB | 10.9 s → 186 ms | 700,655 → 2,538 | 2,488 → 1,969 MB |
+
+- **Scrolling**, 300 px per frame, median frame: 1 MB 33 → 17 ms, 5 MB 183 → 17 ms, 10 MB 133–400 → 17 ms.
+- **Desktop**, blocked on the switch: 500 KB 440 → 147 ms, 1 MB 1.3 s → 84 ms, 5 MB 6.4 s → 182 ms, 10 MB 12.0 s → 241 ms.
+- **One line of 5 MB:** switch 0.54 → 0.27 s, wrapping on 1.1–1.3 s → 0.14 s.
+- **Limit:** without wrapping, the browser draws nothing wider than 33,554,432 px, so the end of a 5 MB line can't be reached sideways. `main` has the same limit.
+
+**Tests:** `rawParts.test.ts` and `lineAt.test.ts` in `apps/chrome-ext/src/app`, `src/shiki.test.ts`, and `test/renderer/rawJump.test.ts` in the desktop app.
 
 ## Loading
 
@@ -349,6 +403,7 @@ The desktop keeps each tab's place as a scroll position, and the body keeps it a
 - **First fault:** the boxes not drawn yet got their heights from a new guess on each return, so the same scroll position pointed at a different line: in 10 returns the place moved up by about 1,000 lines each time. Fix: `SectionedBody` remembers the measured height of each drawn section, per document text and width (`geometries`, the last 20 documents).
 - **Second fault:** after a jump into a part not drawn yet (`open ret.md:64000`), the block at the top of the screen was still a box, so no place was noted, and each return landed lower (a later run: 65,389 and then on). Fix: the place is noted again until a drawn block is at the top (`PLACE_NOTE_TRIES`).
 - **Why the earlier bench passed both:** it opened the file, waited for the read, and only then jumped and left; and it came back with the same small file in between. The bench now opens at a line as the first open of the file, comes back after a jump, with a different big file in between, 10 times, and also after four other big files (the kept read is gone), after a window reload and after a restart with the tab open. The build before these fixes fails it; the new one passes all 35 cases (`places-desk.mjs`).
+- **Third fault, in files under 500,000 characters:** these had only the scroll position. A 390 KB file left 300 ms after a jump to a heading was 225,316 px high; when it came back, with the colours of its 521 code blocks already known, it was 251,876 px high, and the same position showed line 5300 instead of 5750 (11,776 px away). In the desktop, opened at a line and left just after the jump landed: 34,880 px away. A diagram drawn late above the reader moved it by 336 px. Fix: the place by line for these files too, noted as the document goes and held for 1.5 s after it is put back. After it the same line is back within 1 px, at 21 KB, 390 KB, 1, 5 and 10 MB, after a jump and after scrolling. Tests: `apps/desktop/test/renderer/returnPlace.test.ts`.
 - **Kept reads** (above): a return to one of the last few documents is drawn at once at its place (about 1 s from the command to the answer, the right line at once); one that is no longer kept is read again (about 10–13 s for 5 MB on the busy server) with the loading sign, and then put at the same line.
 
 ### A place not read yet **[measured]**
@@ -489,6 +544,7 @@ Source: [How I render 10 MB Markdown files in the browser](https://igorstechnocl
 - **The plugins in `pipeline.ts`:** both the first part and the worker use them. A plugin that needs the whole document (references, footnotes, ids) only works in the worker read, so check the first part too.
 - **`placeOf` / `keepPlace` / `stickToEnd`:** run the 20-of-20 jump checks, and check live reload while scrolled to the middle.
 - **The plugins, the first part, or a mark that lookups read (`data-line`, `id`, a task line):** check the piece too (`pieceMarks.ts`): it must not have the mark.
+- **`readingPlace.ts` or what a host saves as the scroll position:** the place is put back only at the very position the host saved. Run `returnPlace.test.ts`, and leave a file right after a jump, before its code is coloured.
 - **`scrollerOf`:** check a page that scrolls itself (VS Code) as well as a scroll box (desktop, extension).
 - **A new feature that looks for an element:** call `drawTo` before the lookup, or `whenRead` and look again.
 - **A new check that runs over every link:** use `sectionIds()`, not `drawTo`.
@@ -497,5 +553,6 @@ Source: [How I render 10 MB Markdown files in the browser](https://igorstechnocl
 - **Anything kept at module level that can reach an element** (the last jump, a cache keyed by an element, a function made inside a function that saw one): on a big document one element keeps the whole document. Run `mem-desk.mjs` and `leak.mjs` (open, leave and close big tabs) and check that the listener count goes back down.
 - **How box heights are guessed or remembered (`boxPx`, `geometries`):** check the `BACK` lines of `mem-desk.mjs`: a return must land on the same line every time.
 - **The plugins, or a new one that walks the tree:** keep `remarkFastChildIndex` first and `rehypeFastChildIndex` after `rehype-raw`, and time `heads.md` and `mixed.md` in the worker: a walk that asks a parent for a child's place is slow on a root with 100,000 children otherwise.
+- **How the raw view cuts, draws or colours its text (`rawParts.ts`, `RawParts.tsx`, `rawColours.ts`):** run `rawParts.test.ts`, then check on a 5 MB file: find in page far away, select and copy across parts, a jump to a line and from the Tasks panel, wrapping with a very long line, a theme change, live reload, and raw → rendered → raw. Code that looks for `.line` elements must also know the parts (`rawPartsIn`).
 - **`READS_KEPT`, `READ_CHARS_KEPT`, or what a read holds:** run `mem-kept.mjs`: the heap with 10 big tabs, and back down once every tab is closed.
 - **The tabs of a host:** call `openFilesChanged` with the ids of every file open in a tab, or closed tabs keep their reads until four newer ones push them out.

@@ -35,7 +35,8 @@ async function handle(msg: ToWorker): Promise<void> {
   }
   ctx.postMessage({ type: "start", id: msg.id, firstUseMs: ready.firstUseMs });
   try {
-    ctx.postMessage({ type: "done", id: msg.id, html: ready.tokenize(msg.code) });
+    if (msg.type === "runs") ctx.postMessage({ type: "doneRuns", id: msg.id, runs: ready.runs(msg.code) });
+    else ctx.postMessage({ type: "done", id: msg.id, html: ready.tokenize(msg.code) });
   } catch {
     ctx.postMessage({ type: "error", id: msg.id });
   }
