@@ -38,6 +38,7 @@ import {
   READING_SIGN_ATTR,
   STALE_ATTR,
   SCROLL_CLAIM_EVENT,
+  type ScrollClaim,
   SECTION_ATTR,
   SECTIONS_ATTR,
   UNDRAWN_ATTR,
@@ -771,7 +772,7 @@ export function SectionedBody(p: SectionedProps) {
       const scroller = scrollerOf(box);
       if (movedAt.current !== since || !scroller) return;
       // Ends the host's pinning of the old scroll position.
-      scroller.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT));
+      scroller.dispatchEvent(new CustomEvent<ScrollClaim>(SCROLL_CLAIM_EVENT, { detail: { keepsPlace: true } }));
       // Held there for a moment: the sections drawn next to it right after
       // the read get their real heights, and each would move it a little.
       const mine = movedAt.current;
@@ -1036,7 +1037,7 @@ export function SectionedBody(p: SectionedProps) {
       endSince.current = 0;
       scroller.scrollTop += found.top() - frameOf(scroller).top - spot.offset;
       // The host stops putting the page at its saved position.
-      scroller.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT));
+      scroller.dispatchEvent(new CustomEvent<ScrollClaim>(SCROLL_CLAIM_EVENT, { detail: { keepsPlace: true } }));
     } else if (scroller && (atEnd.current || endSince.current)) stickToEnd(scroller);
     else if (scroller && p) keepPlace(box, scroller, p);
     atEnd.current = false;
