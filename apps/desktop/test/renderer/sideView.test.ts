@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useLibrary } from "@/app/store";
+import { contentRequests } from "../../src/renderer/src/requests/content";
 import { coreRequests } from "../../src/renderer/src/requests/core";
 import { renderedLineAt, sideOf } from "../../src/renderer/src/sideView";
 import { setRoom, useSplit } from "../../src/renderer/src/split";
@@ -64,8 +65,14 @@ describe("the other side", () => {
   });
 
   it("side show gives the view with one side too, as after side close", async () => {
-    useLibrary.setState({ viewMode: "raw" });
+    useLibrary.setState({ activeFileId: "f1:a.md", fileViews: { "f1:a.md": "raw" } });
     const answer = (await coreRequests.side({ ask: "side", action: { kind: "show" } })) as SideAnswer;
     expect(answer.views.left).toBe("raw");
   });
+});
+
+it("view set mode says so when no document is shown, as there is no view to change", async () => {
+  useLibrary.setState({ activeFileId: null, fileViews: {} });
+  await expect(contentRequests["view.set"]({ ask: "view.set", name: "mode", value: "raw" } as never)).rejects.toThrow(/No document is shown/);
+  expect(useLibrary.getState().fileViews).toEqual({});
 });

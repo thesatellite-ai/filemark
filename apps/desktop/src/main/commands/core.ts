@@ -2,9 +2,9 @@ import { app } from "electron";
 import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
-import type { FileAddress, OpenTarget, PaneSide, Project, ProjectFolder } from "../../shared/contract";
+import { fileId, type FileAddress, type OpenTarget, type PaneSide, type Project, type ProjectFolder, type ViewMode } from "../../shared/contract";
 import { LOG_NAME } from "../../shared/paths";
-import { LABELS_KEY } from "../../shared/shelfKeys";
+import { LABELS_KEY, VIEWS_KEY } from "../../shared/shelfKeys";
 import type { CoreRequest, PaneInfo, RunResult, SideAnswer, SideInfo } from "../../shared/requests/core";
 import { UserError } from "../errors";
 import { isRenderable } from "../fileRules";
@@ -19,7 +19,7 @@ import { isLinkText } from "../../shared/githubLink";
 import { holds } from "../../shared/onlyFiles";
 import { foldersContaining, realPath, sameFile } from "../match";
 import { settingsPath } from "../settingsFile";
-import { shownGroup, tabsOf } from "../tabGroups";
+import { readViews, shownGroup, tabsOf } from "../tabGroups";
 import { type AppRequest, windowState } from "./app";
 import type { FileRequest } from "./files";
 import { showGroup } from "./groups";
@@ -192,11 +192,16 @@ export const coreHandlers: Handlers<Exclude<CoreRequest, FileRequest | AppReques
 function sideOf(c: CommandContext, project: Project, answer: SideAnswer | null): SideInfo {
   const session = c.state.session(project.id).value;
   const { split } = session;
-  const views = answer?.views ?? split?.views ?? null;
+  const kept = answer ? undefined : readViews(c.state.shelf(project.id).value[VIEWS_KEY]);
+  const viewOf = (active: FileAddress, side: PaneSide): ViewMode => {
+    if (answer) return answer.views[side];
+    const id = fileId(active);
+    return (split && split.side !== side ? split.other.views?.[id] : undefined) ?? kept?.[id] ?? "rendered";
+  };
   const paneOf = (pane: { tabs: FileAddress[]; active: FileAddress | null }, side: PaneSide): PaneInfo => ({
     tabs: pane.tabs.flatMap((t) => c.pathOf(project, t) ?? []),
     active: pane.active && c.pathOf(project, pane.active),
-    view: views?.[side] ?? null,
+    view: pane.active && viewOf(pane.active, side),
   });
   if (!split) {
     return { project: project.name, split: false, active: "left", leftShare: 100, left: paneOf(session, "left"), right: null, hidden: null, together: false };

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ChevronDown, RotateCcw } from "lucide-react";
-import { useLibrary } from "../store";
+import { activeView, useLibrary } from "../store";
 import { DEFAULT_THEME } from "@filemark/core";
 import {
   Popover,
@@ -35,7 +35,7 @@ export function ThemePopover({ children }: { children: ReactNode }) {
   // fixed to match github.com). Hide those controls in that mode; only the
   // content-width control still applies (it drives --fv-content-width, which
   // github.css honors).
-  const isGithub = useLibrary((s) => s.viewMode) === "github";
+  const isGithub = useLibrary(activeView) === "github";
 
   const isDefault =
     theme.mode === DEFAULT_THEME.mode &&

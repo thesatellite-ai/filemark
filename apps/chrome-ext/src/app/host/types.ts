@@ -1,7 +1,7 @@
 import type { TreeFiles } from "./treeFiles";
 import type { ComponentType } from "react";
 import type { AssetResolver, FileLinks, StorageAdapter, ThemeSettings } from "@filemark/core";
-import type { LibraryFile, LibraryState } from "../store";
+import type { LibraryFile, ViewMode } from "../store";
 import type { NotesStore } from "../notes";
 import type { Settings, ShortcutId } from "../settings";
 import type { pickFolder } from "../fs";
@@ -198,14 +198,14 @@ export interface SplitParts {
   /** Null while one pane shows. `side`: where the active pane is; `otherFile`:
    *  what the other pane shows; `ratio`: the left pane's share of the width;
    *  `otherHidden`: the window has no room for both, so only the active shows;
-   *  `otherView`: how the other pane shows its file (the active one uses the
-   *  view mode); `together`: scrolling one side scrolls the other. */
+   *  `otherView`: how the other pane shows its file (the active one's view
+   *  is the library's); `together`: scrolling one side scrolls the other. */
   useSplit(): {
     side: PaneSide;
     otherFile: string | null;
     ratio: number;
     otherHidden: boolean;
-    otherView: LibraryState["viewMode"];
+    otherView: ViewMode;
     together: boolean;
   } | null;
   /** The width both panes have together, so the host can tell when they fit. */

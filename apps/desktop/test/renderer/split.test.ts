@@ -1,10 +1,10 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { useLibrary } from "@/app/store";
-import { fileId, type FileAddress, type FileEntry, type FolderSnapshot } from "../../src/shared/contract";
+import { useLibrary, viewOfFile } from "@/app/store";
+import { fileId, type FileAddress, type FileEntry, type FolderSnapshot, type ViewMode } from "../../src/shared/contract";
 import { bridge } from "../../src/renderer/src/bridge";
 import { applySnapshots, savedScroll } from "../../src/renderer/src/library";
 import { useGroups } from "../../src/renderer/src/groupState";
-import { closeOtherSide, closeSide, focusSide, hiddenSide, keepPanesFilled, keepSideViews, moveTab, moveToOtherSide, otherShownId, setRoom, setTogether, takeSplit, useSplit, viewOf } from "../../src/renderer/src/split";
+import { closeOtherSide, closeSide, fillOtherViews, focusSide, hiddenSide, keepPanesFilled, moveTab, moveToOtherSide, otherShownId, setRoom, setTogether, takeSplit, useSplit, viewOf } from "../../src/renderer/src/split";
 
 const f = (relPath: string, folderId = "f1"): FileAddress => ({ folderId, relPath });
 const entry = (a: FileAddress): FileEntry => ({ ...a, name: a.relPath, size: 10, mtimeMs: 1 });
@@ -186,44 +186,84 @@ describe("a window with no room for two sides", () => {
   });
 });
 
-describe("a view for each side", () => {
-  beforeAll(() => {
-    keepSideViews();
-    keepPanesFilled();
+describe("a view for each file, on each side", () => {
+  const doc = fileId(f("Doc.md"));
+  const long = fileId(f("Long.md"));
+  const view = (id: string) => viewOfFile(useLibrary.getState(), id);
+  const setView = (mode: ViewMode) => useLibrary.getState().setViewMode(mode);
+  beforeAll(() => keepPanesFilled());
+  beforeEach(() => {
+    useLibrary.setState({ fileViews: {} });
+    useGroups.setState({ pinned: [], preview: null });
   });
-  beforeEach(() => useLibrary.setState({ viewMode: "rendered" }));
 
-  it("starts both sides with the setting when the session has no views (an older one)", () => {
+  it("changes the shown file only: the other tab stays as it was", () => {
     twoSides();
-    expect([viewOf("left"), viewOf("right")]).toEqual(["rendered", "rendered"]);
+    useSplit.setState({ split: null });
+    useLibrary.setState({ openTabs: [doc, long] });
+    setView("raw");
+    useLibrary.setState({ activeFileId: long });
+    expect(viewOf("left")).toBe("rendered");
+    useLibrary.setState({ activeFileId: doc });
+    expect(viewOf("left")).toBe("raw");
   });
 
-  it("changes only the active side, and swaps the setting with the side", () => {
-    twoSides();
-    useLibrary.getState().setViewMode("raw");
-    expect(useSplit.getState().split?.views).toEqual({ left: "raw", right: "rendered" });
-    focusSide("right");
-    expect(useLibrary.getState().viewMode).toBe("rendered");
+  it("shows the same file in another view on each side, and swaps with the side", () => {
+    twoSides([f("Doc.md")]);
+    fillOtherViews();
+    setView("raw");
     expect([viewOf("left"), viewOf("right")]).toEqual(["raw", "rendered"]);
-    focusSide("left");
-    expect(useLibrary.getState().viewMode).toBe("raw");
-  });
-
-  it("comes back from a saved session with the active side's view", () => {
-    useLibrary.setState({ hydrated: true });
-    takeSplit({ split: { side: "right", ratio: 0.5, other: { tabs: [], active: null, pinned: [], preview: null, scroll: {} }, views: { left: "rendered", right: "github" } } });
-    expect(useLibrary.getState().viewMode).toBe("github");
-  });
-
-  it("keeps the view of the side that stays when the active one closes", () => {
-    twoSides();
-    useLibrary.getState().setViewMode("raw");
     focusSide("right");
-    useLibrary.getState().setViewMode("github");
+    expect(view(doc)).toBe("rendered");
+    expect([viewOf("left"), viewOf("right")]).toEqual(["raw", "rendered"]);
+    setView("github");
+    focusSide("left");
+    expect([viewOf("left"), viewOf("right")]).toEqual(["raw", "github"]);
+    expect(view(doc)).toBe("raw");
+  });
+
+  it("a session without views for the other side takes the files' own, and then keeps them", () => {
+    useLibrary.setState({ hydrated: true, fileViews: { [doc]: "github" } });
+    twoSides();
+    takeSplit({ split: { side: "right", ratio: 0.5, other: { tabs: [f("Doc.md")], active: f("Doc.md"), pinned: [], preview: null, scroll: {} } } });
+    expect(viewOf("left")).toBe("github");
+    setView("raw");
+    expect(viewOf("left")).toBe("github");
+  });
+
+  it("a moved tab takes its view along, both ways", () => {
+    twoSides([f("Doc.md"), f("Long.md")]);
+    useLibrary.setState({ openTabs: [doc, long] });
+    fillOtherViews();
+    setView("raw");
+    moveTab(doc, true);
+    expect(useSplit.getState().split?.side).toBe("right");
+    expect(viewOf("right")).toBe("raw");
+    // Now back, from the side that is not active.
+    focusSide("left");
+    useLibrary.getState().setFileViews({ [doc]: "github" });
+    moveTab(doc, false);
+    expect(useLibrary.getState().activeFileId).toBe(doc);
+    expect(viewOf("left")).toBe("raw");
+  });
+
+  it("closing the other side keeps this side's view of a file both have, and takes the views of the tabs that join", () => {
+    twoSides([f("Doc.md"), f("Long.md")]);
+    useSplit.setState((s) => ({ split: { ...s.split!, other: { ...s.split!.other, views: { [doc]: "github", [long]: "raw" } } } }));
+    closeOtherSide();
+    expect([view(doc), view(long)]).toEqual(["rendered", "raw"]);
+  });
+
+  it("keeps the views of the side that stays when the active one closes", () => {
+    twoSides([f("Doc.md")]);
+    fillOtherViews();
+    setView("raw");
+    focusSide("right");
+    setView("github");
     // Its last tab closes: the left side stays, raw as it was.
     useLibrary.setState({ openTabs: [], activeFileId: null });
     expect(useSplit.getState().split).toBeNull();
-    expect(useLibrary.getState().viewMode).toBe("raw");
+    expect(viewOf("left")).toBe("raw");
   });
 });
 

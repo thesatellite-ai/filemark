@@ -56,7 +56,7 @@ One extension. Nine formats. Every format with its own first-class renderer — 
 | **Prisma** | `.prisma` | Your Prisma schema, rendered as a live ER diagram. Models, enums, relations, indexes — all visible at a glance |
 | **DBML** | `.dbml` | The clean schema DSL from dbdiagram.io — now right in your browser |
 
-Every file can also be viewed in a syntax-highlighted raw source mode (toggle with **R**) with soft-wrap and one-click copy.
+Every file can also be viewed in a syntax-highlighted raw source mode (toggle with **R**, for that file only) with soft-wrap and one-click copy.
 
 ## Features that other viewers can't touch
 

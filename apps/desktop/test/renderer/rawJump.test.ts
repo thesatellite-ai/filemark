@@ -31,7 +31,7 @@ it("a jump in the raw view of a big file marks the one line it was for", async (
   vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("fetch", async () => ({ ok: true, text: async () => [...FRONT, ...body].join("\n") }));
   const file = { id: "gate", name: "gate.md", ext: "md", path: "gate.md", sourceUrl: "file:///gate.md" };
-  useLibrary.setState({ files: { gate: file }, activeFileId: "gate", viewMode: "raw" } as never);
+  useLibrary.setState({ files: { gate: file }, activeFileId: "gate", fileViews: { gate: "raw" } } as never);
   await act(async () => root.render(createElement(Viewer as FunctionComponent<{ fileId: string }>, { fileId: "gate" })));
   await vi.waitFor(() => expect(box.querySelector("[data-fv-raw-part]")).not.toBeNull(), 5000);
   const jump = async (target: object): Promise<string | undefined> => {

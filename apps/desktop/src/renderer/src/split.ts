@@ -3,7 +3,7 @@ import { canLeave } from "./editor/closeGuard";
 import { create } from "zustand";
 import type { ScrollStore, SplitParts, TabSource } from "@/app/host";
 import { settle } from "@/app/renderGuard";
-import { useLibrary } from "@/app/store";
+import { activeView, useLibrary, viewOfFile } from "@/app/store";
 import { fileId, MIN_PANE_SHARE, type FileAddress, type OpenTarget, type PaneSide, type PaneTabs, type ProjectSession, type ShownTabs, type Split, type ViewMode } from "../../shared/contract";
 import { applyTabOp, sameAddress, type TabOp, type Tabs } from "../../shared/tabOps";
 import type { Command } from "./commands";
@@ -66,41 +66,42 @@ export const otherSideOf = (side: PaneSide): PaneSide => (side === "left" ? "rig
 /** A session or another group came: its panes are shown, the active one as it was. */
 export function takeSplit(session: Pick<ProjectSession, "split">): void {
   useSplit.setState({ split: session.split ?? null });
-  // Before the library has its settings, keepSideViews does it.
-  if (useLibrary.getState().hydrated) showActiveView();
+  // Before the library has the files' views, main.tsx does it.
+  if (useLibrary.getState().hydrated) fillOtherViews();
 }
 
-/** How the pane on this side shows its files. */
+/** How the pane on this side shows its file. */
 export function viewOf(side: PaneSide): ViewMode {
   const { split } = useSplit.getState();
-  const setting = useLibrary.getState().viewMode;
-  return split && split.side !== side ? (split.views?.[side] ?? setting) : setting;
+  return split && split.side !== side ? otherView(split.other) : activeView(useLibrary.getState());
 }
 
-/** The view mode setting follows the active side's view; nothing else changes. */
-function showActiveView(): void {
-  const view = useSplit.getState().split?.views?.[activeSide()];
-  if (!view || view === useLibrary.getState().viewMode) return;
-  swapping = true;
-  try {
-    useLibrary.getState().setViewMode(view);
-  } finally {
-    swapping = false;
-  }
+/** How the pane that is not active shows its file. */
+function otherView({ active, views }: PaneTabs): ViewMode {
+  const id = active && fileId(active);
+  return (id && views?.[id]) || viewOfFile(useLibrary.getState(), id);
 }
 
 /**
- * Each side keeps its own view. The view mode setting is the active side's:
- * a change to it (key, button, palette, command line) is that side's alone.
+ * Each file has its own view, and the same file can have another one on each
+ * side. The library holds the active side's views, so a change to one (key,
+ * button, palette, command line) is that side's alone; the other side's are
+ * kept with its tabs, for every tab, also while they are the same.
  */
-export function keepSideViews(): void {
-  showActiveView();
-  useLibrary.subscribe((now, before) => {
-    const { split } = useSplit.getState();
-    if (swapping || !split || now.viewMode === before.viewMode) return;
-    const was = split.views ?? { left: before.viewMode, right: before.viewMode };
-    setSplit({ ...split, views: { ...was, [split.side]: now.viewMode } });
-  });
+const viewsFor = (tabs: readonly FileAddress[], kept?: Record<string, ViewMode>): Record<string, ViewMode> => {
+  const library = useLibrary.getState();
+  return Object.fromEntries(tabs.map(fileId).map((id) => [id, kept?.[id] ?? viewOfFile(library, id)]));
+};
+
+/** Another side that came without its files' views (an older session) shows them as this one does. */
+export function fillOtherViews(): void {
+  const { split } = useSplit.getState();
+  if (split) useSplit.setState({ split: { ...split, other: { ...split.other, views: viewsFor(split.other.tabs, split.other.views) } } });
+}
+
+/** The active side takes over these views of the other one. */
+function takeViews({ views }: PaneTabs, tabs: readonly FileAddress[]): void {
+  if (views) useLibrary.getState().setFileViews(Object.fromEntries(tabs.map(fileId).flatMap((id) => (views[id] ? [[id, views[id]]] : []))));
 }
 
 /** Scrolling one side scrolls the other; kept with the two sides. */
@@ -118,7 +119,7 @@ export function splitToSave(): Pick<ShownTabs, "split"> {
 
 const noTabs = (): PaneTabs => ({ tabs: [], active: null, pinned: [], preview: null, scroll: {} });
 
-/** The active pane with its read places. */
+/** The active pane with its read places and views. */
 function activePane(): PaneTabs {
   const shown = shownTabs();
   const scroll: Record<string, number> = {};
@@ -126,7 +127,7 @@ function activePane(): PaneTabs {
     const top = savedScroll.load(fileId(tab));
     if (top !== undefined) scroll[fileId(tab)] = top;
   }
-  return { ...shown, scroll };
+  return { ...shown, scroll, views: viewsFor(shown.tabs) };
 }
 
 /** Goes to a tab, on whichever side it is, or opens it here. */
@@ -150,8 +151,7 @@ export function focusSide(side: PaneSide): void {
     // One step for the viewers: both stores change before React draws.
     useSplit.setState({ split: { ...split, side, other: activePane() } });
     showTabs(next, { scroll: next.scroll, remember: false });
-    const view = split.views?.[side];
-    if (view && view !== useLibrary.getState().viewMode) useLibrary.getState().setViewMode(view);
+    takeViews(next, next.tabs);
   } finally {
     swapping = false;
   }
@@ -165,25 +165,26 @@ function closeActivePane(): void {
   if (!split) return;
   useSplit.setState({ split: null });
   showTabs(split.other, { scroll: split.other.scroll, remember: false });
-  // The side that stays keeps its view.
-  const view = split.views?.[otherSideOf(split.side)];
-  if (view && view !== useLibrary.getState().viewMode) useLibrary.getState().setViewMode(view);
+  // The side that stays keeps its views.
+  takeViews(split.other, split.other.tabs);
 }
 
 /** Closes the pane that is not active. Its tabs are never lost: they join
  *  this side after its own tabs (pinned ones with the pinned, at the left; a
- *  preview as a normal tab), with their read places, and the shown file stays. */
+ *  preview as a normal tab), with their read places and views, and the shown file stays. */
 export function closeOtherSide(): void {
   const { split } = useSplit.getState();
   if (!split) return;
   const here = activePane();
   const other = split.other;
   const extra = (list: FileAddress[], into: FileAddress[]) => list.filter((t) => !into.some((u) => sameAddress(t, u)));
-  const tabs = [...here.tabs, ...extra(other.tabs, here.tabs)];
+  const joining = extra(other.tabs, here.tabs);
+  const tabs = [...here.tabs, ...joining];
   const pinned = [...here.pinned, ...extra(other.pinned, here.pinned)];
   const scroll = { ...other.scroll, ...here.scroll };
   useSplit.setState({ split: null });
   showTabs({ tabs, active: here.active, pinned, preview: here.preview }, { scroll, remember: false });
+  takeViews(other, joining);
 }
 
 /** Closes the pane on this side: the other side becomes the active one and
@@ -214,7 +215,7 @@ function changeOther(...ops: TabOp[]): void {
   if (next.tabs.length === 0) return setSplit(null);
   const keep = new Set(next.tabs.map(fileId));
   const scroll = Object.fromEntries(Object.entries(split.other.scroll).filter(([id]) => keep.has(id)));
-  setSplit({ ...split, other: { ...next, scroll } });
+  setSplit({ ...split, other: { ...next, scroll, views: viewsFor(next.tabs, split.other.views) } });
 }
 
 /**
@@ -269,7 +270,7 @@ function arrive(tabs: Tabs, file: FileAddress, pinned: boolean, place?: TabPlace
 /**
  * Moves a tab to the other side, from either side: `fromActive` says which
  * one it is on. The side it lands on becomes the active one and shows it; it
- * keeps its read place, and a side left without tabs closes.
+ * keeps its read place and view, and a side left without tabs closes.
  */
 export function moveTab(id: string, fromActive: boolean, place?: TabPlace): void {
   const file = addressOfId(id);
@@ -284,6 +285,7 @@ export function moveTab(id: string, fromActive: boolean, place?: TabPlace): void
     const other: PaneTabs = {
       ...arrive(there, file, here.pinned.some((t) => sameAddress(t, file)), place),
       scroll: top === undefined ? there.scroll : { ...there.scroll, [id]: top },
+      views: { ...there.views, ...viewsFor([file]) },
     };
     setSplit(split ? { ...split, other } : { side: "left", ratio: HALF, other });
     focusSide(otherSideOf(activeSide()));
@@ -295,6 +297,7 @@ export function moveTab(id: string, fromActive: boolean, place?: TabPlace): void
       scroll: top === undefined ? here.scroll : { ...here.scroll, [id]: top },
       remember: false,
     });
+    takeViews(split.other, [file]);
   }
   // Where it came from is the side that is not active now.
   changeOther({ kind: "close", file });
@@ -368,8 +371,8 @@ export const splitParts: SplitParts = {
     const otherFile = useSplit((s) => (s.split?.other.active ? fileId(s.split.other.active) : null));
     const ratio = useSplit((s) => s.split?.ratio ?? HALF);
     const otherHidden = useSplit((s) => s.cramped);
-    const setting = useLibrary((s) => s.viewMode);
-    const otherView = useSplit((s) => (s.split ? (s.split.views?.[otherSideOf(s.split.side)] ?? null) : null)) ?? setting;
+    const own = useLibrary((s) => viewOfFile(s, otherFile));
+    const otherView = useSplit((s) => (otherFile && s.split?.other.views?.[otherFile]) || null) ?? own;
     const together = useSplit((s) => s.split?.together ?? false);
     return useMemo(
       () => (side ? { side, otherFile, ratio, otherHidden, otherView, together } : null),

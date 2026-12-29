@@ -85,17 +85,22 @@ test("a window's second pane is checked and keeps only known files", () => {
   assert.deepEqual(kept?.other.active, f("a.md"));
 });
 
-test("each side's view and scrolling together are kept, and dropped when broken", () => {
+test("the second pane's views and scrolling together are kept, and dropped when broken", () => {
   const known = (a: FileAddress): boolean => a.folderId === "f1";
   const raw = { side: "left", ratio: 0.5, other: { tabs: [f("a.md")] } };
-  const kept = knownSplit({ ...raw, views: { left: "raw", right: "github" }, together: true }, known);
-  assert.deepEqual(kept?.views, { left: "raw", right: "github" });
+  const views = { "f1:a.md": "raw" as const };
+  const kept = knownSplit({ ...raw, other: { ...raw.other, views: { ...views, "f1:b.md": "odd" } }, together: true }, known);
+  assert.deepEqual(kept?.other.views, views);
   assert.equal(kept?.together, true);
-  const old = knownSplit({ ...raw, views: { left: "odd" }, together: "yes" }, known);
-  assert.equal(old?.views, undefined, "an older or broken session uses the view setting on both sides");
+  const old = knownSplit({ ...raw, views: { left: "raw", right: "github" }, together: "yes" }, known);
+  assert.equal(old?.other.views, undefined, "a session of before, with one view per side, says nothing about its files");
   assert.equal(old?.together, undefined);
   const s = emptySession();
-  show(s, [f("a.md")], { ...split([f("b.md")]), views: { left: "rendered", right: "raw" }, together: true });
-  assert.deepEqual(second(s)?.views, { left: "rendered", right: "raw" });
+  const shown = split([f("b.md"), f("c.md", "f2")]);
+  show(s, [f("a.md")], { ...shown, other: { ...shown.other, views: { "f1:b.md": "raw", "f2:c.md": "github" } }, together: true });
+  assert.deepEqual(second(s)?.other.views, { "f1:b.md": "raw", "f2:c.md": "github" });
+  assert.deepEqual(roundTrip(s).split?.other.views, { "f1:b.md": "raw", "f2:c.md": "github" }, "after a restart");
   assert.equal(second(s)?.together, true);
+  dropFolder(s, "f2");
+  assert.deepEqual(second(s)?.other.views, { "f1:b.md": "raw" });
 });

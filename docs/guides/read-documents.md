@@ -4,7 +4,7 @@ Choose how a file is shown, hide what you don't need, and work with tables, diag
 
 ## Rendered, raw or as on GitHub
 
-Use the view buttons at the top right, or press `R` for the raw text and `R` again to go back.
+Use the view buttons at the top right, or press `R` for the raw text and `R` again to go back. Each file keeps its own view, also after a restart. A file you have not switched is rendered.
 
 ```bash
 filemark view set mode raw

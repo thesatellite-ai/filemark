@@ -6,7 +6,7 @@ import type { RevisionApi } from "@/app/revision";
 import { useSettings } from "@/app/settings";
 import { useShellUi } from "@/app/shellUi";
 import { allOpenState, setAllOpen } from "@/app/shell/Sidebar";
-import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, useLibrary } from "@/app/store";
+import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, activeView, useLibrary } from "@/app/store";
 import type { FileAddress } from "../../../shared/contract";
 import type { ContentWindowRequest, FoldAction, FoldInfo, NoteAction, NoteInfo, WindowView } from "../../../shared/requests/content";
 import { addressOf, fileId } from "../library";
@@ -34,6 +34,8 @@ export const contentRequests: Handlers<ContentWindowRequest> = {
     const on = value === "on";
     switch (name) {
       case "mode":
+        // Each file has its own view: with none shown there is nothing to change.
+        if (!s.activeFileId || !s.files[s.activeFileId]) throw new RequestError("invalid", "No document is shown, and each file has its own view. Open one first: filemark open FILE");
         s.setViewMode(value as WindowView["mode"]);
         break;
       case "sidebar":
@@ -217,7 +219,7 @@ async function noteAction(file: FileAddress, action: NoteAction): Promise<unknow
 
 async function foldAction(file: FileAddress, action: FoldAction): Promise<FoldInfo[]> {
   shown(file, "Sections are folded only in the file the window shows.");
-  if (useLibrary.getState().viewMode === "raw") {
+  if (activeView(useLibrary.getState()) === "raw") {
     throw new RequestError("invalid", "The raw view has no sections to fold. Switch to the rendered view: filemark view set mode rendered");
   }
   const id = fileId(file);
@@ -264,7 +266,7 @@ function sectionNamed<T extends HTMLElement | BlockHeading>(all: T[], word: stri
  */
 async function anchorAt(line: number): Promise<Parameters<NotesApi["add"]>[0]> {
   const body = getBody();
-  if (useLibrary.getState().viewMode !== "rendered" || !body) {
+  if (activeView(useLibrary.getState()) !== "rendered" || !body) {
     throw new RequestError("invalid", "Notes can be added only in the rendered view. Switch to it: filemark view set mode rendered");
   }
   const offset = frontmatterLineOffset(shownSource());

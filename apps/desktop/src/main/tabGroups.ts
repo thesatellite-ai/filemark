@@ -99,17 +99,21 @@ function readSplit(raw: unknown): Split | undefined {
   const other = { scroll: isScroll(o.scroll) ? { ...o.scroll } : {} } as PaneTabs;
   Object.assign(other, readMarks(o, readTabs(other, o.tabs), isAddress(o.active) ? o.active : null));
   if (!other.tabs.length) return undefined;
+  const views = readViews(o.views);
+  if (views) other.views = views;
   if (!other.active) other.active = other.tabs[0]!;
   const ratio = typeof raw.ratio === "number" && Number.isFinite(raw.ratio) ? raw.ratio : 0.5;
   const split: Split = { other, side: raw.side, ratio: Math.min(1 - MIN_PANE_SHARE, Math.max(MIN_PANE_SHARE, ratio)) };
-  // Both are left out when unknown, so the window uses the view setting and scrolls each side alone.
-  if (isObject(raw.views) && isView(raw.views.left) && isView(raw.views.right)) split.views = { left: raw.views.left, right: raw.views.right };
   if (raw.together === true) split.together = true;
   return split;
 }
 
 const VIEWS: readonly ViewMode[] = ["rendered", "raw", "github"];
 const isView = (v: unknown): v is ViewMode => VIEWS.includes(v as ViewMode);
+
+/** Files' views as stored, without the ones this version does not know. */
+export const readViews = (raw: unknown): Record<string, ViewMode> | undefined =>
+  isObject(raw) ? Object.fromEntries(Object.entries(raw).filter((e): e is [string, ViewMode] => isView(e[1]))) : undefined;
 
 /** The second pane a window sent, checked like a stored one, with only the
  *  files of folders still in the project. */
@@ -120,20 +124,19 @@ export function knownSplit(raw: unknown, known: (a: FileAddress) => boolean): Sp
   const tabs = o.tabs.filter(known);
   if (!tabs.length) return undefined;
   const active = o.active && known(o.active) ? o.active : tabs[0]!;
-  split.other = { ...tidyTabs({ tabs, active, pinned: o.pinned.filter(known), preview: o.preview && known(o.preview) ? o.preview : null }), scroll: o.scroll };
+  split.other = { ...tidyTabs({ tabs, active, pinned: o.pinned.filter(known), preview: o.preview && known(o.preview) ? o.preview : null }), scroll: o.scroll, ...(o.views && { views: o.views }) };
   return split;
 }
 
 /** A copy that keeps the unknown tabs of the second pane. */
 function copySplit(split: Split | undefined): Split | undefined {
   if (!split) return undefined;
-  const other: PaneTabs = { ...copyTabs(tidyTabs(split.other)), scroll: { ...split.other.scroll } };
+  const other: PaneTabs = { ...copyTabs(tidyTabs(split.other)), scroll: { ...split.other.scroll }, ...(split.other.views && { views: { ...split.other.views } }) };
   moveUnknown(split.other, other);
   return {
     other,
     side: split.side,
     ratio: split.ratio,
-    ...(split.views && { views: { ...split.views } }),
     ...(split.together && { together: true }),
   };
 }
@@ -261,7 +264,8 @@ export function recordShown(s: ProjectSession, groupId: string, shown: Tabs & { 
   if (groupId !== s.group) return false;
   Object.assign(s, tidyTabs(shown), { scroll: shown.scroll });
   // The window sends a new second pane each time; its unknown tabs stay.
-  const split = shown.split ? { ...shown.split, other: { ...tidyTabs(shown.split.other), scroll: shown.split.other.scroll } } : undefined;
+  const views = shown.split?.other.views;
+  const split = shown.split ? { ...shown.split, other: { ...tidyTabs(shown.split.other), scroll: shown.split.other.scroll, ...(views && { views }) } } : undefined;
   if (split && s.split) moveUnknown(s.split.other, split.other);
   setSplit(s, split);
   const g = shownGroup(s);
@@ -370,11 +374,13 @@ type Holder = Tabs & { scroll: Record<string, number>; split?: Split };
 /** Takes files out of the tabs of a session or a group, both sides; a second pane left with no tabs closes. */
 function dropTabs(o: Holder, folderId: string, gone: (relPath: string) => boolean): void {
   const keep = (t: FileAddress): boolean => t.folderId !== folderId || !gone(t.relPath);
-  const clean = (o: Tabs & { scroll: Record<string, number> }): void => {
+  const clean = (o: Tabs & Pick<PaneTabs, "scroll" | "views">): void => {
     o.tabs = o.tabs.filter(keep);
     if (o.active && !keep(o.active)) o.active = o.tabs[0] ?? null;
     Object.assign(o, tidyTabs(o));
-    for (const k of Object.keys(o.scroll)) if (k.startsWith(`${folderId}:`) && gone(k.slice(folderId.length + 1))) delete o.scroll[k];
+    for (const kept of [o.scroll, o.views ?? {}]) {
+      for (const k of Object.keys(kept)) if (k.startsWith(`${folderId}:`) && gone(k.slice(folderId.length + 1))) delete kept[k];
+    }
   };
   clean(o);
   if (!o.split) return;

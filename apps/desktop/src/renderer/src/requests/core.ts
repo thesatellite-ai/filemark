@@ -251,6 +251,6 @@ const quoteWord = (word: string): string => (/^[\w@%+=:,./-]+$/.test(word) ? wor
 
 /** What only the window knows about its sides: the one hidden for lack of room, and each side's view. */
 function sideAnswer(): SideAnswer {
-  // With one side, viewOf gives the view setting for either.
+  // With one side, viewOf gives that side's view for either.
   return { hidden: hiddenSide(), views: { left: viewOf("left"), right: viewOf("right") } };
 }

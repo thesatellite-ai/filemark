@@ -12,7 +12,7 @@ export type SideAction =
   | { kind: "show" };
 
 /** The window's answer to a `side` change: the side it hides for lack of room,
- *  and how each side shows its files (with one side, both are that side's). */
+ *  and how each side shows its file (with one side, both are that side's). */
 export interface SideAnswer {
   hidden: PaneSide | null;
   views: Record<PaneSide, ViewMode>;
@@ -91,8 +91,7 @@ export interface PaneInfo {
   tabs: string[];
   /** Its shown tab's path. */
   active: string | null;
-  /** How it shows its files: rendered, raw or github. Null when not known
-   *  (one side, or a closed window of an older session). */
+  /** How it shows that file: rendered, raw or github. Null when it shows none. */
   view: ViewMode | null;
 }
 

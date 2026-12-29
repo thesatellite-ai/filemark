@@ -7,7 +7,7 @@ import { SHELL_COMMANDS, type KeyCommand } from "@/app/shellCommands";
 import { useShellUi } from "@/app/shellUi";
 import { removeFolderAfterAsking, setAllOpen } from "@/app/shell/Sidebar";
 import { FONTS, THEME_RANGES, THEMES } from "@/app/themeOptions";
-import { useLibrary, type LibraryFile, type LibraryFolder } from "@/app/store";
+import { activeView, useLibrary, type LibraryFile, type LibraryFolder } from "@/app/store";
 import { LINKS } from "@/lib/links";
 import { SETTINGS_SECTIONS } from "@/options/OptionsApp";
 import { FEATURES } from "../../shared/features";
@@ -73,7 +73,7 @@ const activeFile = (): LibraryFile | undefined => {
 };
 const hasFile = (): boolean => activeFile() !== undefined;
 const isMarkdown = (): boolean => /^(md|mdx|markdown)$/i.test(activeFile()?.ext ?? "");
-const isGithub = (): boolean => lib().viewMode === "github";
+const isGithub = (): boolean => activeView(lib()) === "github";
 const hasNotes = (): boolean => (ui().notes?.notes.length ?? 0) > 0;
 const tracked = (): boolean => hasFile() && (ui().revision?.tracked ?? false);
 const hasRevisions = (): boolean => tracked() && ui().revision!.revisions.length > 0;
@@ -499,7 +499,7 @@ const COMMANDS: Command[] = [
     {
       ...SHELL_COMMANDS.toggleRaw,
       id: "raw",
-      title: () => (lib().viewMode === "raw" ? "Show rendered view" : "Show raw text"),
+      title: () => (activeView(lib()) === "raw" ? "Show rendered view" : "Show raw text"),
       group: "View",
       keywords: ["source", "rendered"],
     },

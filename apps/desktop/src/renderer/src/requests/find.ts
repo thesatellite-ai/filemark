@@ -1,4 +1,4 @@
-import { useLibrary } from "@/app/store";
+import { activeView, useLibrary } from "@/app/store";
 import { fileId } from "../../../shared/contract";
 import type { FindWindowRequest } from "../../../shared/requests/find";
 import { findOnPage, viewerRoot } from "../find/findInPage";
@@ -40,7 +40,7 @@ export const findRequests: Handlers<FindWindowRequest> = {
   async "find.show"({ file, query, options }) {
     await shown(fileId(file));
     const found = await findOnPage(query, options);
-    return { ...found, view: useLibrary.getState().viewMode };
+    return { ...found, view: activeView(useLibrary.getState()) };
   },
   async "search.mark"({ file, query, options, at }) {
     const id = fileId(file);

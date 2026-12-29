@@ -4,7 +4,7 @@ import { isSupported } from "@/app/registry";
 import { settle } from "@/app/renderGuard";
 import { sessionHandles } from "@/app/sessionHandles";
 import { isFormatEnabled, useSettings } from "@/app/settings";
-import { KEYS, useLibrary, type LibraryFile, type LibraryFolder } from "@/app/store";
+import { KEYS, useLibrary, viewOfFile, type LibraryFile, type LibraryFolder } from "@/app/store";
 import { arm } from "@/app/renderGuard";
 import { holds } from "../../shared/onlyFiles";
 import { fileId, type FileAddress, type FileChange, type FileEntry, type FolderSnapshot, type ProjectSession } from "../../shared/contract";
@@ -369,9 +369,22 @@ export function followMoves(moves: AddressMove[], others: () => void): void {
   } finally {
     showing = false;
   }
+  moveViews(moves);
   moveCollapsed(moves);
   tidyShownTabs();
   void saveSession();
+}
+
+/** A moved file keeps its view, and takes the place of one left under its new name. */
+function moveViews(moves: AddressMove[]): void {
+  const library = useLibrary.getState();
+  const known = [...Object.keys(library.fileViews), ...moves.flatMap(({ from, folder }) => (folder ? [] : [fileId(from)]))];
+  const moved = known.filter((id) => moveId(id, moves) !== id);
+  // Old names first: one can be the new name of another file.
+  library.setFileViews({
+    ...Object.fromEntries(moved.map((id) => [id, "rendered" as const])),
+    ...Object.fromEntries(moved.map((id) => [moveId(id, moves), viewOfFile(library, id)])),
+  });
 }
 
 /** Open and closed folders in the sidebar are kept by path: a renamed folder keeps its state. */
