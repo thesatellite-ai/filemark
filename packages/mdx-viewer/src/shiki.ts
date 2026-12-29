@@ -27,7 +27,7 @@
  */
 
 import { HighlightPool, defaultDeadlineMs, type WorkerFactory, type WorkerLike } from "./shikiPool";
-import type { ShikiTheme } from "./shikiProtocol";
+import type { ColourRuns, ShikiTheme } from "./shikiProtocol";
 
 const THEME_DARK: ShikiTheme = "github-dark";
 const THEME_LIGHT: ShikiTheme = "github-light";
@@ -198,4 +198,14 @@ export async function highlight(
     isDark ? THEME_DARK : THEME_LIGHT,
   );
   return store(key, html ?? plainHtml(code));
+}
+
+/**
+ * Where this code is coloured, for a view that paints colours over its own
+ * plain text (the raw view of a big file). Null when it took too long or
+ * there is no highlighting: the text stays plain. Not cached here: the caller
+ * knows which parts it will need again.
+ */
+export function highlightRuns(code: string, lang: string, isDark: boolean): Promise<ColourRuns | null> {
+  return getPool().runs(code, (lang || PLAINTEXT).toLowerCase(), isDark ? THEME_DARK : THEME_LIGHT);
 }

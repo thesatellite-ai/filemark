@@ -1,7 +1,11 @@
-import { useEffect, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { highlightCode } from "@filemark/mdx";
 import { isDarkTheme } from "@filemark/core";
 import { useLibrary } from "../store";
+import { RAW_PARTS_FROM_CHARS } from "../rawParts";
+import { lineAtTop } from "../lineAt";
+import { RawParts } from "./RawParts";
+import { boxOf, holdLine } from "./viewSwitch";
 import { Copy, WrapText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -13,6 +17,9 @@ import { Button } from "@/components/ui/button";
  * Wrap toggle: files with long lines overflow their container by default.
  * The toolbar exposes a "Wrap" toggle so the user can pick horizontal
  * scroll vs. soft-wrapped lines. Preference isn't persisted — session only.
+ *
+ * A big file is drawn in parts instead (RawParts): one block with an element
+ * per coloured word locks the tab for seconds.
  */
 export function RawView({
   content,
@@ -27,7 +34,11 @@ export function RawView({
   const [copied, setCopied] = useState(false);
   const [wrap, setWrap] = useState(false);
 
+  const big = content.length >= RAW_PARTS_FROM_CHARS;
+
   useEffect(() => {
+    // The colours of a small file that grew: big, it is not drawn from them.
+    if (big) return setHtml(null);
     let cancelled = false;
     highlightCode(content.trimEnd(), extToLang(ext), isDark)
       .then((h) => !cancelled && setHtml(h))
@@ -35,7 +46,24 @@ export function RawView({
     return () => {
       cancelled = true;
     };
-  }, [content, ext, isDark]);
+  }, [content, ext, isDark, big]);
+
+  // Wrapping changes the height of everything above the reader. The browser
+  // keeps the place in one block, not in parts it has not laid out.
+  const atWrap = useRef<{ box: HTMLElement; line: number } | null>(null);
+  const toggleWrap = (e: MouseEvent<HTMLElement>): void => {
+    const box = big ? boxOf(e.currentTarget) : null;
+    const line = box && box.scrollTop > 0 ? lineAtTop(box, content) : null;
+    atWrap.current = box && line !== null ? { box, line } : null;
+    setWrap((w) => !w);
+  };
+  const latest = useRef(content);
+  latest.current = content;
+  useEffect(() => {
+    const at = atWrap.current;
+    atWrap.current = null;
+    return at ? holdLine(at.box, at.line, () => latest.current) : undefined;
+  }, [wrap]);
 
   const copy = async () => {
     try {
@@ -76,7 +104,7 @@ export function RawView({
               "h-6 gap-1.5 px-2 text-[11px] " +
               (wrap ? "text-primary" : "text-muted-foreground")
             }
-            onClick={() => setWrap((w) => !w)}
+            onClick={toggleWrap}
             title={wrap ? "Stop wrapping long lines" : "Wrap long lines"}
             aria-pressed={wrap}
           >
@@ -94,7 +122,9 @@ export function RawView({
           </Button>
         </div>
       </div>
-      {html ? (
+      {big ? (
+        <RawParts content={content} lang={extToLang(ext)} isDark={isDark} wrap={wrap} />
+      ) : html ? (
         <div className={shikiClasses} dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
         <pre className={plainClasses}>{content}</pre>

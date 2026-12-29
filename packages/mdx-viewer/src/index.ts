@@ -25,7 +25,9 @@ export {
   type TemplateMetaItem,
   type TemplateVariant,
 } from "./components/DocBlock";
-export { highlight as highlightCode } from "./shiki";
+export { highlight as highlightCode, highlightRuns } from "./shiki";
+export type { ColourRuns, RunStyle } from "./shikiProtocol";
+export { scrollerOf } from "./scroller";
 export { readTasksOffPage, TASKS_OFF_PAGE_FROM_CHARS } from "./readClient";
 export { CodeBlock } from "./CodeBlock";
 export { type Anchor, documentAnchors, extractLinks, hasHeading, headingIds, headingSlug, splitWikilink, type FoundLink, type Wikilink } from "./fileLinks";

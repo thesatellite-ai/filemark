@@ -24,3 +24,9 @@ export interface FindRowsDetail {
 /** Sent to the viewer's scroll box when something else scrolls it on purpose
  *  (find in page), so it stops putting back the place it restored. */
 export const SCROLL_CLAIM_EVENT = "fv-scroll-claim";
+
+/** The event's detail, where it says more. */
+export interface ScrollClaim {
+  /** Not a jump: the viewer puts back the reader's own place and holds it. */
+  keepsPlace?: boolean;
+}

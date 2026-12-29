@@ -177,6 +177,9 @@ export class FolderWatcher {
   }
 
   private startWatching(links: Walk["links"]): void {
+    // Closed while it was looking: nobody would close these again, and they
+    // keep the process alive.
+    if (this.closed) return;
     this.recheckTimers.push(...RECHECK_MS.map((ms) => setTimeout(() => void this.recheck(), ms)));
     if (this.folder.only) this.watchOnly(this.folder.only);
     else this.watch(this.folder.path, true, "");

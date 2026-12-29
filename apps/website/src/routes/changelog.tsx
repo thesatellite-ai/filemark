@@ -46,6 +46,19 @@ interface Release {
 // from the repo's RELEASES.md (or GitHub API) at build time.
 const RELEASES: Release[] = [
   {
+    version: "0.1.22",
+    date: "2026-12-29",
+    tag: "Raw view of large files",
+    notes: [
+      "Fixed: the raw source view of a large file froze the page, about 11 seconds at 10 MB. It now opens and scrolls smoothly, and find, select and copy still see the whole file",
+      "Fixed: after a switch to another tab, the page could show the file before it for a moment. It now shows the new file, or an “Opening” sign",
+      "Coming back to a tab puts you at the same line, also right after a jump to a heading",
+      "The “Didn’t reopen” bar no longer shows when you reload while a large file is still being read",
+      "In the raw view of a large file, italic text is not slanted, and lines over 16,000 characters have no colours",
+      "Filemark Desktop has the same fixes",
+    ],
+  },
+  {
     version: "0.1.21",
     date: "2026-12-28",
     tag: "Reload in a large file",

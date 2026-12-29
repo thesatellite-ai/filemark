@@ -424,7 +424,7 @@ export const PARTS: Record<string, Part> = {
     },
   },
   "app/shell/SidebarResizer.tsx": { handlers: 1, does: { "sidebar width": by("view set") } },
-  "app/shell/SkippedFileBanner.tsx": { handlers: 3, does: { "show a kind of file that is off": by("settings set") } },
+  "app/shell/SkippedFileBanner.tsx": { handlers: 4, does: { "show a kind of file that is off": by("settings set") } },
   "app/shell/TabStrip.tsx": { handlers: 8, does: { "drag a tab": by("tab move"), "show a tab": by("tab show"), "close a tab": by("tab close"), "the menu of a tab": by("tab pin", "tab move", "tab copy") } },
   "app/shell/TaskPanel.tsx": { handlers: 5, does: { "close the panel": by("view set"), "pick the file or group of tasks": by("tasks"), "go to a task": by("open") } },
   "app/shell/ThemePopover.tsx": { handlers: 3, does: { "theme, font and sizes": by("settings set", "settings reset") } },

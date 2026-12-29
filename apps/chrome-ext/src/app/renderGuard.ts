@@ -14,6 +14,11 @@
 // it is shared by every extension page AND every injected content script,
 // whatever the host page's origin.
 //
+// A page that is reloaded or closed before that is not a hung one: it can still
+// run its `pagehide`, which forgets what it armed. Only a page that answered
+// nothing for STUCK_MS keeps its entries there (it may come round just as the
+// reader gives up on it).
+//
 // Keys: library file ids in the viewer app (`intercept:<url>`, folder file ids),
 // `inject:<url>` for documents rendered inside the file's own tab.
 
@@ -35,6 +40,35 @@ export interface GuardEntry {
   at: number;
 }
 
+/** A page silent for longer than this counts as frozen, even if it then goes on.
+ *  Drawing a long file takes a few seconds on a slow computer; that is no freeze. */
+export const STUCK_MS = 15_000;
+const BEAT_MS = 500;
+
+/** Armed by this page and not settled yet. */
+const pending = new Set<string>();
+let lastBeat = 0;
+let beating: ReturnType<typeof setInterval> | undefined;
+
+const onPageHide = (): void => {
+  if (performance.now() - lastBeat > STUCK_MS) return;
+  for (const key of pending) void remove(key);
+};
+
+/** Keeps `lastBeat` fresh while something is armed. */
+function watch(): void {
+  lastBeat = performance.now();
+  if (beating !== undefined || typeof window === "undefined") return;
+  beating = setInterval(() => (lastBeat = performance.now()), BEAT_MS);
+  window.addEventListener("pagehide", onPageHide);
+}
+
+function unwatch(): void {
+  if (pending.size || beating === undefined) return;
+  clearInterval(beating);
+  beating = undefined;
+  window.removeEventListener("pagehide", onPageHide);
+}
 
 async function read(key: string): Promise<GuardEntry | null> {
   const area = getHost().guard();
@@ -48,6 +82,8 @@ async function read(key: string): Promise<GuardEntry | null> {
 }
 
 async function remove(key: string): Promise<void> {
+  pending.delete(key);
+  unwatch();
   try {
     await getHost().guard()?.remove(KEY_PREFIX + key);
   } catch {
@@ -58,6 +94,8 @@ async function remove(key: string): Promise<void> {
 /** Record that `key` is about to render. Await it before rendering. */
 export async function arm(key: string, name: string): Promise<void> {
   const entry: GuardEntry = { name, at: Date.now() };
+  pending.add(key);
+  watch();
   try {
     await getHost().guard()?.set(KEY_PREFIX + key, entry);
   } catch {

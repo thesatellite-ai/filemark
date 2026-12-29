@@ -26,7 +26,7 @@ const BOX_INPUTS = ["wheel", "touchstart", "mousedown", SCROLL_CLAIM_EVENT] as c
 const hasLines = (mode: string): boolean => mode === "raw" || mode === "rendered";
 
 /** The scroll box a view is drawn in (the active pane's, or the other side's). */
-const boxOf = (el: HTMLElement | null): HTMLElement | null => el?.closest<HTMLElement>("[data-fv-viewer-scroll],[data-fv-pane-scroll]") ?? null;
+export const boxOf = (el: HTMLElement | null): HTMLElement | null => el?.closest<HTMLElement>("[data-fv-viewer-scroll],[data-fv-pane-scroll]") ?? null;
 
 /**
  * Notes the line at the top when `mode` changes (while rendering, when the
@@ -61,46 +61,54 @@ export function useLineAcrossViews(
     const box = boxOf(view.current);
     if (!box) return;
     pending.current = null;
-    let done = false;
-    let frame = 0;
-    let holdUntil = 0;
-    const until = performance.now() + SWITCH_WAIT_MS;
-    const stop = (): void => {
-      done = true;
-      cancelAnimationFrame(frame);
-    };
-    const put = (): void => {
-      if (done || !box.isConnected) return stop();
-      const y = lineTop(box, want.line, text.current ?? "");
-      if (y === null) {
-        // A view without source lines (JSON, a table file) has no such place.
-        if (!box.querySelector("[data-line],[data-fv-raw]")) return stop();
-        // Not in the page yet: once the file is read, or a little later.
-        if (performance.now() > until) return stop();
-        void whenRead(box).then((waited) => {
-          if (done) return;
-          if (waited) put();
-          else window.setTimeout(put, 100);
-        });
-        return;
-      }
-      const off = y - box.getBoundingClientRect().top - stuckHeight(box);
-      if (Math.abs(off) >= 1) box.scrollTop += off;
-      // Held there a moment: parts drawn next to it get their real heights.
-      holdUntil ||= performance.now() + SWITCH_HOLD_MS;
-      if (performance.now() < holdUntil) frame = requestAnimationFrame(put);
-      else stop();
-    };
-    // A long document's body puts back its own remembered place: this switch
-    // goes first, as a jump the reader asked for.
-    box.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT));
-    for (const type of BOX_INPUTS) box.addEventListener(type, stop, { passive: true });
-    document.addEventListener("keydown", stop, { passive: true, capture: true });
-    frame = requestAnimationFrame(put);
-    return () => {
-      stop();
-      for (const type of BOX_INPUTS) box.removeEventListener(type, stop);
-      document.removeEventListener("keydown", stop, { capture: true });
-    };
+    return holdLine(box, want.line, () => text.current ?? "");
   }, [fileId, mode, ready, view, text]);
+}
+
+/**
+ * Puts a line of the file at the top of the box and holds it there while the
+ * page around it is still drawn, until the reader scrolls. Returns what ends it.
+ */
+export function holdLine(box: HTMLElement, line: number, text: () => string): () => void {
+  let done = false;
+  let frame = 0;
+  let holdUntil = 0;
+  const until = performance.now() + SWITCH_WAIT_MS;
+  const stop = (): void => {
+    done = true;
+    cancelAnimationFrame(frame);
+  };
+  const put = (): void => {
+    if (done || !box.isConnected) return stop();
+    const y = lineTop(box, line, text());
+    if (y === null) {
+      // A view without source lines (JSON, a table file) has no such place.
+      if (!box.querySelector("[data-line],[data-fv-raw]")) return stop();
+      // Not in the page yet: once the file is read, or a little later.
+      if (performance.now() > until) return stop();
+      void whenRead(box).then((waited) => {
+        if (done) return;
+        if (waited) put();
+        else window.setTimeout(put, 100);
+      });
+      return;
+    }
+    const off = y - box.getBoundingClientRect().top - stuckHeight(box);
+    if (Math.abs(off) >= 1) box.scrollTop += off;
+    // Held there a moment: parts drawn next to it get their real heights.
+    holdUntil ||= performance.now() + SWITCH_HOLD_MS;
+    if (performance.now() < holdUntil) frame = requestAnimationFrame(put);
+    else stop();
+  };
+  // A long document's body puts back its own remembered place: this goes
+  // first, as a jump the reader asked for.
+  box.dispatchEvent(new CustomEvent(SCROLL_CLAIM_EVENT));
+  for (const type of BOX_INPUTS) box.addEventListener(type, stop, { passive: true });
+  document.addEventListener("keydown", stop, { passive: true, capture: true });
+  frame = requestAnimationFrame(put);
+  return () => {
+    stop();
+    for (const type of BOX_INPUTS) box.removeEventListener(type, stop);
+    document.removeEventListener("keydown", stop, { capture: true });
+  };
 }
