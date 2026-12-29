@@ -475,7 +475,7 @@ const CATEGORIES: {
           "Source at github.com/thesatellite-ai/filemark — audit the manifest, the renderer, the request graph",
           "Every permission declared with a written justification on the listing",
           "Issues + PRs welcome",
-          "Also in the repo: Filemark Desktop, a Mac app you build from source for now — see the desktop app guides",
+          "Also in the repo: Filemark Desktop, a Mac app you can download from GitHub — see the desktop app guides",
         ],
       },
     ],

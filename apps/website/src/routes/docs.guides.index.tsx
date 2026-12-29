@@ -23,10 +23,10 @@ function GuidesIndex(): React.ReactElement {
         intro="How to use Filemark Desktop, the Mac app, by mouse, key and command. The same guides are in the app under Help › Guides, and in the terminal with filemark guide list."
       />
 
-      <Note tone="info" title="You build it yourself for now">
-        The desktop app is not offered for download yet. To try it, build it
-        from the source code; the steps are in the{" "}
-        <a href={`${REPO_URL}#desktop-app-macos`} target="_blank" rel="noreferrer">
+      <Note tone="info" title="Get the app">
+        Download it from GitHub. It needs a Mac with Apple Silicon and macOS 13
+        or newer. The steps to install it are in the{" "}
+        <a href={`${REPO_URL}#get-the-mac-app`} target="_blank" rel="noreferrer">
           README on GitHub
         </a>
         .

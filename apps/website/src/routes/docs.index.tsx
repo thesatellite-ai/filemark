@@ -76,7 +76,7 @@ const SECTIONS = [
   {
     to: "/docs/guides",
     title: "Desktop app guides",
-    body: "Filemark Desktop, the Mac app you build from source: projects, tabs, editing, links, checks and the filemark command.",
+    body: "Filemark Desktop, the Mac app: projects, tabs, editing, links, checks and the filemark command.",
   },
 ];
 

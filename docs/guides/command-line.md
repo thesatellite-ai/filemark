@@ -4,9 +4,11 @@ Do from the terminal, a script or an agent what you do in the window.
 
 ## Install it
 
-`task desktop:install` puts the command in `~/.local/bin`. Check it with:
+With the downloaded app in your Applications folder, link its command once. (`task desktop:install`, which builds the app from source, does this for you.)
 
 ```bash
+mkdir -p ~/.local/bin
+ln -sfn /Applications/Filemark.app/Contents/Resources/bin/filemark ~/.local/bin/filemark
 filemark status
 ```
 
