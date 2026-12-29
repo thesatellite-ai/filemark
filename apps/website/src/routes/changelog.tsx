@@ -46,6 +46,15 @@ interface Release {
 // from the repo's RELEASES.md (or GitHub API) at build time.
 const RELEASES: Release[] = [
   {
+    version: "0.1.23",
+    date: "2026-12-29",
+    tag: "Same place in both views",
+    notes: [
+      "Fixed: a file left in the raw view came back at another place when the view was switched to rendered in another tab, and the other way round. It now comes back at the line you left",
+      "Filemark Desktop has the same fix",
+    ],
+  },
+  {
     version: "0.1.22",
     date: "2026-12-29",
     tag: "Raw view of large files",
