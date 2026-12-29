@@ -1,4 +1,4 @@
-# Filemark — The Best Markdown, MDX, JSON & Schema Viewer for Chrome
+# Filemark — The Best Markdown, MDX, JSON & Schema Viewer for Chrome and Mac
 
 > The Chrome extension you wished existed. Drop in a `.md`, `.mdx`, `.json`, `.jsonc`, `.sql`, `.prisma`, or `.dbml` file and watch it render exactly how you want — beautifully, instantly, and 100% on your machine. No cloud. No account. No tracking. No bloat.
 
@@ -6,10 +6,40 @@ Every existing markdown viewer for Chrome is either abandoned, buggy, Manifest V
 
 This is the file reader Chrome should have shipped with.
 
+**It is also a Mac app.** Filemark Desktop shows the same documents from your real folders, with one window per project, live updates, search, editing, reviews with your coding agent, and a `filemark` command to drive it from the terminal.
+
+| Get it | |
+| --- | --- |
+| **Chrome extension** | [Add Filemark to Chrome](https://chromewebstore.google.com/detail/filemark/cidgogmffaflfghnebkfjbccfgbdjicm) |
+| **Mac app** | [Download Filemark Desktop](https://github.com/thesatellite-ai/filemark/releases/tag/desktop-v0.1.3), then follow [the steps below](#get-the-mac-app) |
+| **VS Code extension** | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=khanakia.khanakia-filemark) or [Open VSX](https://open-vsx.org/extension/khanakia/filemark) |
+
+![The Filemark desktop app showing a plan, with two folders in the sidebar and three open tabs](./docs/screenshots/desktop-window.png)
+
+## Get the Mac app
+
+You need a Mac with Apple Silicon and macOS 13 or newer.
+
+1. Download the zip from the [Filemark Desktop release](https://github.com/thesatellite-ai/filemark/releases/tag/desktop-v0.1.3) and open it.
+2. Drag **Filemark** to your Applications folder and open it.
+3. macOS blocks it the first time, because the app is not registered with Apple. Open **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. You do this once per version.
+4. For the `filemark` command, run:
+
+   ```bash
+   mkdir -p ~/.local/bin
+   ln -sfn /Applications/Filemark.app/Contents/Resources/bin/filemark ~/.local/bin/filemark
+   filemark status
+   ```
+
+   If your shell does not find it, add `~/.local/bin` to your `PATH`.
+
+To update, quit Filemark and put the new version in its place. What the app can do is under [Desktop app](#desktop-app-macos). You can also [build it from source](#build-it-from-source).
+
 ---
 
 ## Table of contents
 
+- [Get the Mac app](#get-the-mac-app)
 - [Why Filemark](#why-filemark)
 - [What you can open](#what-you-can-open)
 - [Features that other viewers can't touch](#features-that-other-viewers-cant-touch)
@@ -152,8 +182,6 @@ To make Filemark take over when you navigate straight to a local file:
 
 Filemark also runs as a Mac app, built from the same viewer as the extension. A browser hides where a file lives and asks for folder access again and again. The app works with your real folders, so it can keep each project in its own window and show every change as it happens.
 
-![The Filemark desktop app showing a plan, with two folders in the sidebar and three open tabs](./docs/screenshots/desktop-window.png)
-
 - **One window per project.** A project is a name and any number of folders. Its tabs come back when you open it again.
 - **Live files.** When a file changes on disk, the page updates by itself. New and deleted files show up in the sidebar.
 - **A command for everything.** Press `⇧⌘P` and type what you want to do.
@@ -161,9 +189,9 @@ Filemark also runs as a Mac app, built from the same viewer as the extension. A 
 - **Made to work with agents.** An agent can ask you to review a file, and gets your notes with their line and quoted text. Its edits never wait for you: Filemark shows what changed since you last looked, and you can put any piece back. [More below](#review-with-an-agent).
 - **Reading first, editing when you want.** A file always opens for reading. Press `⌘E` to edit it in the same tab, with the editor from VS Code. The sidebar makes, renames, moves, copies and deletes files like the one in VS Code. Nothing is overwritten by surprise, a deleted file goes to the Trash, and everything stays on your Mac.
 
-### Build and install it
+### Build it from source
 
-There is no ready-made download yet, so you build the app yourself. You need a Mac with Apple Silicon, Node 24.15+ (or 22.22+), pnpm 10+ (it fetches the version this project uses; if corepack starts pnpm for you, use corepack 0.37+), [Task](https://taskfile.dev) and `rsvg-convert`, which draws the app's icon (`brew install go-task librsvg`).
+Most people can [download the app](#get-the-mac-app). To build it yourself, you need a Mac with Apple Silicon, Node 24.15+ (or 22.22+), pnpm 10+ (it fetches the version this project uses; if corepack starts pnpm for you, use corepack 0.37+), [Task](https://taskfile.dev) and `rsvg-convert`, which draws the app's icon (`brew install go-task librsvg`).
 
 ```bash
 git clone https://github.com/thesatellite-ai/filemark.git
@@ -180,7 +208,7 @@ Without Task, run `pnpm -r --filter "./packages/*" build`, then `pnpm package` i
 
 Press `⌘N`, give the project a name and drop your folders in. Folders are optional: you can add them later. Dropping a folder on the first window makes a project from it. You can also drop single files on a project from anywhere: they join it without the rest of their folder.
 
-To read docs that are on GitHub, copy the link of a repository, a folder or a file and press `⌘V` in a project. Filemark gets only what the link points to, keeps it up to date when the project opens, and never overwrites a file you changed. Private repositories work with the accounts you are signed in with in `gh`, several at once, or with your git login. Filemark stores no token.
+To read docs that are on GitHub, copy the link of a repository, a folder or a file and press `⌘V` in a project. Filemark gets only what the link points to, keeps it up to date when the project opens, and never overwrites a file you changed. Private repositories work with the accounts you are signed in with in `gh`, several at once, or with your git login. Filemark stores no token. The same from the terminal: `filemark folder add` with the link, then `filemark github update` to bring it up to date.
 
 Right-click a file or folder in the sidebar to make, rename, move, copy or delete files, as in VS Code. Drag rows onto a folder to move them, with `⌥` to copy. When other documents link to a file you renamed or moved, Filemark lists those links and asks before it updates them.
 
@@ -640,7 +668,7 @@ Absolutely — install it from source, unpack the build, distribute the `dist/` 
 
 ### Shipped
 
-- **Desktop app for macOS** — one window per project, live files, editing, reviews and a `filemark` command. See [Desktop app](#desktop-app-macos). (You build it yourself for now.)
+- **Desktop app for macOS** — one window per project, live files, editing, reviews and a `filemark` command. See [Desktop app](#desktop-app-macos). [Download it](#get-the-mac-app).
 - **Standalone `.csv` / `.tsv` viewer** — the same data grid as inside markdown, in Chrome and VS Code
 - **VS Code extension** — the same renderers inside a VS Code webview: live preview, open-to-the-side, two-way editor↔preview scroll sync, double-click-to-source, interactive task checkboxes that write back to the file, a GitHub-preview toggle, image export, and a workspace task tree. See [`apps/vscode`](./apps/vscode/README.md). On the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=khanakia.khanakia-filemark) and [Open VSX](https://open-vsx.org/extension/khanakia/filemark) (Cursor, VSCodium, Windsurf).
 
